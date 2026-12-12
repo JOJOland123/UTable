@@ -6,6 +6,7 @@ import type {
   ColumnDef,
   ColumnStateSnapshot,
   GridInstance,
+  HistorySnapshot,
   RowKey,
 } from "../src";
 import type { GridRenderDiagnostics, RowPositionMode } from "../src/dom";
@@ -78,7 +79,11 @@ const optPinnedTop = document.getElementById("opt-pinned-top") as HTMLInputEleme
 const optRowAfter = document.getElementById("opt-row-after") as HTMLInputElement | null;
 const optScrollbarXPos = document.getElementById("opt-scrollbar-x-pos") as HTMLSelectElement | null;
 const optPeopleGrouping = document.getElementById("opt-people-grouping") as HTMLSelectElement | null;
+const optCrosshair = document.getElementById("opt-crosshair") as HTMLInputElement | null;
 const btnValidate = document.getElementById("btn-validate");
+const btnUndo = document.getElementById("btn-undo") as HTMLButtonElement | null;
+const btnRedo = document.getElementById("btn-redo") as HTMLButtonElement | null;
+const btnSearchOpen = document.getElementById("btn-search-open") as HTMLButtonElement | null;
 
 const recordsetModal = document.getElementById("recordset-modal");
 const recordsetPreview = document.getElementById("recordset-preview");
@@ -111,8 +116,21 @@ let rowGapEnabled = false;
 let selectOnRowClick = false;
 let pinnedTopEnabled = false;
 let rowAfterEnabled = false;
+let crosshairEnabled = true;
 let nextManualId = 100000;
 let savedColState: ColumnStateSnapshot[] | null = null;
+
+function syncHistoryButtons(snapshot?: HistorySnapshot): void {
+  const cur = snapshot ?? { canUndo: false, canRedo: false, undoCount: 0, redoCount: 0, dirtyCount: 0 };
+  if (btnUndo) {
+    btnUndo.disabled = !cur.canUndo;
+    btnUndo.textContent = cur.undoCount > 0 ? `撤销 (${cur.undoCount})` : "撤销";
+  }
+  if (btnRedo) {
+    btnRedo.disabled = !cur.canRedo;
+    btnRedo.textContent = cur.redoCount > 0 ? `重做 (${cur.redoCount})` : "重做";
+  }
+}
 
 function flattenLeafColumns<Row>(cols: readonly ColumnDef<Row>[]): ColumnDef<Row>[] {
   const result: ColumnDef<Row>[] = [];
@@ -159,6 +177,7 @@ function destroyAllGrids(): void {
   treeGrid = null;
   showcaseGrid?.destroy();
   showcaseGrid = null;
+  syncHistoryButtons();
   if (container) {
     container.classList.remove("is-showcase-host");
     container.textContent = "";
@@ -742,6 +761,20 @@ function bindRangeClipboardEvents<Row>(instance: GridInstance<Row>): void {
     refreshRecordsetSummary();
     setLog(`paste -> 已粘贴回填 ${updatedRows} 行（起于第 ${range.startRow + 1} 行 ${range.startColId}）`);
   });
+
+  instance.on("history-change", (snap) => {
+    syncHistoryButtons(snap);
+  });
+
+  instance.on("search-change", (res) => {
+    if (!res.query.trim()) {
+      setLog("search-change -> 已清空表内查找高亮");
+    } else {
+      const idx = res.total > 0 ? res.activeIndex + 1 : 0;
+      const suffix = res.truncated ? "+" : "";
+      setLog(`search-change -> "${res.query}" 命中 ${idx} / ${res.total}${suffix}`);
+    }
+  });
 }
 
 function mountBenchmark(rowCount: number, colCount: number, regenerateData = true): void {
@@ -846,6 +879,12 @@ function mountBenchmark(rowCount: number, colCount: number, regenerateData = tru
           }
         : undefined,
       clipboard: buildPeopleClipboardConfig(),
+      statusBar: true,
+      undoRedo: true,
+      contextMenu: true,
+      search: true,
+      flashChanges: true,
+      highlightCrosshair: crosshairEnabled,
       cellClassName: ({ colId }) => (colId === "id" ? "ut-demo-id" : ""),
     },
     { rowPositionMode: positionMode },
@@ -966,6 +1005,12 @@ function mountTreeScene(regenerateData = false): void {
       columnDraggable: true,
       rowDrag: { enabled: true, allowTreeDrop: true },
       clipboard: buildTreeClipboardConfig(),
+      statusBar: true,
+      undoRedo: true,
+      contextMenu: true,
+      search: true,
+      flashChanges: true,
+      highlightCrosshair: crosshairEnabled,
       tree: {
         childrenField: "children",
         treeColId: "name",
@@ -1175,6 +1220,12 @@ function mountShowcaseScene(): void {
     columnDraggable: true,
     rowDrag: true,
     rowResizable: true,
+    statusBar: true,
+    undoRedo: true,
+    contextMenu: true,
+    search: true,
+    flashChanges: true,
+    highlightCrosshair: crosshairEnabled,
     grouping:
       showcaseMode === "group"
         ? {
@@ -1211,6 +1262,9 @@ function mountShowcaseScene(): void {
 
   showcaseGrid.on("column-reorder", ({ sourceColId, targetColId, position }) => {
     setLog(`column-reorder -> ${sourceColId} -> ${targetColId} (${position})`);
+  });
+  showcaseGrid.on("history-change", (snap) => {
+    syncHistoryButtons(snap);
   });
   showcaseGrid.on("row-drag-end", ({ sourceKey, targetKey, position }) => {
     setLog(`row-drag-end -> #${String(sourceKey)} -> #${String(targetKey)} (${position})`);
@@ -1612,6 +1666,28 @@ if (container) {
 
   document.getElementById("btn-revert")?.addEventListener("click", handleRevertAll);
   document.getElementById("btn-modal-revert")?.addEventListener("click", handleRevertAll);
+  btnUndo?.addEventListener("click", () => {
+    const active = getActiveGrid();
+    if (active?.undo()) {
+      refreshRecordsetSummary();
+      setLog("undo() -> 已撤销上一步更改");
+    }
+  });
+  btnRedo?.addEventListener("click", () => {
+    const active = getActiveGrid();
+    if (active?.redo()) {
+      refreshRecordsetSummary();
+      setLog("redo() -> 已重做更改");
+    }
+  });
+  btnSearchOpen?.addEventListener("click", () => {
+    getActiveGrid()?.openSearch();
+  });
+  optCrosshair?.addEventListener("change", () => {
+    crosshairEnabled = optCrosshair.checked;
+    getActiveGrid()?.setHighlightCrosshair(crosshairEnabled);
+    setLog(`highlightCrosshair -> ${String(crosshairEnabled)}`);
+  });
 
   btnValidate?.addEventListener("click", async () => {
     if (!grid) return;

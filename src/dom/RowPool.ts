@@ -293,6 +293,14 @@ export class RowPool<Row = Record<string, unknown>> {
     }
   }
 
+  /** 仅原地刷新可见行内单元格的脏标/查找/十字高亮状态 */
+  updateVisualHighlightsOnly(bridge: CellRenderBridge<Row>): void {
+    for (const slot of this.activeByKey.values()) {
+      if (!slot.visible || slot.boundRowIndex < 0 || slot.boundRowKey === null) continue;
+      slot.cells.updateVisualHighlights(slot.boundRowKey, bridge);
+    }
+  }
+
   private unmountFullWidth(slot: PooledRow<Row>): void {
     if (slot.mountedFullWidthAdapter && slot.fullWidthEl) {
       slot.mountedFullWidthAdapter.unmount?.(slot.fullWidthEl);

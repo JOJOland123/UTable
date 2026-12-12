@@ -1147,7 +1147,10 @@
           <button id="btn-add-person" class="people-only">+ 新增人员</button>
           <button id="btn-batch-update" class="people-only">批量调薪</button>
           <button id="btn-batch-remove" class="people-only">删除选中</button>
-          <button id="btn-revert">撤销修改</button>
+          <button id="btn-revert">还原初值</button>
+          <button id="btn-undo" type="button" disabled>撤销</button>
+          <button id="btn-redo" type="button" disabled>重做</button>
+          <button id="btn-search-open" type="button">查找 Ctrl+F</button>
           <button id="btn-validate" class="people-only">全表校验</button>
           <button id="btn-clear-validate" class="people-only">清空校验</button>
           <button id="btn-auto-bench" class="people-only">自动压测</button>
@@ -1208,10 +1211,11 @@
                   <label class="ut-pop-check"><input id="opt-select-on-row" type="checkbox" />点击行勾选</label>
                   <label class="ut-pop-check"><input id="opt-pinned-top" type="checkbox" />置顶公告行</label>
                   <label class="ut-pop-check"><input id="opt-row-after" type="checkbox" />每行附属条</label>
+                  <label class="ut-pop-check"><input id="opt-crosshair" type="checkbox" checked />十字高亮</label>
                 </div>
               </div>
               <div class="ut-pop-tips">
-                快捷键：Shift+点击表头多列排序 · Shift+滚轮横滚 · PageUp/Down/Home/End 翻页
+                快捷键：Ctrl+F 查找替换 · Ctrl+Z/Y 撤销重做 · 右键表头/表体弹出菜单 · Shift+点击多列排序
               </div>
             </div>
           </div>

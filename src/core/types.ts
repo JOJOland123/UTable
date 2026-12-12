@@ -409,6 +409,172 @@ export type SpanMethod<Row = Record<string, unknown>> = (
   params: SpanMethodParams<Row>,
 ) => SpanResult | [number, number] | void;
 
+/** 底部聚合状态栏配置 */
+export interface StatusBarConfig {
+  /** 是否开启底部状态栏（默认 true） */
+  enabled?: boolean;
+  /** 状态栏固定高度（px，默认 32） */
+  height?: number;
+  /** 超大框选区聚合采样上限（默认 20000 格） */
+  maxSampleCells?: number;
+}
+
+/** 底部聚合状态栏统计快照 */
+export interface StatusBarSummary {
+  /** 当前总行数 */
+  totalRows: number;
+  /** 当前多选勾选行数 */
+  selectedRows: number;
+  /** 当前框选单元格总数 */
+  rangeCellCount: number;
+  /** 框选内有效数值单元格数量 */
+  numericCount: number;
+  /** 数值总和 */
+  sum: number | null;
+  /** 数值均值 */
+  avg: number | null;
+  /** 数值最小值 */
+  min: number | null;
+  /** 数值最大值 */
+  max: number | null;
+  /** 是否触发采样上限截断 */
+  sampled: boolean;
+}
+
+/** 历史撤销栈单字段变更记录 */
+export interface HistoryFieldChange {
+  /** 所属行主键 */
+  rowKey: RowKey;
+  /** 所属列 ID */
+  colId: string;
+  /** 变更字段路径 */
+  field: string;
+  /** 变更前旧值 */
+  oldValue: unknown;
+  /** 变更后新值 */
+  newValue: unknown;
+}
+
+/** 撤销重做状态快照 */
+export interface HistorySnapshot {
+  /** 是否可撤销 */
+  canUndo: boolean;
+  /** 是否可重做 */
+  canRedo: boolean;
+  /** 可撤销步数 */
+  undoCount: number;
+  /** 可重做步数 */
+  redoCount: number;
+  /** 当前未还原的脏单元格数量 */
+  dirtyCount: number;
+}
+
+/** 撤销重做与脏单元格配置 */
+export interface UndoRedoConfig {
+  /** 是否启用 Ctrl+Z / Ctrl+Y 历史栈（默认 true） */
+  enabled?: boolean;
+  /** 最大保留撤销步数（默认 100） */
+  maxHistory?: number;
+  /** 是否在修改过的单元格右上角展示脏标（默认 true） */
+  showDirtyIndicator?: boolean;
+}
+
+/** 右键菜单触发区域 */
+export type ContextMenuZone = "header" | "body" | "footer";
+
+/** 右键菜单回调上下文 */
+export interface ContextMenuContext<Row = Record<string, unknown>> {
+  /** 触发区域（表头 / 表体 / 表尾） */
+  zone: ContextMenuZone;
+  /** 命中行数据（仅 body 区域非分组行存在） */
+  row: Row | null;
+  /** 命中行主键 */
+  rowKey: RowKey | null;
+  /** 命中渲染行下标 */
+  rowIndex: number;
+  /** 命中列定义 */
+  column: ColumnDef<Row> | null;
+  /** 命中列 ID */
+  colId: string | null;
+  /** 所属表格实例 */
+  grid: GridInstance<Row>;
+}
+
+/** 右键菜单单项描述 */
+export interface ContextMenuItem<Row = Record<string, unknown>> {
+  /** 菜单项唯一标识 */
+  id?: string;
+  /** 分隔线标记 */
+  type?: "item" | "separator";
+  /** 展示文案 */
+  label?: string;
+  /** 快捷键提示文案 */
+  shortcut?: string;
+  /** 是否禁用 */
+  disabled?: boolean;
+  /** 是否危险高亮样式 */
+  danger?: boolean;
+  /** 点击动作回调 */
+  action?: (ctx: ContextMenuContext<Row>) => void;
+}
+
+/** 右键菜单配置 */
+export interface ContextMenuConfig<Row = Record<string, unknown>> {
+  /** 是否启用右键菜单（默认 true） */
+  enabled?: boolean;
+  /** 自定义菜单项生成器，返回数组覆盖默认菜单（可调用 defaultItems 追加或裁剪） */
+  items?: (
+    ctx: ContextMenuContext<Row>,
+    defaultItems: ContextMenuItem<Row>[],
+  ) => ContextMenuItem<Row>[];
+}
+
+/** 查找替换配置 */
+export interface SearchConfig {
+  /** 是否启用 Ctrl+F 查找面板（默认 true） */
+  enabled?: boolean;
+  /** 是否开启替换能力（默认 true） */
+  allowReplace?: boolean;
+  /** 最大命中条数上限（默认 20000） */
+  maxMatches?: number;
+}
+
+/** 单条查找命中坐标 */
+export interface SearchMatch {
+  /** 命中行主键 */
+  rowKey: RowKey;
+  /** 命中行在当前展示数组中的渲染下标 */
+  renderIndex: number;
+  /** 命中列 ID */
+  colId: string;
+  /** 命中所读主字段（供替换写回） */
+  field?: string;
+}
+
+/** 查找状态结果快照 */
+export interface SearchResult {
+  /** 当前检索关键词 */
+  query: string;
+  /** 是否区分大小写 */
+  caseSensitive: boolean;
+  /** 当前命中总条数 */
+  total: number;
+  /** 当前高亮序号（0-based，无命中为 -1） */
+  activeIndex: number;
+  /** 当前高亮命中详情 */
+  activeMatch: SearchMatch | null;
+  /** 是否达到 maxMatches 截断上限 */
+  truncated: boolean;
+}
+
+/** 单元格数据变更闪烁提示配置 */
+export interface FlashConfig {
+  /** 是否启用变更闪烁（默认 true） */
+  enabled?: boolean;
+  /** 闪烁持续毫秒数（默认 550ms） */
+  durationMs?: number;
+}
+
 /** 列定义 */
 export interface ColumnDef<Row = Record<string, unknown>> {
   /** 列唯一标识 */
@@ -615,6 +781,10 @@ export interface GridEventMap<Row = Record<string, unknown>> {
     expanded: boolean;
     expandedGroupKeys: RowKey[];
   }) => void;
+  /** 撤销/重做历史栈与脏格数变化时触发 */
+  "history-change": (payload: HistorySnapshot) => void;
+  /** 表内查找关键词或激活命中条目变化时触发 */
+  "search-change": (payload: SearchResult) => void;
   /** 表格实例销毁释放时触发 */
   "destroy": () => void;
 }
@@ -693,6 +863,16 @@ export interface GridOptions<Row = Record<string, unknown>> {
   tree?: TreeConfig<Row>;
   /** 全表字段级校验（兼容 Zod / 自定义验证函数） */
   rowSchema?: RowValidator<Row>;
+  /** 底部聚合状态栏配置 */
+  statusBar?: boolean | StatusBarConfig;
+  /** 撤销重做栈与脏单元格标记配置 */
+  undoRedo?: boolean | UndoRedoConfig;
+  /** 右键上下文菜单配置 */
+  contextMenu?: boolean | ContextMenuConfig<Row>;
+  /** 表内 Ctrl+F 查找定位与替换配置 */
+  search?: boolean | SearchConfig;
+  /** 单元格值更新/粘贴/撤销时短暂高亮闪烁提示 */
+  flashChanges?: boolean | FlashConfig;
   /** 国际化文案覆盖 */
   locale?: Partial<GridLocale>;
 }
@@ -914,6 +1094,34 @@ export interface GridInstance<Row = Record<string, unknown>> {
    * @param pos 目标滚动位置（缺省某轴则保持该轴当前位置）
    */
   setScrollPosition(pos: { scrollTop?: number; scrollLeft?: number }): void;
+  /** 撤销最近一步单元格或批量修改 */
+  undo(): boolean;
+  /** 重做最近被撤销的修改 */
+  redo(): boolean;
+  /** 获取当前撤销栈与脏单元格状态快照 */
+  getHistoryState(): HistorySnapshot;
+  /** 清空撤销历史栈与脏单元格角标 */
+  clearHistory(): void;
+  /** 打开表内 Ctrl+F 查找面板（可选预填关键词） */
+  openSearch(initialQuery?: string): void;
+  /** 关闭表内查找面板并清理高亮 */
+  closeSearch(): void;
+  /** 按关键词搜索全表并返回命中结果 */
+  find(query: string, opts?: { caseSensitive?: boolean; jumpToFirst?: boolean }): SearchResult;
+  /** 跳转至下一条查找命中项 */
+  findNext(): SearchResult;
+  /** 跳转至上一条查找命中项 */
+  findPrev(): SearchResult;
+  /** 替换当前激活命中单元格的文本 */
+  replaceActive(replacement: string): boolean;
+  /** 批量替换当前全部命中单元格文本（支持单步 Ctrl+Z 整批撤销） */
+  replaceAll(replacement: string): number;
+  /** 触发指定可见单元格的高亮闪烁动画 */
+  flashCells(targets: ReadonlyArray<{ rowKey: RowKey; colId: string }>): void;
+  /** 动态开关鼠标悬停十字高亮 */
+  setHighlightCrosshair(enabled: boolean): void;
+  /** 读取当前底部状态栏统计快照 */
+  getStatusBarSummary(): StatusBarSummary;
   /** 销毁表格实例并释放所有监听器、Observer、定时器与插件资源 */
   destroy(): void;
 }

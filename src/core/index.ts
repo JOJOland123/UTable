@@ -9,11 +9,13 @@ export type {
 } from "./ColumnModel";
 export { FenwickTree } from "./FenwickTree";
 export { GroupModel } from "./GroupModel";
+export { HistoryModel } from "./HistoryModel";
 export type {
   GroupFlattenedHeader,
   GroupFlattenedItem,
   StickyGroupInfo,
 } from "./GroupModel";
+export { SearchModel } from "./SearchModel";
 export { SelectionModel } from "./SelectionModel";
 export { TreeModel } from "./TreeModel";
 export type { TreeRebuildResult } from "./TreeModel";
@@ -31,11 +33,16 @@ export type {
   ClipboardCopyParams,
   ColumnDef,
   ColumnStateSnapshot,
+  ContextMenuConfig,
+  ContextMenuContext,
+  ContextMenuItem,
+  ContextMenuZone,
   CustomMountAdapter,
   DataRenderRow,
   ExpandConfig,
   ExportMatrix,
   FieldChange,
+  FlashConfig,
   FocusExpandConfig,
   FullWidthRenderParams,
   FullWidthRenderRow,
@@ -51,6 +58,8 @@ export type {
   GroupConfig,
   GroupRenderRow,
   HeaderRenderParams,
+  HistoryFieldChange,
+  HistorySnapshot,
   RenderRow,
   RenderRowType,
   RowChangeSource,
@@ -59,15 +68,21 @@ export type {
   RowKey,
   RowTransformStage,
   RowValidator,
+  SearchConfig,
+  SearchMatch,
+  SearchResult,
   SelectionConfig,
   SelectionState,
   SortItem,
   SpanMethod,
   SpanMethodParams,
   SpanResult,
+  StatusBarConfig,
+  StatusBarSummary,
   StickyHeaderConfig,
   TreeConfig,
   TreeRowMeta,
+  UndoRedoConfig,
   ValidationErrorLocation,
   ValidationErrorMap,
 } from "./types";

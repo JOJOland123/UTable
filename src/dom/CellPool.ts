@@ -44,6 +44,7 @@ interface PooledCellSlot<Row> {
   lastStickyOffset: number;
   lastClassName: string;
   lastRangeKey: string;
+  lastHighlightKey: string;
   lastText: string;
   hadCellError: boolean;
   hadFieldError: boolean;
@@ -86,6 +87,11 @@ export interface CellRenderBridge<Row> {
   toggleRowExpand: (rowKey: RowKey) => void;
   toggleGroup?: (groupKey: RowKey) => void;
   isCellCoveredBySpan?: (rowIndex: number, colId: string) => boolean;
+  hasDirtyCells?: () => boolean;
+  isCellDirty?: (rowKey: RowKey, colId: string) => boolean;
+  hasSearchMatches?: () => boolean;
+  getSearchMatchState?: (rowKey: RowKey, colId: string) => 0 | 1 | 2;
+  getCrosshairColId?: () => string | null;
   getCellRangeFlags: (rowIndex: number, colId: string) => CellRangeFlags | null;
   setValue: (
     row: Row,
@@ -190,6 +196,7 @@ export class CellPool<Row = Record<string, unknown>> {
       lastStickyOffset: Number.NaN,
       lastClassName: className,
       lastRangeKey: "",
+      lastHighlightKey: "",
       lastText: "",
       hadCellError: false,
       hadFieldError: false,
@@ -283,6 +290,32 @@ export class CellPool<Row = Record<string, unknown>> {
     cl.toggle("is-range-left", Boolean(flags?.left));
   }
 
+  private syncVisualHighlights(
+    slot: PooledCellSlot<Row>,
+    rowKey: RowKey,
+    colId: string,
+    bridge: CellRenderBridge<Row>,
+  ): void {
+    const dirty = Boolean(bridge.hasDirtyCells?.() && bridge.isCellDirty?.(rowKey, colId));
+    const matchState = bridge.hasSearchMatches?.()
+      ? (bridge.getSearchMatchState?.(rowKey, colId) ?? 0)
+      : 0;
+    const crosshairCol = bridge.getCrosshairColId?.() ?? null;
+    const isCrosshair = crosshairCol !== null && crosshairCol === colId;
+    const key =
+      dirty || matchState !== 0 || isCrosshair
+        ? `${dirty ? 1 : 0}${matchState}${isCrosshair ? 1 : 0}`
+        : "";
+    if (slot.lastHighlightKey === key) return;
+    slot.lastHighlightKey = key;
+
+    const cl = slot.el.classList;
+    cl.toggle("is-cell-dirty", dirty);
+    cl.toggle("is-search-match", matchState > 0);
+    cl.toggle("is-search-active", matchState === 2);
+    cl.toggle("is-crosshair-col", isCrosshair);
+  }
+
   private unmountSlot(slot: PooledCellSlot<Row>): void {
     if (slot.mountedAdapter) {
       const host = slot.mountedContainer ?? slot.el;
@@ -355,6 +388,7 @@ export class CellPool<Row = Record<string, unknown>> {
     const sameRowAndCol = slot.lastRowKey === rowKey && slot.lastColId === col.colId;
     if (sameRowAndCol && !forceUpdate) {
       this.syncRangeClasses(slot, rowIndex, col.colId, bridge);
+      this.syncVisualHighlights(slot, rowKey, col.colId, bridge);
       return;
     }
 
@@ -411,8 +445,10 @@ export class CellPool<Row = Record<string, unknown>> {
       el.className = className;
       slot.lastClassName = className;
       slot.lastRangeKey = "";
+      slot.lastHighlightKey = "";
     }
     this.syncRangeClasses(slot, rowIndex, col.colId, bridge);
+    this.syncVisualHighlights(slot, rowKey, col.colId, bridge);
 
     if (bridge.cellStyle && cellCtx) {
       Object.assign(el.style, bridge.cellStyle(cellCtx));
@@ -858,6 +894,21 @@ export class CellPool<Row = Record<string, unknown>> {
     for (let i = 0; i < this.rightSlots.length; i++) {
       const s = this.rightSlots[i]!;
       if (s.visible && s.lastColId) this.syncRangeClasses(s, rowIndex, s.lastColId, bridge);
+    }
+  }
+
+  /** 仅原地刷新当前活跃单元格的脏标/查找命中/十字高亮样式（零内容重建） */
+  updateVisualHighlights(rowKey: RowKey, bridge: CellRenderBridge<Row>): void {
+    for (let i = 0; i < this.leftSlots.length; i++) {
+      const s = this.leftSlots[i]!;
+      if (s.visible && s.lastColId) this.syncVisualHighlights(s, rowKey, s.lastColId, bridge);
+    }
+    for (const s of this.centerByColId.values()) {
+      if (s.visible && s.lastColId) this.syncVisualHighlights(s, rowKey, s.lastColId, bridge);
+    }
+    for (let i = 0; i < this.rightSlots.length; i++) {
+      const s = this.rightSlots[i]!;
+      if (s.visible && s.lastColId) this.syncVisualHighlights(s, rowKey, s.lastColId, bridge);
     }
   }
 

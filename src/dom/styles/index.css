@@ -1291,3 +1291,270 @@ body.ut-resizing-row {
   box-shadow: inset 0 0 0 1px rgba(33, 150, 243, 0.08);
   z-index: 1;
 }
+
+/* ============================================================================
+ * 第三批 P2 生产力增强：底部状态栏 / 右键菜单 / 表内查找替换 / 脏角标 / 闪现 / 十字高亮
+ * ============================================================================ */
+
+/* 1. 底部聚合状态栏 */
+.ut-status-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  background-color: var(--ut-header-bg);
+  border-top: 1px solid var(--ut-header-border-color);
+  font-size: 12px;
+  color: var(--ut-secondary-color);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ut-status-left,
+.ut-status-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ut-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ut-status-label {
+  color: var(--ut-muted-color);
+}
+
+.ut-status-val {
+  font-weight: 600;
+  color: var(--ut-text-color);
+  font-family: var(--ut-mono-font);
+  font-size: 11.5px;
+}
+
+.ut-status-hint {
+  color: var(--ut-muted-color);
+  font-size: 11.5px;
+}
+
+/* 2. 右键上下文菜单 */
+.ut-context-menu {
+  position: fixed;
+  z-index: 10050;
+  min-width: 196px;
+  max-width: 280px;
+  padding: 5px;
+  background-color: #ffffff;
+  border: 1px solid rgba(24, 29, 31, 0.14);
+  border-radius: 8px;
+  box-shadow:
+    0 4px 12px rgba(15, 23, 42, 0.08),
+    0 12px 28px -4px rgba(15, 23, 42, 0.14);
+  font-family: var(--ut-font-family);
+  font-size: 12.5px;
+  color: var(--ut-text-color);
+  user-select: none;
+}
+
+.ut-context-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ut-text-color);
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.ut-context-item:hover:not(:disabled) {
+  background-color: rgba(33, 150, 243, 0.1);
+  color: #1565c0;
+}
+
+.ut-context-item.is-danger:not(:disabled) {
+  color: #dc2626;
+}
+
+.ut-context-item.is-danger:hover:not(:disabled) {
+  background-color: rgba(220, 38, 38, 0.08);
+  color: #b91c1c;
+}
+
+.ut-context-item:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.ut-context-label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ut-context-shortcut {
+  flex: 0 0 auto;
+  font-family: var(--ut-mono-font);
+  font-size: 11px;
+  color: var(--ut-muted-color);
+}
+
+.ut-context-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background-color: rgba(24, 29, 31, 0.09);
+}
+
+/* 3. 表内悬浮 Ctrl+F 查找与批量替换浮条 */
+.ut-search-bar {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: calc(var(--ut-z-overlay) + 5);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 348px;
+  padding: 8px 10px;
+  background-color: #ffffff;
+  border: 1px solid rgba(24, 29, 31, 0.15);
+  border-radius: 8px;
+  box-shadow:
+    0 4px 14px rgba(15, 23, 42, 0.08),
+    0 12px 28px -6px rgba(15, 23, 42, 0.14);
+}
+
+.ut-search-bar[hidden] {
+  display: none;
+}
+
+.ut-search-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ut-search-replace-row[hidden] {
+  display: none;
+}
+
+.ut-search-input {
+  flex: 1 1 auto;
+  min-width: 140px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid rgba(24, 29, 31, 0.16);
+  border-radius: 5px;
+  background-color: #f8fafc;
+  color: var(--ut-text-color);
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.ut-search-input:focus {
+  background-color: #ffffff;
+  border-color: var(--ut-primary-color);
+  box-shadow: 0 0 0 2px rgba(33, 150, 243, 0.14);
+}
+
+.ut-search-count {
+  flex: 0 0 auto;
+  min-width: 48px;
+  text-align: center;
+  font-family: var(--ut-mono-font);
+  font-size: 11px;
+  color: var(--ut-secondary-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.ut-search-icon-btn,
+.ut-search-action-btn {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid rgba(24, 29, 31, 0.12);
+  border-radius: 5px;
+  background-color: #ffffff;
+  color: var(--ut-text-color);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.ut-search-icon-btn:hover,
+.ut-search-action-btn:hover {
+  background-color: #f1f5f9;
+  border-color: rgba(24, 29, 31, 0.22);
+}
+
+.ut-search-icon-btn.is-active {
+  background-color: rgba(33, 150, 243, 0.12);
+  border-color: var(--ut-primary-color);
+  color: #1565c0;
+  font-weight: 600;
+}
+
+/* 4. 脏单元格右上角标 */
+.ut-cell.is-cell-dirty {
+  position: relative;
+}
+
+.ut-cell.is-cell-dirty:not(.is-invalid)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 7px 7px 0;
+  border-color: transparent #f59e0b transparent transparent;
+  pointer-events: none;
+}
+
+/* 5. 搜索命中高亮 */
+.ut-cell.is-search-match {
+  background-color: rgba(250, 204, 21, 0.22);
+}
+
+.ut-cell.is-search-active {
+  background-color: rgba(245, 158, 11, 0.34);
+  box-shadow: inset 0 0 0 1.5px #d97706;
+}
+
+/* 6. 变更瞬间高亮闪现 */
+@keyframes ut-cell-flash {
+  0% {
+    background-color: rgba(16, 185, 129, 0.34);
+    box-shadow: inset 0 0 0 1.5px rgba(5, 150, 105, 0.65);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 0 transparent;
+  }
+}
+
+.ut-cell.is-cell-flash {
+  animation: ut-cell-flash 0.55s ease-out;
+}
+
+/* 7. 宽表十字列高亮（与当前行悬停底色叠加呈现） */
+.ut-cell.is-crosshair-col {
+  background-color: rgba(33, 150, 243, 0.048);
+}

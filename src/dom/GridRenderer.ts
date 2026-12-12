@@ -2,6 +2,8 @@ import {
   ColumnModel,
   DEFAULT_ROW_HEIGHT,
   GroupModel,
+  HistoryModel,
+  SearchModel,
   SelectionModel,
   TreeModel,
   ValidationModel,
@@ -25,13 +27,19 @@ import type {
   GridOptions,
   GridPlugin,
   GroupConfig,
+  HistoryFieldChange,
+  HistorySnapshot,
   RowChangeSource,
   RowKey,
+  SearchMatch,
+  SearchResult,
   SelectionState,
   SortItem,
+  StatusBarSummary,
   ValidationErrorMap,
 } from "../core";
 import type { CellRangeFlags, CellRenderBridge } from "./CellPool";
+import { ContextMenuController } from "./ContextMenuController";
 import { DragController } from "./DragController";
 import { FocusExpandController } from "./FocusExpandController";
 import { FrameScheduler } from "./FrameScheduler";
@@ -41,7 +49,9 @@ import { PinnedRowRenderer } from "./PinnedRowRenderer";
 import { RowPool } from "./RowPool";
 import type { RenderEntry, RowPositionMode } from "./RowPool";
 import { ScrollController } from "./ScrollController";
+import { SearchBarController } from "./SearchBarController";
 import { SpanLayerRenderer } from "./SpanLayerRenderer";
+import { StatusBarRenderer } from "./StatusBarRenderer";
 
 let gridSeq = 0;
 
@@ -280,6 +290,38 @@ export function createGrid<Row = Record<string, unknown>>(
   let touchActive = false;
   let touchInertiaRaf: number | null = null;
 
+  const undoRedoObj = typeof options.undoRedo === "object" ? options.undoRedo : undefined;
+  const undoRedoEnabled = Boolean(
+    options.undoRedo && (options.undoRedo === true || options.undoRedo.enabled !== false),
+  );
+  const showDirtyIndicator = undoRedoEnabled && undoRedoObj?.showDirtyIndicator !== false;
+  const historyModel = new HistoryModel(undoRedoEnabled, undoRedoObj?.maxHistory ?? 100);
+
+  const statusBarObj = typeof options.statusBar === "object" ? options.statusBar : undefined;
+  const statusBarEnabled = Boolean(
+    options.statusBar && (options.statusBar === true || options.statusBar.enabled !== false),
+  );
+  const statusBarMaxSample = Math.max(100, statusBarObj?.maxSampleCells ?? 20_000);
+
+  const searchObj = typeof options.search === "object" ? options.search : undefined;
+  const searchEnabled = Boolean(
+    options.search && (options.search === true || options.search.enabled !== false),
+  );
+  const searchMaxMatches = Math.max(100, searchObj?.maxMatches ?? 20_000);
+  const searchModel = new SearchModel<Row>();
+
+  const flashObj = typeof options.flashChanges === "object" ? options.flashChanges : undefined;
+  const flashEnabled = Boolean(
+    options.flashChanges &&
+      (options.flashChanges === true || options.flashChanges.enabled !== false),
+  );
+  const flashDurationMs = Math.max(150, flashObj?.durationMs ?? 550);
+  let cellFlashTimer: number | null = null;
+  const flashedCellEls = new Set<HTMLElement>();
+
+  let crosshairEnabled = Boolean(options.highlightCrosshair);
+  let activeCrosshairColId: string | null = null;
+
   let scrollbarY!: OverlayScrollbar;
   let scrollbarX!: OverlayScrollbar;
 
@@ -361,9 +403,11 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const pinnedRowRenderer = new PinnedRowRenderer<Row>(pinnedTopEl, pinnedBottomEl);
   const spanLayerRenderer = options.spanMethod ? new SpanLayerRenderer<Row>(bodyEl) : null;
+  const statusBarRenderer = new StatusBarRenderer(rootEl);
 
   rootEl.appendChild(exitMaxBtn);
   rootEl.appendChild(viewportEl);
+  statusBarRenderer.configure(statusBarEnabled, statusBarObj?.height ?? 32);
   container.appendChild(rootEl);
 
   const subscribe = <K extends keyof GridEventMap<Row>>(
@@ -924,13 +968,132 @@ export function createGrid<Row = Record<string, unknown>>(
     expandAllTreeNodes: () => instance.expandAllTreeNodes(),
     collapseAllTreeNodes: () => instance.collapseAllTreeNodes(),
     getExpandedTreeKeys: () => instance.getExpandedTreeKeys(),
-    getScrollPosition: () => instance.getScrollPosition(),
+      getScrollPosition: () => instance.getScrollPosition(),
     setScrollPosition: (p) => instance.setScrollPosition(p),
+    undo: () => instance.undo(),
+    redo: () => instance.redo(),
+    getHistoryState: () => instance.getHistoryState(),
+    clearHistory: () => instance.clearHistory(),
+    openSearch: (q) => instance.openSearch(q),
+    closeSearch: () => instance.closeSearch(),
+    find: (q, opts) => instance.find(q, opts),
+    findNext: () => instance.findNext(),
+    findPrev: () => instance.findPrev(),
+    replaceActive: (rep) => instance.replaceActive(rep),
+    replaceAll: (rep) => instance.replaceAll(rep),
+    flashCells: (targets) => instance.flashCells(targets),
+    setHighlightCrosshair: (enabled) => instance.setHighlightCrosshair(enabled),
+    getStatusBarSummary: () => instance.getStatusBarSummary(),
     destroy: () => instance.destroy(),
+  };
+
+  const emitHistoryChange = (): void => {
+    emit("history-change", historyModel.getSnapshot());
+  };
+
+  const triggerFlashCells = (targets: ReadonlyArray<{ rowKey: RowKey; colId: string }>): void => {
+    if (!flashEnabled || targets.length === 0 || destroyed) return;
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i]!;
+      const el = rowPool.getCellElement(t.rowKey, t.colId);
+      const cellEl = el?.closest<HTMLElement>(".ut-cell");
+      if (!cellEl) continue;
+      if (cellEl.classList.contains("is-cell-flash")) {
+        cellEl.classList.remove("is-cell-flash");
+        void cellEl.offsetWidth;
+      }
+      cellEl.classList.add("is-cell-flash");
+      flashedCellEls.add(cellEl);
+    }
+    if (flashedCellEls.size === 0) return;
+    if (cellFlashTimer !== null) window.clearTimeout(cellFlashTimer);
+    cellFlashTimer = window.setTimeout(() => {
+      cellFlashTimer = null;
+      if (destroyed) return;
+      for (const el of flashedCellEls) {
+        el.classList.remove("is-cell-flash");
+      }
+      flashedCellEls.clear();
+    }, flashDurationMs);
+  };
+
+  const computeStatusBarSummary = (): StatusBarSummary => {
+    const selState = selectionModel.getState();
+    const bounds = getNormalizedRangeBounds();
+    if (!bounds) {
+      return {
+        totalRows: displayRows.length,
+        selectedRows: selState.selectedCount,
+        rangeCellCount: 0,
+        numericCount: 0,
+        sum: null,
+        avg: null,
+        min: null,
+        max: null,
+        sampled: false,
+      };
+    }
+
+    const displayCols = columnModel.getDisplayColumns();
+    let rangeCellCount = 0;
+    let numericCount = 0;
+    let sum = 0;
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    let sampled = false;
+
+    outer: for (let r = bounds.minRow; r <= bounds.maxRow; r++) {
+      const item = getDataAtRenderIndex(r);
+      if (!item) continue;
+      for (let c = bounds.minCol; c <= bounds.maxCol; c++) {
+        if (rangeCellCount >= statusBarMaxSample) {
+          sampled = true;
+          break outer;
+        }
+        const col = displayCols[c];
+        if (!col || isUtilityCol(col)) continue;
+        rangeCellCount++;
+        const raw = col.def.field ? getValueByPath(item.row, col.def.field) : undefined;
+        let numVal: number | null = null;
+        if (typeof raw === "number" && Number.isFinite(raw)) {
+          numVal = raw;
+        } else if (typeof raw === "string") {
+          const trimmed = raw.trim();
+          if (trimmed !== "" && /^-?\d+(\.\d+)?$/.test(trimmed)) {
+            const parsed = Number(trimmed);
+            if (Number.isFinite(parsed)) numVal = parsed;
+          }
+        }
+        if (numVal !== null) {
+          numericCount++;
+          sum += numVal;
+          if (numVal < min) min = numVal;
+          if (numVal > max) max = numVal;
+        }
+      }
+    }
+
+    return {
+      totalRows: displayRows.length,
+      selectedRows: selState.selectedCount,
+      rangeCellCount,
+      numericCount,
+      sum: numericCount > 0 ? Number(sum.toFixed(4)) : null,
+      avg: numericCount > 0 ? Number((sum / numericCount).toFixed(4)) : null,
+      min: numericCount > 0 ? min : null,
+      max: numericCount > 0 ? max : null,
+      sampled,
+    };
+  };
+
+  const refreshStatusBar = (): void => {
+    if (!statusBarEnabled || destroyed) return;
+    statusBarRenderer.render(computeStatusBarSummary());
   };
 
   const emitSelectionChange = (): void => {
     emit("selection-change", { state: selectionModel.getState() });
+    refreshStatusBar();
   };
 
   const emitRadioChange = (): void => {
@@ -1021,6 +1184,15 @@ export function createGrid<Row = Record<string, unknown>>(
     isCellCoveredBySpan: spanLayerRenderer
       ? (renderIdx, colId) => spanLayerRenderer.isCellCovered(renderIdx, colId)
       : undefined,
+    hasDirtyCells: showDirtyIndicator ? () => historyModel.hasDirtyCells() : undefined,
+    isCellDirty: showDirtyIndicator
+      ? (rowKey, colId) => historyModel.isCellDirty(rowKey, colId)
+      : undefined,
+    hasSearchMatches: searchEnabled ? () => searchModel.hasMatches() : undefined,
+    getSearchMatchState: searchEnabled
+      ? (rowKey, colId) => searchModel.getMatchState(rowKey, colId)
+      : undefined,
+    getCrosshairColId: () => (crosshairEnabled ? activeCrosshairColId : null),
     getCellRangeFlags: (rowIndex, colId): CellRangeFlags | null => {
       if (!rangeEnabled || !rangeAnchor || !rangeEnd) return null;
       const bounds = getNormalizedRangeBounds();
@@ -1055,6 +1227,8 @@ export function createGrid<Row = Record<string, unknown>>(
       }
       const renderIdx = rowIndexMap.get(rowKey);
       invalidateMeasuredRow(renderIdx, rowKey);
+      historyModel.record([{ rowKey, colId, field, oldValue, newValue: value }]);
+      if (undoRedoEnabled) emitHistoryChange();
       rowPool.markRowDirty(rowKey);
       dataVersion += 1;
       forceRender = true;
@@ -1066,10 +1240,13 @@ export function createGrid<Row = Record<string, unknown>>(
         source: "user",
       });
       revalidateRowIfNeeded(row, dataIndex, rowKey);
-      scheduleRender();
+      renderSync();
+      triggerFlashCells([{ rowKey, colId }]);
+      refreshStatusBar();
     },
     setValues: (row, rowKey, dataIndex, colId, patch) => {
       const changes: FieldChange[] = [];
+      const histBatch: HistoryFieldChange[] = [];
       const entries = Object.entries(patch as Record<string, unknown>);
       for (let i = 0; i < entries.length; i++) {
         const [field, newValue] = entries[i]!;
@@ -1078,6 +1255,7 @@ export function createGrid<Row = Record<string, unknown>>(
           recordOriginalField(rowKey, field, oldValue);
           setValueByPath(row, field, newValue);
           changes.push({ field, oldValue, newValue, colId });
+          histBatch.push({ rowKey, colId, field, oldValue, newValue });
         }
       }
       if (changes.length === 0) return;
@@ -1086,6 +1264,8 @@ export function createGrid<Row = Record<string, unknown>>(
       }
       const renderIdx = rowIndexMap.get(rowKey);
       invalidateMeasuredRow(renderIdx, rowKey);
+      historyModel.record(histBatch);
+      if (undoRedoEnabled) emitHistoryChange();
       rowPool.markRowDirty(rowKey);
       dataVersion += 1;
       forceRender = true;
@@ -1097,7 +1277,9 @@ export function createGrid<Row = Record<string, unknown>>(
         source: "user",
       });
       revalidateRowIfNeeded(row, dataIndex, rowKey);
-      scheduleRender();
+      renderSync();
+      triggerFlashCells([{ rowKey, colId }]);
+      refreshStatusBar();
     },
     cellClassName: options.cellClassName,
     cellStyle: options.cellStyle,
@@ -1115,10 +1297,11 @@ export function createGrid<Row = Record<string, unknown>>(
     const stickyTopOffset = scrollController.getStickyTop();
     const bottomStickyInset = scrollController.getBottomStickyInset();
     const xTopOffset = headerHeight + stickyTopOffset + 1;
+    const statusBarH = statusBarRenderer.getHeight();
     const yInsetEnd =
       scrollbarXPosition === "top"
-        ? Math.max(3, pinnedBottomHeight + 3)
-        : Math.max(hasX ? 14 : 3, pinnedBottomHeight + 3 + bottomStickyInset);
+        ? Math.max(3, pinnedBottomHeight + statusBarH + 3)
+        : Math.max(hasX ? 14 : 3, pinnedBottomHeight + statusBarH + 3 + bottomStickyInset);
 
     scrollbarY.update({
       scrollOffset: virtualScrollTop,
@@ -1126,7 +1309,7 @@ export function createGrid<Row = Record<string, unknown>>(
       viewportSize: bodyViewportHeight,
       insetStart: yStart + (scrollbarXPosition === "top" && hasX ? 14 : 3) + stickyTopOffset,
       insetEnd: yInsetEnd,
-      trackSize: yStart + bodyViewportHeight + pinnedBottomHeight,
+      trackSize: yStart + bodyViewportHeight + pinnedBottomHeight + statusBarH,
     });
 
     scrollbarX.update({
@@ -1137,7 +1320,7 @@ export function createGrid<Row = Record<string, unknown>>(
       insetEnd: hasY ? 14 : 3,
       trackSize: viewportWidth,
       position: scrollbarXPosition,
-      crossAxisOffset: scrollbarXPosition === "top" ? xTopOffset : bottomStickyInset,
+      crossAxisOffset: scrollbarXPosition === "top" ? xTopOffset : bottomStickyInset + statusBarH,
     });
   };
 
@@ -1865,6 +2048,7 @@ export function createGrid<Row = Record<string, unknown>>(
     rangeVersion += 1;
     renderSync();
     emit("range-selection-change", { range: toPublicCellRange() });
+    refreshStatusBar();
   };
 
   const stopRangeAutoScroll = (): void => {
@@ -2001,6 +2185,8 @@ export function createGrid<Row = Record<string, unknown>>(
     const displayCols = columnModel.getDisplayColumns();
     const entryCount = getRenderCount();
     let updatedRows = 0;
+    const histBatch: HistoryFieldChange[] = [];
+    const flashTargets: Array<{ rowKey: RowKey; colId: string }> = [];
 
     let dataOffset = 0;
     for (let renderIdx = bounds.minRow; renderIdx < entryCount && dataOffset < matrix.length; renderIdx++) {
@@ -2040,6 +2226,8 @@ export function createGrid<Row = Record<string, unknown>>(
           recordOriginalField(rowKey, field, oldValue);
           setValueByPath(row, field, newValue);
           changes.push({ field, oldValue, newValue, colId: col.colId });
+          histBatch.push({ rowKey, colId: col.colId, field, oldValue, newValue });
+          flashTargets.push({ rowKey, colId: col.colId });
         }
       }
 
@@ -2065,9 +2253,13 @@ export function createGrid<Row = Record<string, unknown>>(
     }
 
     if (updatedRows > 0) {
+      historyModel.record(histBatch);
+      if (undoRedoEnabled) emitHistoryChange();
       dataVersion += 1;
       forceRender = true;
       renderSync();
+      triggerFlashCells(flashTargets);
+      refreshStatusBar();
     }
 
     const range = toPublicCellRange();
@@ -2134,19 +2326,52 @@ export function createGrid<Row = Record<string, unknown>>(
   };
 
   const handleDocumentKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape" && isMaximized) {
-      instance.toggleMaximize(false);
+    const activeEl = document.activeElement;
+    if (
+      searchEnabled &&
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === "f" &&
+      activeEl &&
+      rootEl.contains(activeEl)
+    ) {
+      event.preventDefault();
+      instance.openSearch();
       return;
     }
 
-    const activeEl = document.activeElement;
+    if (event.key === "Escape") {
+      if (searchBarController.isOpen()) {
+        event.preventDefault();
+        instance.closeSearch();
+        return;
+      }
+      if (isMaximized) {
+        instance.toggleMaximize(false);
+        return;
+      }
+    }
+
     if (!activeEl || !rootEl.contains(activeEl) || isEditableElement(activeEl)) {
       return;
     }
 
+    const lowerKey = event.key.toLowerCase();
+    if (undoRedoEnabled && (event.ctrlKey || event.metaKey)) {
+      if (lowerKey === "z" && !event.shiftKey) {
+        event.preventDefault();
+        instance.undo();
+        return;
+      }
+      if (lowerKey === "y" || (lowerKey === "z" && event.shiftKey)) {
+        event.preventDefault();
+        instance.redo();
+        return;
+      }
+    }
+
     if (
       (event.ctrlKey || event.metaKey) &&
-      event.key.toLowerCase() === "c" &&
+      lowerKey === "c" &&
       clipboardCfg.enabled !== false &&
       rangeAnchor !== null &&
       !window.getSelection()?.toString()
@@ -2229,9 +2454,26 @@ export function createGrid<Row = Record<string, unknown>>(
     }
   };
 
+  const handleBodyPointerOver = (event: PointerEvent): void => {
+    if (!crosshairEnabled || isRangeDragging || isYDragging() || isFastDragging) return;
+    const cellEl = (event.target as HTMLElement | null)?.closest<HTMLElement>(".ut-cell");
+    const nextColId = cellEl?.dataset.colId ?? null;
+    if (nextColId === activeCrosshairColId) return;
+    activeCrosshairColId = nextColId;
+    rowPool.updateVisualHighlightsOnly(cellBridge);
+  };
+
+  const handleBodyPointerLeave = (): void => {
+    if (activeCrosshairColId === null) return;
+    activeCrosshairColId = null;
+    rowPool.updateVisualHighlightsOnly(cellBridge);
+  };
+
   viewportEl.addEventListener("scroll", handleHorizontalScroll, { passive: true });
   viewportEl.addEventListener("wheel", handleViewportWheel, { passive: false });
   bodyEl.addEventListener("pointerdown", handleBodyPointerDown);
+  bodyEl.addEventListener("pointerover", handleBodyPointerOver);
+  bodyEl.addEventListener("pointerleave", handleBodyPointerLeave);
   bodyEl.addEventListener("touchstart", handleBodyTouchStart, { passive: true });
   bodyEl.addEventListener("touchmove", handleBodyTouchMove, { passive: false });
   bodyEl.addEventListener("touchend", handleBodyTouchEnd);
@@ -2251,6 +2493,186 @@ export function createGrid<Row = Record<string, unknown>>(
     getGlobalConfig: () => options.focusExpand,
     getColumn: (colId) => columnModel.getColumn(colId),
     isRangeDragging: () => isRangeDragging,
+  });
+
+  /** 统一执行一批撤销或重做变更并同步校验、闪现与状态栏 */
+  const applyHistoryBatch = (
+    batch: HistoryFieldChange[],
+    direction: "undo" | "redo",
+  ): void => {
+    const grouped = new Map<
+      RowKey,
+      { row: Row; dataIndex: number; changes: FieldChange[] }
+    >();
+    const flashTargets: Array<{ rowKey: RowKey; colId: string }> = [];
+
+    for (let i = 0; i < batch.length; i++) {
+      const item = batch[i]!;
+      const renderIdx = rowIndexMap.get(item.rowKey);
+      const dataEntry = renderIdx !== undefined ? getDataAtRenderIndex(renderIdx) : null;
+      if (!dataEntry) continue;
+
+      const targetVal = direction === "undo" ? item.oldValue : item.newValue;
+      const prevVal = getValueByPath(dataEntry.row, item.field);
+      setValueByPath(dataEntry.row, item.field, targetVal);
+      if (!insertedKeys.has(item.rowKey)) {
+        updatedRowMap.set(item.rowKey, dataEntry.row);
+      }
+
+      let bucket = grouped.get(item.rowKey);
+      if (!bucket) {
+        bucket = { row: dataEntry.row, dataIndex: dataEntry.dataIndex, changes: [] };
+        grouped.set(item.rowKey, bucket);
+      }
+      bucket.changes.push({
+        field: item.field,
+        oldValue: prevVal,
+        newValue: targetVal,
+        colId: item.colId,
+      });
+      if (flashTargets.length < 60) {
+        flashTargets.push({ rowKey: item.rowKey, colId: item.colId });
+      }
+    }
+
+    for (const [rowKey, bucket] of grouped.entries()) {
+      const renderIdx = rowIndexMap.get(rowKey);
+      invalidateMeasuredRow(renderIdx, rowKey);
+      rowPool.markRowDirty(rowKey);
+      emit("row-change", {
+        row: bucket.row,
+        rowKey,
+        rowIndex: bucket.dataIndex,
+        changes: bucket.changes,
+        source: direction,
+      });
+      revalidateRowIfNeeded(bucket.row, bucket.dataIndex, rowKey);
+    }
+
+    if (grouped.size > 0) {
+      dataVersion += 1;
+      forceRender = true;
+      renderSync();
+      triggerFlashCells(flashTargets);
+    } else {
+      rowPool.updateVisualHighlightsOnly(cellBridge);
+    }
+    emitHistoryChange();
+    refreshStatusBar();
+  };
+
+  /** 根据指定方向切换列排序状态 */
+  const toggleSortColumn = (colId: string, order: "asc" | "desc" | null): void => {
+    sorts = order ? [{ colId, order }] : [];
+    sortVersion += 1;
+    applySortAndRebuild(true);
+    emit("sort-change", { sorts: [...sorts], triggerColId: colId, order });
+    renderSync();
+  };
+
+  /** 通过 ColumnStateSnapshot 变更列冻结侧 */
+  const setColumnFixed = (colId: string, fixed: "left" | "right" | null): void => {
+    const next = columnModel.getColumnState().map((s) =>
+      s.id === colId ? { ...s, fixed } : s,
+    );
+    instance.applyColumnState(next);
+  };
+
+  /** 通过 ColumnStateSnapshot 隐藏指定列 */
+  const hideColumn = (colId: string): void => {
+    const next = columnModel.getColumnState().map((s) =>
+      s.id === colId ? { ...s, visible: false } : s,
+    );
+    instance.applyColumnState(next);
+  };
+
+  /** 将当前展示矩阵导出并触发 CSV 文件下载 */
+  const exportCsvData = (): void => {
+    const matrix = instance.getExportData();
+    const escapeCell = (val: string | number | boolean | null | undefined): string => {
+      if (val === null || val === undefined) return "";
+      const raw = String(val);
+      return /[,"\r\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
+    };
+    const lines = [
+      matrix.headers.map(escapeCell).join(","),
+      ...matrix.rows.map((r) => r.map(escapeCell).join(",")),
+    ];
+    const blob = new Blob([`\uFEFF${lines.join("\r\n")}`], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "utable-export.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  /** 将当前搜索命中格定位滚动入视口 */
+  const scrollToSearchMatch = (match: SearchMatch | null): void => {
+    if (!match) return;
+    instance.scrollToCell(match.rowKey, match.colId);
+  };
+
+  /** 在不丢失数值类型的前提下执行关键词文本替换 */
+  const replaceCellQueryValue = (
+    oldValue: unknown,
+    query: string,
+    replacement: string,
+    caseSensitive: boolean,
+  ): unknown => {
+    const baseText = oldValue !== null && oldValue !== undefined ? String(oldValue) : "";
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(escaped, caseSensitive ? "g" : "gi");
+    const nextStr = baseText.replace(regex, replacement);
+    if (typeof oldValue === "number") {
+      const trimmed = nextStr.trim();
+      const num = Number(trimmed);
+      if (trimmed !== "" && !Number.isNaN(num) && Number.isFinite(num)) {
+        return num;
+      }
+    }
+    return nextStr;
+  };
+
+  const contextMenuController = new ContextMenuController<Row>({
+    rootEl,
+    headerEl,
+    bodyEl,
+    pinnedBottomEl,
+    grid: gridProxy,
+    getConfig: () => options.contextMenu,
+    getColumn: (colId) => columnModel.getColumn(colId),
+    getDataByRenderIndex: (idx) => getDataAtRenderIndex(idx),
+    canUndo: () => historyModel.getSnapshot().canUndo,
+    canRedo: () => historyModel.getSnapshot().canRedo,
+    canExpandRow: (row, dataIndex) => isRowExpandable(row, dataIndex),
+    isRowExpanded: (rowKey) => expandedRowKeys.has(rowKey),
+    toggleSortColumn,
+    setColumnFixed,
+    hideColumn,
+    exportCsvData,
+  });
+
+  const searchBarController = new SearchBarController({
+    rootEl,
+    getConfig: () => options.search,
+    onSearch: (query, caseSensitive) =>
+      instance.find(query, { caseSensitive, jumpToFirst: true }),
+    onNext: () => instance.findNext(),
+    onPrev: () => instance.findPrev(),
+    onReplaceActive: (replacement) => {
+      instance.replaceActive(replacement);
+    },
+    onReplaceAll: (replacement) => {
+      instance.replaceAll(replacement);
+    },
+    onClose: () => {
+      instance.closeSearch();
+    },
   });
 
   const moveFlatSourceRow = (
@@ -2404,7 +2826,9 @@ export function createGrid<Row = Record<string, unknown>>(
 
   // 初始化尺寸缓存、列模型、树形展平索引、行高树并执行首屏渲染（零首屏回流）
   viewportWidth = viewportEl.clientWidth || rootEl.clientWidth || 1000;
-  viewportHeight = viewportEl.clientHeight || rootEl.clientHeight || 600;
+  viewportHeight =
+    viewportEl.clientHeight ||
+    Math.max(100, (rootEl.clientHeight || 600) - statusBarRenderer.getHeight());
   columnModel.setColumns(options.columns, viewportWidth);
   rootEl.style.setProperty("--ut-viewport-w", `${viewportWidth}px`);
   headerHeight =
@@ -2435,6 +2859,7 @@ export function createGrid<Row = Record<string, unknown>>(
     viewportEl.scrollLeft = currentScrollLeft;
   }
   scrollController.syncSticky();
+  refreshStatusBar();
 
   instance = {
     use(plugin: GridPlugin<Row>) {
@@ -2462,6 +2887,13 @@ export function createGrid<Row = Record<string, unknown>>(
       expandedRowKeys.clear();
       manualRowHeightKeys.clear();
       measuredHeightByKey.clear();
+      historyModel.clear();
+      if (undoRedoEnabled) emitHistoryChange();
+      if (searchEnabled) {
+        const res = searchModel.clear();
+        searchBarController.syncResult(res);
+        emit("search-change", res);
+      }
       if (options.expandable?.defaultExpandedRowKeys) {
         for (let i = 0; i < options.expandable.defaultExpandedRowKeys.length; i++) {
           expandedRowKeys.add(options.expandable.defaultExpandedRowKeys[i]!);
@@ -2473,6 +2905,7 @@ export function createGrid<Row = Record<string, unknown>>(
         rebuildBodyEntries(false);
       }
       renderSync();
+      refreshStatusBar();
     },
     updateRow(rowKey: RowKey, patch: Partial<Row>, source: RowChangeSource = "api") {
       const renderIdx = rowIndexMap.get(rowKey);
@@ -2512,6 +2945,7 @@ export function createGrid<Row = Record<string, unknown>>(
       emit("row-change", { row, rowKey, rowIndex: dataIndex, changes, source });
       revalidateRowIfNeeded(row, dataIndex, rowKey);
       scheduleRender();
+      refreshStatusBar();
     },
     refreshRows(rowKeys?: RowKey[]) {
       if (rowKeys && rowKeys.length > 0) {
@@ -2607,6 +3041,7 @@ export function createGrid<Row = Record<string, unknown>>(
       if (changed) {
         applySortAndRebuild(true);
         renderSync();
+        refreshStatusBar();
       }
     },
     getRecordset() {
@@ -2654,11 +3089,14 @@ export function createGrid<Row = Record<string, unknown>>(
       if (!rowKeys || rowKeys.length === 0) {
         updatedRowMap.clear();
         originalFieldMap.clear();
+        historyModel.clear();
+        if (undoRedoEnabled) emitHistoryChange();
         rowPool.markAllDirty();
       }
       dataVersion += 1;
       forceRender = true;
       renderSync();
+      refreshStatusBar();
     },
     setColumns(nextColumns: ColumnDef<Row>[]) {
       columnModel.setColumns(nextColumns, viewportWidth);
@@ -3220,6 +3658,234 @@ export function createGrid<Row = Record<string, unknown>>(
         isScaled: false,
       };
     },
+    undo(): boolean {
+      const batch = historyModel.undo();
+      if (!batch) return false;
+      applyHistoryBatch(batch, "undo");
+      return true;
+    },
+    redo(): boolean {
+      const batch = historyModel.redo();
+      if (!batch) return false;
+      applyHistoryBatch(batch, "redo");
+      return true;
+    },
+    getHistoryState(): HistorySnapshot {
+      return historyModel.getSnapshot();
+    },
+    clearHistory(): void {
+      historyModel.clear();
+      rowPool.updateVisualHighlightsOnly(cellBridge);
+      emitHistoryChange();
+    },
+    openSearch(initialQuery?: string): void {
+      if (!searchEnabled) return;
+      searchBarController.open(initialQuery);
+    },
+    closeSearch(): void {
+      if (searchBarController.isOpen()) {
+        searchBarController.close();
+      }
+      const res = searchModel.clear();
+      rowPool.updateVisualHighlightsOnly(cellBridge);
+      emit("search-change", res);
+    },
+    find(
+      query: string,
+      opts?: { caseSensitive?: boolean; jumpToFirst?: boolean },
+    ): SearchResult {
+      const res = searchModel.search({
+        query,
+        caseSensitive: opts?.caseSensitive,
+        maxMatches: searchMaxMatches,
+        getRowCount: () => getRenderCount(),
+        getItemAtRenderIndex: (r) => getDataAtRenderIndex(r),
+        columns: columnModel.getDisplayColumns(),
+      });
+      searchBarController.syncResult(res);
+      rowPool.updateVisualHighlightsOnly(cellBridge);
+      if (opts?.jumpToFirst !== false && res.activeMatch) {
+        scrollToSearchMatch(res.activeMatch);
+      }
+      emit("search-change", res);
+      return res;
+    },
+    findNext(): SearchResult {
+      const res = searchModel.next();
+      searchBarController.syncResult(res);
+      rowPool.updateVisualHighlightsOnly(cellBridge);
+      scrollToSearchMatch(res.activeMatch);
+      emit("search-change", res);
+      return res;
+    },
+    findPrev(): SearchResult {
+      const res = searchModel.prev();
+      searchBarController.syncResult(res);
+      rowPool.updateVisualHighlightsOnly(cellBridge);
+      scrollToSearchMatch(res.activeMatch);
+      emit("search-change", res);
+      return res;
+    },
+    replaceActive(replacement: string): boolean {
+      const snapshot = searchModel.getResult();
+      const match = snapshot.activeMatch;
+      if (!match || !match.field) return false;
+      const item = getDataAtRenderIndex(match.renderIndex);
+      if (!item) return false;
+      const oldValue = getValueByPath(item.row, match.field);
+      const newValue = replaceCellQueryValue(
+        oldValue,
+        snapshot.query,
+        replacement,
+        snapshot.caseSensitive,
+      );
+      if (Object.is(oldValue, newValue)) return false;
+
+      recordOriginalField(item.rowKey, match.field, oldValue);
+      setValueByPath(item.row, match.field, newValue);
+      if (!insertedKeys.has(item.rowKey)) {
+        updatedRowMap.set(item.rowKey, item.row);
+      }
+      historyModel.record([
+        { rowKey: item.rowKey, colId: match.colId, field: match.field, oldValue, newValue },
+      ]);
+      if (undoRedoEnabled) emitHistoryChange();
+
+      invalidateMeasuredRow(match.renderIndex, item.rowKey);
+      rowPool.markRowDirty(item.rowKey);
+      dataVersion += 1;
+      forceRender = true;
+      emit("row-change", {
+        row: item.row,
+        rowKey: item.rowKey,
+        rowIndex: item.dataIndex,
+        changes: [{ field: match.field, oldValue, newValue, colId: match.colId }],
+        source: "api",
+      });
+      revalidateRowIfNeeded(item.row, item.dataIndex, item.rowKey);
+
+      const nextRes = searchModel.search({
+        query: snapshot.query,
+        caseSensitive: snapshot.caseSensitive,
+        maxMatches: searchMaxMatches,
+        getRowCount: () => getRenderCount(),
+        getItemAtRenderIndex: (r) => getDataAtRenderIndex(r),
+        columns: columnModel.getDisplayColumns(),
+      });
+      searchBarController.syncResult(nextRes);
+      renderSync();
+      triggerFlashCells([{ rowKey: item.rowKey, colId: match.colId }]);
+      refreshStatusBar();
+      emit("search-change", nextRes);
+      return true;
+    },
+    replaceAll(replacement: string): number {
+      const snapshot = searchModel.getResult();
+      const allMatches = searchModel.getMatches();
+      if (!snapshot.query.trim() || allMatches.length === 0) return 0;
+
+      const histBatch: HistoryFieldChange[] = [];
+      const flashTargets: Array<{ rowKey: RowKey; colId: string }> = [];
+      const grouped = new Map<
+        RowKey,
+        { row: Row; dataIndex: number; changes: FieldChange[] }
+      >();
+      const seenCell = new Set<string>();
+
+      for (let i = 0; i < allMatches.length; i++) {
+        const match = allMatches[i]!;
+        if (!match.field) continue;
+        const cellToken = `${String(match.rowKey)}:${match.field}`;
+        if (seenCell.has(cellToken)) continue;
+        seenCell.add(cellToken);
+
+        const item = getDataAtRenderIndex(match.renderIndex);
+        if (!item) continue;
+        const oldValue = getValueByPath(item.row, match.field);
+        const newValue = replaceCellQueryValue(
+          oldValue,
+          snapshot.query,
+          replacement,
+          snapshot.caseSensitive,
+        );
+        if (Object.is(oldValue, newValue)) continue;
+
+        recordOriginalField(item.rowKey, match.field, oldValue);
+        setValueByPath(item.row, match.field, newValue);
+        if (!insertedKeys.has(item.rowKey)) {
+          updatedRowMap.set(item.rowKey, item.row);
+        }
+        histBatch.push({
+          rowKey: item.rowKey,
+          colId: match.colId,
+          field: match.field,
+          oldValue,
+          newValue,
+        });
+
+        let bucket = grouped.get(item.rowKey);
+        if (!bucket) {
+          bucket = { row: item.row, dataIndex: item.dataIndex, changes: [] };
+          grouped.set(item.rowKey, bucket);
+        }
+        bucket.changes.push({
+          field: match.field,
+          oldValue,
+          newValue,
+          colId: match.colId,
+        });
+        if (flashTargets.length < 60) {
+          flashTargets.push({ rowKey: item.rowKey, colId: match.colId });
+        }
+      }
+
+      if (histBatch.length === 0) return 0;
+
+      historyModel.record(histBatch);
+      if (undoRedoEnabled) emitHistoryChange();
+
+      for (const [rowKey, bucket] of grouped.entries()) {
+        const renderIdx = rowIndexMap.get(rowKey);
+        invalidateMeasuredRow(renderIdx, rowKey);
+        rowPool.markRowDirty(rowKey);
+        emit("row-change", {
+          row: bucket.row,
+          rowKey,
+          rowIndex: bucket.dataIndex,
+          changes: bucket.changes,
+          source: "api",
+        });
+        revalidateRowIfNeeded(bucket.row, bucket.dataIndex, rowKey);
+      }
+
+      dataVersion += 1;
+      forceRender = true;
+      const nextRes = searchModel.search({
+        query: snapshot.query,
+        caseSensitive: snapshot.caseSensitive,
+        maxMatches: searchMaxMatches,
+        getRowCount: () => getRenderCount(),
+        getItemAtRenderIndex: (r) => getDataAtRenderIndex(r),
+        columns: columnModel.getDisplayColumns(),
+      });
+      searchBarController.syncResult(nextRes);
+      renderSync();
+      triggerFlashCells(flashTargets);
+      refreshStatusBar();
+      emit("search-change", nextRes);
+      return histBatch.length;
+    },
+    flashCells(targets: ReadonlyArray<{ rowKey: RowKey; colId: string }>): void {
+      triggerFlashCells(targets);
+    },
+    setHighlightCrosshair(enabled: boolean): void {
+      crosshairEnabled = enabled;
+      if (!enabled) activeCrosshairColId = null;
+      rowPool.updateVisualHighlightsOnly(cellBridge);
+    },
+    getStatusBarSummary(): StatusBarSummary {
+      return computeStatusBarSummary();
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
@@ -3242,8 +3908,16 @@ export function createGrid<Row = Record<string, unknown>>(
         window.clearTimeout(copyFlashTimer);
         copyFlashTimer = null;
       }
+      if (cellFlashTimer !== null) {
+        window.clearTimeout(cellFlashTimer);
+        cellFlashTimer = null;
+      }
+      flashedCellEls.clear();
       emit("destroy");
       scheduler.destroy();
+      contextMenuController.destroy();
+      searchBarController.destroy();
+      statusBarRenderer.destroy();
       focusExpandController.destroy();
       dragController.destroy();
       scrollController.destroy();
@@ -3253,6 +3927,8 @@ export function createGrid<Row = Record<string, unknown>>(
       viewportEl.removeEventListener("scroll", handleHorizontalScroll);
       viewportEl.removeEventListener("wheel", handleViewportWheel);
       bodyEl.removeEventListener("pointerdown", handleBodyPointerDown);
+      bodyEl.removeEventListener("pointerover", handleBodyPointerOver);
+      bodyEl.removeEventListener("pointerleave", handleBodyPointerLeave);
       bodyEl.removeEventListener("touchstart", handleBodyTouchStart);
       bodyEl.removeEventListener("touchmove", handleBodyTouchMove);
       bodyEl.removeEventListener("touchend", handleBodyTouchEnd);
@@ -3274,6 +3950,8 @@ export function createGrid<Row = Record<string, unknown>>(
       manualRowHeightKeys.clear();
       measuredHeightByKey.clear();
       validationModel.clear();
+      historyModel.clear();
+      searchModel.clear();
       for (const cleanup of plugins.values()) cleanup();
       plugins.clear();
       listeners.clear();
