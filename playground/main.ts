@@ -847,12 +847,12 @@ function mountBenchmark(rowCount: number, colCount: number, regenerateData = tru
       showSummary: true,
       summaryLabel: "全员汇总",
       expandable: {
-        height: 112,
+        height: "auto",
         renderer: expandRenderer,
       },
       getRowAfter: rowAfterEnabled
         ? () => ({
-            height: 26,
+            height: 28,
             renderer: rowAfterRenderer,
           })
         : undefined,

@@ -333,6 +333,7 @@ export class RowPool<Row = Record<string, unknown>> {
     getRowHeight: (index: number) => number;
     isRowMeasured?: (index: number) => boolean;
     isRowManualHeight?: (rowKey: RowKey) => boolean;
+    isFixedDataRowMode?: boolean;
     totalWidth: number;
     leftCols: readonly ResolvedColumn<Row>[];
     centerCols: readonly ResolvedColumn<Row>[];
@@ -363,6 +364,7 @@ export class RowPool<Row = Record<string, unknown>> {
       getRowHeight,
       isRowMeasured,
       isRowManualHeight,
+      isFixedDataRowMode,
       totalWidth,
       leftCols,
       centerCols,
@@ -479,6 +481,7 @@ export class RowPool<Row = Record<string, unknown>> {
         entry && (entry.kind === "full-width" || entry.kind === "expand") && entry.config.height !== "auto";
       const shouldLockHeight =
         !this.dynamicHeightEnabled ||
+        Boolean(isFixedDataRowMode && !isFullWidth && !isGroup) ||
         Boolean(lockHeightDuringDrag) ||
         Boolean(explicitFullWidthHeight) ||
         Boolean(isRowManualHeight?.(rowKey)) ||

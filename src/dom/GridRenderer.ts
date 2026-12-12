@@ -650,7 +650,10 @@ export function createGrid<Row = Record<string, unknown>>(
         const dataRenderIndex = entries.length;
         rowIndexMap.set(rowKey, dataRenderIndex);
         entries.push({ kind: "data", row, rowKey, dataIndex: i });
-        const cachedData = preserveDefaultHeight ? measuredHeightByKey.get(rowKey) : undefined;
+        const cachedData =
+          manualRowHeightKeys.has(rowKey) || (preserveDefaultHeight && !isFixedRowMode)
+            ? measuredHeightByKey.get(rowKey)
+            : undefined;
         if (cachedData !== undefined) {
           heights.push(cachedData);
           measuredFlags.push(1);
@@ -1639,6 +1642,8 @@ export function createGrid<Row = Record<string, unknown>>(
       getRowHeight: (idx) => virtualEngine.getRowHeight(idx),
       isRowMeasured: (idx) => virtualEngine.isRowMeasured(idx),
       isRowManualHeight: (key) => manualRowHeightKeys.has(key),
+      isFixedDataRowMode:
+        typeof options.rowHeight === "number" || typeof options.rowHeight === "function",
       totalWidth,
       leftCols,
       centerCols,
