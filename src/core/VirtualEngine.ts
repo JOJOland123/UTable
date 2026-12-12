@@ -184,10 +184,11 @@ export class VirtualEngine<Row = Record<string, unknown>> {
   }
 
   /**
-   * 使全部行实测缓存失效（如拖拽改变列宽后）。
+   * 使全部行实测缓存失效（如拖拽改变列宽后），可通过 keepPredicate 跳过手工定高行。
+   * @param keepPredicate 返回 true 时保留该行的已实测状态与当前高度
    */
-  invalidateAllMeasured(): void {
-    this.tree.unmarkAllMeasured();
+  invalidateAllMeasured(keepPredicate?: (rowIndex: number) => boolean): void {
+    this.tree.unmarkAllMeasured(keepPredicate);
   }
 
   /**

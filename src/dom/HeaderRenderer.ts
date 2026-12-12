@@ -40,7 +40,7 @@ export interface HeaderRendererOptions<Row> {
   grid: GridInstance<Row>;
   headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
   onSortClick?: (colId: string, shiftKey: boolean) => void;
-  onColumnResize?: (colId: string, nextWidth: number) => void;
+  onColumnResize?: (colId: string, nextWidth: number) => number | void;
   onToggleAllSelection?: () => void;
 }
 
@@ -68,7 +68,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
   private readonly grid: GridInstance<Row>;
   private readonly headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
   private readonly onSortClick?: (colId: string, shiftKey: boolean) => void;
-  private readonly onColumnResize?: (colId: string, nextWidth: number) => void;
+  private readonly onColumnResize?: (colId: string, nextWidth: number) => number | void;
   private readonly onToggleAllSelection?: () => void;
 
   private readonly rowEl: HTMLDivElement;
@@ -779,11 +779,17 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     const onMove = (moveEvent: PointerEvent): void => {
       const delta = moveEvent.clientX - startX;
       const nextWidth = isRightFixed ? startWidth - delta : startWidth + delta;
-      this.onColumnResize?.(colId, nextWidth);
+      const applied = this.onColumnResize?.(colId, nextWidth);
       if (guideEl && rootEl) {
         const rootRect = rootEl.getBoundingClientRect();
         const padLeft = rootRect.left + rootEl.clientLeft;
-        const previewEdge = (isRightFixed ? cellRect.left : cellRect.right) + delta;
+        const effectiveDelta =
+          typeof applied === "number" && applied > 0
+            ? isRightFixed
+              ? startWidth - applied
+              : applied - startWidth
+            : delta;
+        const previewEdge = (isRightFixed ? cellRect.left : cellRect.right) + effectiveDelta;
         const guideX = Math.max(
           0,
           Math.min(rootEl.clientWidth - 2, Math.round(previewEdge - padLeft) - 1),

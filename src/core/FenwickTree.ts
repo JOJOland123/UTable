@@ -108,10 +108,19 @@ export class FenwickTree {
   }
 
   /**
-   * 清除全部行的实测标记（如拖拽改变列宽后重新测量）。
+   * 清除全部行的实测标记（支持传入保留判断跳过手工定高行）。
+   * @param keepPredicate 返回 true 时保留该行的已实测标记
    */
-  unmarkAllMeasured(): void {
-    this.measured.fill(0);
+  unmarkAllMeasured(keepPredicate?: (index: number) => boolean): void {
+    if (!keepPredicate) {
+      this.measured.fill(0);
+      return;
+    }
+    for (let i = 0; i < this.count; i++) {
+      if (!keepPredicate(i)) {
+        this.measured[i] = 0;
+      }
+    }
   }
 
   /**

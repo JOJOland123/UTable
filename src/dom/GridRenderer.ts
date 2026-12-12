@@ -568,7 +568,8 @@ export function createGrid<Row = Record<string, unknown>>(
       rowIndexMap.clear();
       const hasDynamicAuto = options.rowHeight === "auto" || options.rowHeight === undefined;
       const canReuseMeasured =
-        preserveDefaultHeight && hasDynamicAuto && measuredHeightByKey.size > 0;
+        (preserveDefaultHeight && hasDynamicAuto && measuredHeightByKey.size > 0) ||
+        manualRowHeightKeys.size > 0;
       const heights = canReuseMeasured ? new Float64Array(displayRows.length) : null;
       const measuredFlags = canReuseMeasured ? new Uint8Array(displayRows.length) : null;
 
@@ -576,12 +577,21 @@ export function createGrid<Row = Record<string, unknown>>(
         const key = options.getRowKey(displayRows[i]!, i);
         rowIndexMap.set(key, i);
         if (heights && measuredFlags) {
-          const cached = measuredHeightByKey.get(key);
+          const cached =
+            manualRowHeightKeys.has(key) || (preserveDefaultHeight && hasDynamicAuto)
+              ? measuredHeightByKey.get(key)
+              : undefined;
           if (cached !== undefined) {
             heights[i] = cached;
             measuredFlags[i] = 1;
           } else {
-            heights[i] = fallbackDataHeight;
+            heights[i] = resolveConfiguredHeight(
+              options.rowHeight,
+              displayRows[i]!,
+              i,
+              fallbackDataHeight,
+            );
+            measuredFlags[i] = isFixedRowMode ? 1 : 0;
           }
         }
       }
@@ -589,9 +599,9 @@ export function createGrid<Row = Record<string, unknown>>(
       if (heights && measuredFlags) {
         virtualEngine.resetWithEntryHeights(
           heights,
-          true,
+          hasDynamicAuto,
           options.rowGap ?? 0,
-          true,
+          preserveDefaultHeight && hasDynamicAuto,
           measuredFlags,
         );
       } else {
@@ -1135,17 +1145,29 @@ export function createGrid<Row = Record<string, unknown>>(
       renderSync();
     },
     onColumnResize: (colId, nextWidth) => {
-      columnModel.resizeColumn(colId, nextWidth);
+      focusExpandController.close();
+      const appliedWidth = columnModel.resizeColumn(colId, nextWidth);
       if (virtualEngine.isDynamicHeight) {
         for (const key of measuredHeightByKey.keys()) {
           if (!manualRowHeightKeys.has(key)) measuredHeightByKey.delete(key);
         }
-        virtualEngine.invalidateAllMeasured();
-        rowPool.clearMinHeights();
+        virtualEngine.invalidateAllMeasured(
+          manualRowHeightKeys.size > 0
+            ? (idx) => {
+                const item = getDataAtRenderIndex(idx);
+                return Boolean(item && manualRowHeightKeys.has(item.rowKey));
+              }
+            : undefined,
+        );
+        rowPool.clearMinHeights(
+          undefined,
+          manualRowHeightKeys.size > 0 ? (key) => manualRowHeightKeys.has(key) : undefined,
+        );
       }
       layoutVersion += 1;
       forceRender = true;
       scheduleRender();
+      return appliedWidth;
     },
   });
 
@@ -1656,8 +1678,9 @@ export function createGrid<Row = Record<string, unknown>>(
       if (destroyed || !virtualEngine.isDynamicHeight || isYDragging() || isFastDragging) {
         return;
       }
-      const measurements = rowPool.collectUnmeasuredHeights((idx) =>
-        virtualEngine.isRowMeasured(idx),
+      const measurements = rowPool.collectUnmeasuredHeights(
+        (idx) => virtualEngine.isRowMeasured(idx),
+        manualRowHeightKeys.size > 0 ? (key) => manualRowHeightKeys.has(key) : undefined,
       );
       if (measurements.length === 0) return;
 
@@ -2120,6 +2143,12 @@ export function createGrid<Row = Record<string, unknown>>(
     if (!rangeEnabled || event.button !== 0 || event.detail >= 2) return;
     const target = event.target as Element | null;
     if (!target || isInteractiveElement(target as HTMLElement)) return;
+    if (options.rowResizable) {
+      const hitRow = (target as HTMLElement).closest<HTMLElement>(".ut-row");
+      if (hitRow && hitRow.getBoundingClientRect().bottom - event.clientY <= 5) {
+        return;
+      }
+    }
     const pos = resolveCellTargetFromEvent(target);
     if (!pos) return;
     event.preventDefault();
@@ -2797,15 +2826,19 @@ export function createGrid<Row = Record<string, unknown>>(
       });
     },
     onRowResize: (rowKey, renderIdx, nextHeight) => {
+      focusExpandController.close();
+      const safeHeight = Math.max(20, Math.round(nextHeight));
       manualRowHeightKeys.add(rowKey);
-      measuredHeightByKey.set(rowKey, Math.round(nextHeight));
-      const delta = virtualEngine.setManualRowHeight(renderIdx, nextHeight);
+      measuredHeightByKey.set(rowKey, safeHeight);
+      const delta = virtualEngine.setManualRowHeight(renderIdx, safeHeight);
       if (delta === 0) return;
-      rowPool.clearMinHeights([rowKey]);
+      if (virtualScrollTop > getMaxScrollTop()) {
+        virtualScrollTop = getMaxScrollTop();
+      }
       rowPool.markRowDirty(rowKey);
       forceRender = true;
       renderSync();
-      emit("row-resize", { rowKey, rowIndex: renderIdx, height: nextHeight });
+      emit("row-resize", { rowKey, rowIndex: renderIdx, height: safeHeight });
     },
   });
 
@@ -2878,6 +2911,7 @@ export function createGrid<Row = Record<string, unknown>>(
       return [...displayRows];
     },
     setData(nextRows: Row[]) {
+      focusExpandController.close();
       sourceRows = [...nextRows];
       insertedKeys.clear();
       updatedRowMap.clear();
@@ -3099,6 +3133,7 @@ export function createGrid<Row = Record<string, unknown>>(
       refreshStatusBar();
     },
     setColumns(nextColumns: ColumnDef<Row>[]) {
+      focusExpandController.close();
       columnModel.setColumns(nextColumns, viewportWidth);
       layoutVersion += 1;
       forceRender = true;
@@ -3108,6 +3143,7 @@ export function createGrid<Row = Record<string, unknown>>(
       return columnModel.getColumnState();
     },
     applyColumnState(state: ColumnStateSnapshot[]) {
+      focusExpandController.close();
       columnModel.applyColumnState(state);
       layoutVersion += 1;
       forceRender = true;

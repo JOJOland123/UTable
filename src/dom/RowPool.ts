@@ -152,12 +152,20 @@ export class RowPool<Row = Record<string, unknown>> {
   }
 
   /**
-   * 清除指定行或全部活跃行的 minHeight 锁定，允许内容变短或列宽变宽后自然回缩。
-   * @param rowKeys 指定行主键集合，不传则清除全部可见行
+   * 清除指定行或全部活跃行的 minHeight 锁定，允许内容变短或列宽变宽后自然回缩；
+   * 批量清除时通过 isRowManualHeight 跳过手工拖拽定高行。
+   * @param rowKeys 指定行主键集合，不传则清除全部非手工定高的活跃行
+   * @param isRowManualHeight 可选手工定高判定回调
    */
-  clearMinHeights(rowKeys?: readonly RowKey[]): void {
+  clearMinHeights(
+    rowKeys?: readonly RowKey[],
+    isRowManualHeight?: (rowKey: RowKey) => boolean,
+  ): void {
     if (!rowKeys) {
       for (const slot of this.activeByKey.values()) {
+        if (slot.boundRowKey !== null && isRowManualHeight?.(slot.boundRowKey)) {
+          continue;
+        }
         slot.el.style.minHeight = "";
         slot.lastMinHeightPx = "";
       }
@@ -174,10 +182,11 @@ export class RowPool<Row = Record<string, unknown>> {
 
   /**
    * 批量读取所有尚未实测的活跃行实际渲染高度（在 FrameScheduler Measure 阶段调用）。
-   * 补齐 ResizeObserver 对尺寸碰巧未变化的复用槽位不触发回调的盲区。
+   * 补齐 ResizeObserver 对尺寸碰巧未变化的复用槽位不触发回调的盲区，同时严格跳过手工定高行。
    */
   collectUnmeasuredHeights(
     isRowMeasured: (index: number) => boolean,
+    isRowManualHeight?: (rowKey: RowKey) => boolean,
   ): Array<{
     rowIndex: number;
     generation: number;
@@ -189,6 +198,7 @@ export class RowPool<Row = Record<string, unknown>> {
     const lockedFlags: boolean[] = [];
     for (const slot of this.activeByKey.values()) {
       if (!slot.visible || slot.boundRowIndex < 0) continue;
+      if (slot.boundRowKey !== null && isRowManualHeight?.(slot.boundRowKey)) continue;
       if (!isRowMeasured(slot.boundRowIndex)) {
         pendingSlots.push(slot);
         lockedFlags.push(slot.lastHeightPx !== "");

@@ -176,25 +176,40 @@ export class FocusExpandController<Row = Record<string, unknown>> {
   private measureOverflowAndNaturalWidth(
     cell: HTMLElement,
     focusTarget?: HTMLElement,
-  ): { hasOverflow: boolean; naturalWidth: number } {
+  ): { hasOverflowX: boolean; hasOverflowY: boolean; naturalWidth: number } {
     const origW = cell.offsetWidth;
-    let hasOverflow =
-      cell.scrollWidth > cell.clientWidth + 2 || cell.scrollHeight > cell.clientHeight + 2;
+    const cellClientH = cell.clientHeight;
+    let hasOverflowX = cell.scrollWidth > cell.clientWidth + 2;
+    let hasOverflowY = cell.scrollHeight > cellClientH + 2;
     let maxChildScroll = cell.scrollWidth;
 
     if (focusTarget) {
       if (focusTarget.scrollWidth > focusTarget.clientWidth + 2) {
-        hasOverflow = true;
+        hasOverflowX = true;
+      }
+      if (focusTarget.scrollHeight > focusTarget.clientHeight + 2) {
+        hasOverflowY = true;
       }
       maxChildScroll = Math.max(maxChildScroll, focusTarget.scrollWidth + 28);
+    }
+
+    const directChildren = cell.children;
+    for (let i = 0; i < directChildren.length; i++) {
+      const ch = directChildren[i];
+      if (ch instanceof HTMLElement && ch.offsetHeight > cellClientH + 1) {
+        hasOverflowY = true;
+      }
     }
 
     const descendants = cell.querySelectorAll<HTMLElement>("*");
     const limit = Math.min(descendants.length, 64);
     for (let i = 0; i < limit; i++) {
       const child = descendants[i]!;
-      if (child.scrollWidth > child.clientWidth + 2 || child.scrollHeight > child.clientHeight + 2) {
-        hasOverflow = true;
+      if (child.scrollWidth > child.clientWidth + 2) {
+        hasOverflowX = true;
+      }
+      if (child.scrollHeight > child.clientHeight + 2) {
+        hasOverflowY = true;
       }
       if (child.scrollWidth + 24 > maxChildScroll) {
         maxChildScroll = child.scrollWidth + 24;
@@ -202,7 +217,8 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     }
 
     return {
-      hasOverflow,
+      hasOverflowX,
+      hasOverflowY,
       naturalWidth: Math.max(origW, maxChildScroll),
     };
   }
@@ -213,30 +229,40 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     trigger: "click" | "focus",
     focusTarget?: HTMLElement,
   ): void {
-    const { hasOverflow, naturalWidth } = this.measureOverflowAndNaturalWidth(cell, focusTarget);
-    if (cfg.onlyWhenOverflow && !hasOverflow) return;
+    const { hasOverflowX, hasOverflowY, naturalWidth } = this.measureOverflowAndNaturalWidth(
+      cell,
+      focusTarget,
+    );
+    if (cfg.onlyWhenOverflow && !hasOverflowX && !hasOverflowY) return;
 
     const origW = cell.offsetWidth;
     if (origW <= 0) return;
 
     const rootRect = this.rootEl.getBoundingClientRect();
     const cellRect = cell.getBoundingClientRect();
-    const maxAllowedW = Math.max(origW, Math.min(cfg.maxWidth, Math.floor(rootRect.width - 24)));
-    const desiredW = Math.min(
-      maxAllowedW,
-      Math.max(cfg.minWidth, Math.min(maxAllowedW, Math.max(origW + 64, naturalWidth))),
-    );
-    const deltaW = desiredW - origW;
+    const bodyRect = this.bodyEl.getBoundingClientRect();
+    const origCellH = cell.offsetHeight;
     const isSpanCell = cell.classList.contains("ut-span-cell");
     const row = isSpanCell ? null : cell.closest<HTMLElement>(".ut-row");
     const zone = isSpanCell
       ? cell.closest<HTMLElement>(".ut-span-zone")
       : cell.closest<HTMLElement>(".ut-row-fixed-left, .ut-row-fixed-right");
-    const origCellH = cell.offsetHeight;
     const origRowH = row?.offsetHeight ?? origCellH;
 
-    // 仅放大 0px 且本无纵向溢出且用户开启仅溢出展开时跳过
-    if (deltaW <= 0 && !hasOverflow && cfg.onlyWhenOverflow) return;
+    // 严格以拖拽后的当前列宽 / 行高为基准计算放大尺寸，绝不缩小回退
+    const viewportMaxW = Math.max(origW, Math.floor(rootRect.width - 24));
+    let desiredW = origW;
+    if (hasOverflowX || (!cfg.onlyWhenOverflow && origW < cfg.minWidth)) {
+      const capW = Math.min(viewportMaxW, Math.max(cfg.maxWidth, origW + 220));
+      desiredW = Math.min(capW, Math.max(cfg.minWidth, origW + 48, naturalWidth));
+    }
+    const deltaW = desiredW - origW;
+    const maxAllowedH = Math.max(
+      origCellH,
+      Math.min(480, Math.max(260, Math.floor(bodyRect.height - 16))),
+    );
+
+    if (deltaW <= 0 && !hasOverflowY && cfg.onlyWhenOverflow) return;
 
     this.activeZoom = {
       cell,
@@ -274,7 +300,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     cell.style.width = `${desiredW}px`;
     cell.style.height = "auto";
     cell.style.minHeight = `${origCellH}px`;
-    cell.style.maxHeight = "260px";
+    cell.style.maxHeight = `${maxAllowedH}px`;
 
     const isRightFixed = cell.classList.contains("is-fixed-right") || Boolean(zone?.classList.contains("ut-span-zone--right"));
     const overflowRight = cellRect.left + desiredW > rootRect.right - 10;
@@ -301,7 +327,6 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     }
 
     // 底部边界防裁切：若放大后向下越出表体区域，自动按越界高度向上平移展开
-    const bodyRect = this.bodyEl.getBoundingClientRect();
     const expandedRect = cell.getBoundingClientRect();
     if (expandedRect.bottom > bodyRect.bottom - 6) {
       const overflowBottom = Math.ceil(expandedRect.bottom - (bodyRect.bottom - 6));
@@ -334,6 +359,11 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     ) {
       return;
     }
+    this.restoreExpand();
+  }
+
+  /** 主动收敛并关闭当前放大状态（供列宽/行高拖拽及数据重置调用） */
+  close(): void {
     this.restoreExpand();
   }
 

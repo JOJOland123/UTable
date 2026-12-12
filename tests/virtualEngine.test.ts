@@ -179,4 +179,20 @@ describe("VirtualEngine", () => {
     expect(engine.getRowHeight(2)).toBe(120);
     expect(engine.getDefaultRowHeight()).toBe(96);
   });
+
+  it("preserves manually resized rows during invalidateAllMeasured(keepPredicate)", () => {
+    const engine = new VirtualEngine<{ id: number }>();
+    const rows = Array.from({ length: 6 }, (_, i) => ({ id: i + 1 }));
+    engine.reset(rows, "auto");
+    engine.applyMeasuredHeight(0, 88, 0, true);
+    engine.setManualRowHeight(1, 180);
+    engine.applyMeasuredHeight(2, 92, 0, true);
+
+    engine.invalidateAllMeasured((idx) => idx === 1);
+
+    expect(engine.isRowMeasured(0)).toBe(false);
+    expect(engine.isRowMeasured(1)).toBe(true);
+    expect(engine.getRowHeight(1)).toBe(180);
+    expect(engine.isRowMeasured(2)).toBe(false);
+  });
 });
