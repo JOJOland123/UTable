@@ -1,0 +1,1073 @@
+import type { ResolvedColumn } from "../core";
+import { getValueByPath } from "../core";
+import type {
+  CellContext,
+  CellRenderParams,
+  CustomMountAdapter,
+  GridInstance,
+  RowKey,
+  TreeRowMeta,
+} from "../core";
+
+/** 单元格框选边框标记 */
+export interface CellRangeFlags {
+  inRange: boolean;
+  isFocus: boolean;
+  top: boolean;
+  right: boolean;
+  bottom: boolean;
+  left: boolean;
+}
+
+/** 单元格复用槽位（缓存上次 DOM 属性以跳过冗余写入） */
+interface PooledCellSlot<Row> {
+  el: HTMLDivElement;
+  textNode: Text | null;
+  selectorInput: HTMLInputElement | null;
+  selectorLabel: HTMLLabelElement | null;
+  selectorSlotHost: HTMLDivElement | null;
+  expandBtn: HTMLButtonElement | null;
+  expandSpacer: HTMLSpanElement | null;
+  dragBtn: HTMLButtonElement | null;
+  lastExpanded: boolean | null;
+  lastSpanHidden: boolean;
+  lastSelectorType: "checkbox" | "radio" | "expand" | "drag" | null;
+  treePrefixEl: HTMLSpanElement | null;
+  treeToggleBtn: HTMLButtonElement | null;
+  treeSpacerEl: HTMLSpanElement | null;
+  contentHost: HTMLDivElement | null;
+  boundRowKey: RowKey | null;
+  boundRowIndex: number;
+  lastRowKey: RowKey | null;
+  lastColId: string;
+  lastFixed: "left" | "right" | null;
+  lastStickyOffset: number;
+  lastClassName: string;
+  lastRangeKey: string;
+  lastText: string;
+  hadCellError: boolean;
+  hadFieldError: boolean;
+  mountedKey: string | null;
+  mountedAdapter: CustomMountAdapter<CellRenderParams<Row>> | null;
+  mountedContainer: HTMLElement | null;
+  visible: boolean;
+  lastWidth: number;
+}
+
+const DRAG_HANDLE_SVG =
+  '<svg viewBox="0 0 12 14" width="12" height="14" aria-hidden="true">' +
+  '<circle cx="4" cy="3" r="1.15" fill="currentColor"/><circle cx="8" cy="3" r="1.15" fill="currentColor"/>' +
+  '<circle cx="4" cy="7" r="1.15" fill="currentColor"/><circle cx="8" cy="7" r="1.15" fill="currentColor"/>' +
+  '<circle cx="4" cy="11" r="1.15" fill="currentColor"/><circle cx="8" cy="11" r="1.15" fill="currentColor"/>' +
+  "</svg>";
+
+const TREE_CHEVRON_SVG =
+  '<svg class="ut-tree-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">' +
+  '<path d="M4.2 2.5L7.8 6L4.2 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+  "</svg>";
+
+/** 单元格渲染所需的上下文构建器 */
+export interface CellRenderBridge<Row> {
+  gridId: string;
+  grid: GridInstance<Row>;
+  hasAnyErrors: () => boolean;
+  getErrors: (rowKey: RowKey) => Record<string, string>;
+  isRowSelected: (rowKey: RowKey) => boolean;
+  isRowCheckable: (rowKey: RowKey) => boolean;
+  toggleRowSelection: (rowKey: RowKey, checked: boolean) => void;
+  getRadioRowKey: () => RowKey | null;
+  setRadioRowKey: (rowKey: RowKey) => void;
+  treeColId: string | null;
+  treeIndentSize: number;
+  getTreeMeta: (rowKey: RowKey) => TreeRowMeta | null;
+  toggleTreeNode: (rowKey: RowKey) => void;
+  isRowExpanded: (rowKey: RowKey) => boolean;
+  isRowExpandable: (row: Row, dataIndex: number) => boolean;
+  toggleRowExpand: (rowKey: RowKey) => void;
+  toggleGroup?: (groupKey: RowKey) => void;
+  isCellCoveredBySpan?: (rowIndex: number, colId: string) => boolean;
+  getCellRangeFlags: (rowIndex: number, colId: string) => CellRangeFlags | null;
+  setValue: (
+    row: Row,
+    rowKey: RowKey,
+    rowIndex: number,
+    colId: string,
+    field: string,
+    value: unknown,
+  ) => void;
+  setValues: (
+    row: Row,
+    rowKey: RowKey,
+    rowIndex: number,
+    colId: string,
+    patch: Partial<Row>,
+  ) => void;
+  cellClassName?: (params: CellContext<Row>) => string;
+  cellStyle?: (params: CellContext<Row>) => Partial<CSSStyleDeclaration> | Record<string, string>;
+}
+
+function formatCellValue(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return String(value);
+}
+
+function nextVisibleSibling(node: Node): Node | null {
+  let cur = node.nextSibling;
+  while (cur && cur instanceof HTMLElement && cur.style.display === "none") {
+    cur = cur.nextSibling;
+  }
+  return cur;
+}
+
+/**
+ * 单行单元格复用池：管理左固定分组容器、Keyed 横向虚拟化中间格池与右固定分组容器。
+ * 纯文本格零对象分配、仅在值或属性变化时改写 DOM；自定义渲染格支持按 reuseOnRecycle 跨行原地更新。
+ */
+export class CellPool<Row = Record<string, unknown>> {
+  private readonly rowEl: HTMLDivElement;
+  private readonly leftFixedEl: HTMLDivElement;
+  private readonly leftSpacer: HTMLDivElement;
+  private readonly rightSpacer: HTMLDivElement;
+  private readonly rightFixedEl: HTMLDivElement;
+  private readonly leftSlots: PooledCellSlot<Row>[] = [];
+  private readonly centerByColId = new Map<string, PooledCellSlot<Row>>();
+  private readonly freeCenterSlots: PooledCellSlot<Row>[] = [];
+  private readonly allCenterSlots: PooledCellSlot<Row>[] = [];
+  private readonly rightSlots: PooledCellSlot<Row>[] = [];
+  private lastLeftSpacerWidth = -1;
+  private lastRightSpacerWidth = -1;
+  private lastLeftFixedVisible = false;
+  private lastRightFixedVisible = false;
+
+  constructor(rowEl: HTMLDivElement) {
+    this.rowEl = rowEl;
+    this.leftFixedEl = document.createElement("div");
+    this.leftFixedEl.className = "ut-row-fixed-left";
+    this.leftFixedEl.style.display = "none";
+
+    this.leftSpacer = document.createElement("div");
+    this.leftSpacer.className = "ut-x-spacer";
+    this.rightSpacer = document.createElement("div");
+    this.rightSpacer.className = "ut-x-spacer";
+
+    this.rightFixedEl = document.createElement("div");
+    this.rightFixedEl.className = "ut-row-fixed-right";
+    this.rightFixedEl.style.display = "none";
+
+    this.rowEl.appendChild(this.leftFixedEl);
+    this.rowEl.appendChild(this.leftSpacer);
+    this.rowEl.appendChild(this.rightSpacer);
+    this.rowEl.appendChild(this.rightFixedEl);
+  }
+
+  private createSlot(isFixed: boolean): PooledCellSlot<Row> {
+    const el = document.createElement("div");
+    const className = isFixed ? "ut-cell" : "ut-cell ut-cell--center";
+    el.className = className;
+    return {
+      el,
+      textNode: null,
+      selectorInput: null,
+      selectorLabel: null,
+      selectorSlotHost: null,
+      expandBtn: null,
+      expandSpacer: null,
+      dragBtn: null,
+      lastExpanded: null,
+      lastSpanHidden: false,
+      lastSelectorType: null,
+      treePrefixEl: null,
+      treeToggleBtn: null,
+      treeSpacerEl: null,
+      contentHost: null,
+      boundRowKey: null,
+      boundRowIndex: -1,
+      lastRowKey: null,
+      lastColId: "",
+      lastFixed: null,
+      lastStickyOffset: Number.NaN,
+      lastClassName: className,
+      lastRangeKey: "",
+      lastText: "",
+      hadCellError: false,
+      hadFieldError: false,
+      mountedKey: null,
+      mountedAdapter: null,
+      mountedContainer: null,
+      visible: true,
+      lastWidth: -1,
+    };
+  }
+
+  private syncCellErrors(
+    slot: PooledCellSlot<Row>,
+    col: ResolvedColumn<Row>,
+    rowKey: RowKey,
+    bridge: CellRenderBridge<Row>,
+  ): void {
+    if (!bridge.hasAnyErrors() && !slot.hadCellError && !slot.hadFieldError) return;
+    const rowErrs = bridge.getErrors(rowKey);
+    const colFields = col.def.fields?.length
+      ? col.def.fields
+      : col.def.field
+        ? [col.def.field]
+        : null;
+
+    let firstMsg = "";
+    if (colFields) {
+      for (let i = 0; i < colFields.length; i++) {
+        const msg = rowErrs[colFields[i]!];
+        if (msg) {
+          firstMsg = msg;
+          break;
+        }
+      }
+    }
+
+    const hasCellError = firstMsg !== "";
+    if (hasCellError || slot.hadCellError) {
+      slot.el.classList.toggle("is-invalid", hasCellError);
+      if (hasCellError) {
+        slot.el.dataset.errorMsg = firstMsg;
+        slot.el.title = firstMsg;
+      } else {
+        delete slot.el.dataset.errorMsg;
+        slot.el.title = "";
+      }
+      slot.hadCellError = hasCellError;
+    }
+
+    if (col.def.cellRenderer && (slot.hadFieldError || Object.keys(rowErrs).length > 0)) {
+      const fieldEls = slot.el.querySelectorAll<HTMLElement>("[data-field]");
+      let anyFieldErr = false;
+      for (let i = 0; i < fieldEls.length; i++) {
+        const fe = fieldEls[i]!;
+        const fieldName = fe.dataset.field;
+        const msg = fieldName ? rowErrs[fieldName] : undefined;
+        const isInvalid = Boolean(msg);
+        if (isInvalid) anyFieldErr = true;
+        fe.classList.toggle("is-field-invalid", isInvalid);
+        if (msg) {
+          fe.title = msg;
+        } else if (fe.title) {
+          fe.title = "";
+        }
+      }
+      slot.hadFieldError = anyFieldErr;
+    } else if (slot.hadFieldError) {
+      slot.hadFieldError = false;
+    }
+  }
+
+  private syncRangeClasses(
+    slot: PooledCellSlot<Row>,
+    rowIndex: number,
+    colId: string,
+    bridge: CellRenderBridge<Row>,
+  ): void {
+    const flags = rowIndex >= 0 && colId ? bridge.getCellRangeFlags(rowIndex, colId) : null;
+    const key = flags
+      ? `${flags.inRange ? 1 : 0}${flags.isFocus ? 1 : 0}${flags.top ? 1 : 0}${flags.right ? 1 : 0}${flags.bottom ? 1 : 0}${flags.left ? 1 : 0}`
+      : "";
+    if (slot.lastRangeKey === key) return;
+    slot.lastRangeKey = key;
+
+    const cl = slot.el.classList;
+    cl.toggle("is-in-range", Boolean(flags?.inRange));
+    cl.toggle("is-range-focus", Boolean(flags?.isFocus));
+    cl.toggle("is-range-top", Boolean(flags?.top));
+    cl.toggle("is-range-right", Boolean(flags?.right));
+    cl.toggle("is-range-bottom", Boolean(flags?.bottom));
+    cl.toggle("is-range-left", Boolean(flags?.left));
+  }
+
+  private unmountSlot(slot: PooledCellSlot<Row>): void {
+    if (slot.mountedAdapter) {
+      const host = slot.mountedContainer ?? slot.el;
+      slot.mountedAdapter.unmount?.(host);
+      slot.mountedAdapter = null;
+      slot.mountedKey = null;
+      slot.mountedContainer = null;
+      host.textContent = "";
+      if (host === slot.el) {
+        slot.textNode = null;
+        slot.lastText = "";
+      }
+    }
+  }
+
+  private syncFixedSlots(
+    slots: PooledCellSlot<Row>[],
+    count: number,
+    parentEl: HTMLElement,
+  ): void {
+    while (slots.length < count) {
+      const slot = this.createSlot(true);
+      slots.push(slot);
+      parentEl.appendChild(slot.el);
+    }
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i]!;
+      const shouldShow = i < count;
+      if (shouldShow && !slot.visible) {
+        slot.el.style.display = "";
+        slot.visible = true;
+      } else if (!shouldShow && slot.visible) {
+        this.unmountSlot(slot);
+        slot.el.style.display = "none";
+        slot.visible = false;
+        slot.lastRowKey = null;
+        slot.boundRowIndex = -1;
+      }
+    }
+  }
+
+  private bindSlot(
+    slot: PooledCellSlot<Row>,
+    col: ResolvedColumn<Row>,
+    row: Row,
+    rowKey: RowKey,
+    rowIndex: number,
+    bridge: CellRenderBridge<Row>,
+    isLastLeftFixed: boolean,
+    isFirstRightFixed: boolean,
+    forceUpdate: boolean,
+    dataIndex = rowIndex,
+  ): void {
+    const el = slot.el;
+
+    if (slot.lastWidth !== col.width) {
+      const px = `${col.width}px`;
+      el.style.flexBasis = px;
+      el.style.width = px;
+      slot.lastWidth = col.width;
+    }
+
+    slot.boundRowIndex = rowIndex;
+    const nextSpanHidden = Boolean(bridge.isCellCoveredBySpan?.(rowIndex, col.colId));
+    if (slot.lastSpanHidden !== nextSpanHidden) {
+      el.style.visibility = nextSpanHidden ? "hidden" : "";
+      slot.lastSpanHidden = nextSpanHidden;
+    }
+
+    const sameRowAndCol = slot.lastRowKey === rowKey && slot.lastColId === col.colId;
+    if (sameRowAndCol && !forceUpdate) {
+      this.syncRangeClasses(slot, rowIndex, col.colId, bridge);
+      return;
+    }
+
+    if (slot.lastColId !== col.colId) {
+      el.dataset.colId = col.colId;
+      slot.lastColId = col.colId;
+    }
+
+    const isSelector =
+      col.def.type === "checkbox" ||
+      col.def.type === "radio" ||
+      col.def.type === "expand" ||
+      col.def.type === "drag";
+    const hasSelectorSlot = isSelector && Boolean(col.def.cellRenderer);
+    const treeMeta = bridge.treeColId === col.colId ? bridge.getTreeMeta(rowKey) : null;
+    const hasHooks = Boolean(
+      bridge.cellClassName || bridge.cellStyle || col.def.cellRenderer || treeMeta,
+    );
+
+    const rawValue = col.def.field ? getValueByPath(row, col.def.field) : undefined;
+    const cellCtx: CellContext<Row> | null = hasHooks
+      ? {
+          row,
+          rowKey,
+          rowIndex: dataIndex,
+          column: col.def,
+          colId: col.colId,
+          value: rawValue,
+        }
+      : null;
+
+    let className = col.fixed ? "ut-cell" : "ut-cell ut-cell--center";
+    if (col.fixed === "left") {
+      className += isLastLeftFixed ? " is-fixed-left is-fixed-left-last" : " is-fixed-left";
+    } else if (col.fixed === "right") {
+      className += isFirstRightFixed ? " is-fixed-right is-fixed-right-first" : " is-fixed-right";
+    }
+    if (col.def.wrap) className += " ut-cell--wrap";
+    if (isSelector) {
+      className += hasSelectorSlot ? " ut-cell--selector ut-cell--selector-slot" : " ut-cell--selector";
+    }
+    if (col.def.align === "center" || (!col.def.align && isSelector && !hasSelectorSlot)) {
+      className += " is-align-center";
+    } else if (col.def.align === "right") {
+      className += " is-align-right";
+    }
+
+    if (bridge.cellClassName && cellCtx) {
+      const extraClass = bridge.cellClassName(cellCtx);
+      if (extraClass) className += ` ${extraClass}`;
+    }
+
+    if (slot.lastClassName !== className) {
+      el.className = className;
+      slot.lastClassName = className;
+      slot.lastRangeKey = "";
+    }
+    this.syncRangeClasses(slot, rowIndex, col.colId, bridge);
+
+    if (bridge.cellStyle && cellCtx) {
+      Object.assign(el.style, bridge.cellStyle(cellCtx));
+    }
+
+    slot.lastRowKey = rowKey;
+    slot.boundRowKey = rowKey;
+
+    if (isSelector) {
+      if (slot.treePrefixEl) {
+        slot.treePrefixEl.remove();
+        slot.treePrefixEl = null;
+        slot.treeToggleBtn = null;
+        slot.treeSpacerEl = null;
+      }
+      if (slot.contentHost) {
+        this.unmountSlot(slot);
+        slot.contentHost.remove();
+        slot.contentHost = null;
+      }
+      if (slot.textNode) {
+        slot.textNode.remove();
+        slot.textNode = null;
+        slot.lastText = "";
+      }
+      if (slot.mountedContainer && slot.mountedContainer !== slot.selectorSlotHost) {
+        this.unmountSlot(slot);
+      }
+      if (slot.hadCellError || slot.hadFieldError) {
+        slot.el.classList.remove("is-invalid");
+        delete slot.el.dataset.errorMsg;
+        slot.el.title = "";
+        slot.hadCellError = false;
+        slot.hadFieldError = false;
+      }
+
+      if (col.def.type === "drag") {
+        if (slot.selectorLabel) {
+          slot.selectorLabel.remove();
+          slot.selectorLabel = null;
+          slot.selectorInput = null;
+        }
+        if (slot.expandBtn) {
+          slot.expandBtn.remove();
+          slot.expandBtn = null;
+          slot.lastExpanded = null;
+        }
+        if (slot.expandSpacer) {
+          slot.expandSpacer.remove();
+          slot.expandSpacer = null;
+        }
+        if (slot.selectorSlotHost) {
+          this.unmountSlot(slot);
+          slot.selectorSlotHost.remove();
+          slot.selectorSlotHost = null;
+        }
+        if (slot.lastSelectorType !== "drag" || !slot.dragBtn) {
+          slot.el.textContent = "";
+          slot.lastSelectorType = "drag";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "ut-drag-handle";
+          btn.dataset.utRowDragHandle = "1";
+          btn.dataset.gridInteractive = "1";
+          btn.setAttribute("aria-label", "拖拽调整行顺序");
+          btn.innerHTML = DRAG_HANDLE_SVG;
+          slot.dragBtn = btn;
+          slot.el.appendChild(btn);
+        }
+        return;
+      }
+
+      if (slot.dragBtn) {
+        slot.dragBtn.remove();
+        slot.dragBtn = null;
+      }
+
+      if (col.def.type === "expand") {
+        if (slot.selectorLabel) {
+          slot.selectorLabel.remove();
+          slot.selectorLabel = null;
+          slot.selectorInput = null;
+        }
+        if (slot.lastSelectorType !== "expand") {
+          slot.el.textContent = "";
+          slot.selectorSlotHost = null;
+          slot.lastSelectorType = "expand";
+          slot.expandBtn = null;
+          slot.expandSpacer = null;
+          slot.lastExpanded = null;
+        }
+        const canExpand = bridge.isRowExpandable(row, dataIndex);
+        const isExpanded = canExpand && bridge.isRowExpanded(rowKey);
+        if (canExpand) {
+          if (slot.expandSpacer && slot.expandSpacer.style.display !== "none") {
+            slot.expandSpacer.style.display = "none";
+          }
+          if (!slot.expandBtn) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "ut-expand-toggle";
+            btn.dataset.gridInteractive = "1";
+            btn.setAttribute("aria-label", "展开或收起行详情");
+            btn.innerHTML = TREE_CHEVRON_SVG;
+            btn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              if (slot.boundRowKey !== null) {
+                bridge.toggleRowExpand(slot.boundRowKey);
+              }
+            });
+            slot.expandBtn = btn;
+            slot.el.appendChild(btn);
+          }
+          if (slot.expandBtn.style.display !== "") {
+            slot.expandBtn.style.display = "";
+          }
+          if (slot.lastExpanded !== isExpanded) {
+            slot.expandBtn.classList.toggle("is-expanded", isExpanded);
+            slot.expandBtn.setAttribute("aria-expanded", String(isExpanded));
+            slot.lastExpanded = isExpanded;
+          }
+        } else {
+          if (slot.expandBtn && slot.expandBtn.style.display !== "none") {
+            slot.expandBtn.style.display = "none";
+          }
+          if (!slot.expandSpacer) {
+            const sp = document.createElement("span");
+            sp.className = "ut-tree-leaf-spacer";
+            slot.expandSpacer = sp;
+            slot.el.appendChild(sp);
+          }
+          if (slot.expandSpacer.style.display !== "") {
+            slot.expandSpacer.style.display = "";
+          }
+          slot.lastExpanded = null;
+        }
+
+        const expandRenderer = col.def.cellRenderer;
+        if (expandRenderer && cellCtx) {
+          if (!slot.selectorSlotHost) {
+            const host = document.createElement("div");
+            host.className = "ut-selector-slot";
+            slot.selectorSlotHost = host;
+            slot.el.appendChild(host);
+          }
+          const nextKey = `${String(rowKey)}:${col.colId}`;
+          const params: CellRenderParams<Row> = {
+            ...cellCtx,
+            treeMeta: bridge.getTreeMeta(rowKey),
+            setValue: (field, val) => bridge.setValue(row, rowKey, dataIndex, col.colId, field, val),
+            setValues: (patch) => bridge.setValues(row, rowKey, dataIndex, col.colId, patch),
+            errors: bridge.getErrors(rowKey),
+            grid: bridge.grid,
+          };
+          const canReuse =
+            slot.mountedAdapter === expandRenderer &&
+            slot.mountedContainer === slot.selectorSlotHost &&
+            (slot.mountedKey === nextKey || Boolean(expandRenderer.reuseOnRecycle && expandRenderer.update));
+          if (canReuse) {
+            slot.mountedKey = nextKey;
+            expandRenderer.update?.(slot.selectorSlotHost, params);
+          } else {
+            this.unmountSlot(slot);
+            slot.selectorSlotHost.textContent = "";
+            slot.mountedKey = nextKey;
+            slot.mountedAdapter = expandRenderer;
+            slot.mountedContainer = slot.selectorSlotHost;
+            expandRenderer.mount(slot.selectorSlotHost, params);
+          }
+        } else if (slot.selectorSlotHost) {
+          this.unmountSlot(slot);
+          slot.selectorSlotHost.remove();
+          slot.selectorSlotHost = null;
+        }
+        return;
+      }
+
+      if (slot.expandBtn) {
+        slot.expandBtn.remove();
+        slot.expandBtn = null;
+        slot.lastExpanded = null;
+      }
+      if (slot.expandSpacer) {
+        slot.expandSpacer.remove();
+        slot.expandSpacer = null;
+      }
+
+      if (!slot.selectorInput || !slot.selectorLabel || slot.lastSelectorType !== col.def.type) {
+        slot.el.textContent = "";
+        slot.selectorSlotHost = null;
+        const label = document.createElement("label");
+        label.className = "ut-selector-hit";
+        label.dataset.gridInteractive = "1";
+
+        const input = document.createElement("input");
+        input.type = col.def.type!;
+        input.className = col.def.type === "checkbox" ? "ut-checkbox-input" : "ut-radio-input";
+        if (col.def.type === "radio") {
+          input.name = `${bridge.gridId}-radio`;
+        }
+        input.addEventListener("change", () => {
+          if (slot.boundRowKey === null) return;
+          if (slot.lastSelectorType === "checkbox") {
+            bridge.toggleRowSelection(slot.boundRowKey, input.checked);
+          } else if (slot.lastSelectorType === "radio" && input.checked) {
+            bridge.setRadioRowKey(slot.boundRowKey);
+          }
+        });
+        label.appendChild(input);
+        slot.selectorLabel = label;
+        slot.selectorInput = input;
+        slot.lastSelectorType = col.def.type!;
+        slot.el.appendChild(label);
+      }
+
+      const disabled = !bridge.isRowCheckable(rowKey);
+      const checked =
+        col.def.type === "checkbox"
+          ? bridge.isRowSelected(rowKey)
+          : bridge.getRadioRowKey() === rowKey;
+      if (slot.selectorInput.disabled !== disabled) slot.selectorInput.disabled = disabled;
+      if (slot.selectorInput.checked !== checked) slot.selectorInput.checked = checked;
+
+      const renderer = col.def.cellRenderer;
+      if (renderer && cellCtx) {
+        if (!slot.selectorSlotHost) {
+          const host = document.createElement("div");
+          host.className = "ut-selector-slot";
+          slot.selectorSlotHost = host;
+          slot.el.appendChild(host);
+        }
+        const nextKey = `${String(rowKey)}:${col.colId}`;
+        const params: CellRenderParams<Row> = {
+          ...cellCtx,
+          checked,
+          disabled,
+          treeMeta: bridge.getTreeMeta(rowKey),
+          setValue: (field, val) => bridge.setValue(row, rowKey, rowIndex, col.colId, field, val),
+          setValues: (patch) => bridge.setValues(row, rowKey, rowIndex, col.colId, patch),
+          errors: bridge.getErrors(rowKey),
+          grid: bridge.grid,
+        };
+        const canReuse =
+          slot.mountedAdapter === renderer &&
+          slot.mountedContainer === slot.selectorSlotHost &&
+          (slot.mountedKey === nextKey || Boolean(renderer.reuseOnRecycle && renderer.update));
+        if (canReuse) {
+          slot.mountedKey = nextKey;
+          renderer.update?.(slot.selectorSlotHost, params);
+        } else {
+          this.unmountSlot(slot);
+          slot.selectorSlotHost.textContent = "";
+          slot.mountedKey = nextKey;
+          slot.mountedAdapter = renderer;
+          slot.mountedContainer = slot.selectorSlotHost;
+          renderer.mount(slot.selectorSlotHost, params);
+        }
+      } else if (slot.selectorSlotHost) {
+        this.unmountSlot(slot);
+        slot.selectorSlotHost.remove();
+        slot.selectorSlotHost = null;
+      }
+      return;
+    }
+
+    if (slot.selectorLabel) {
+      slot.selectorLabel.remove();
+      slot.selectorLabel = null;
+      slot.selectorInput = null;
+      slot.lastSelectorType = null;
+    }
+    if (slot.dragBtn) {
+      slot.dragBtn.remove();
+      slot.dragBtn = null;
+      slot.lastSelectorType = null;
+    }
+    if (slot.expandBtn) {
+      slot.expandBtn.remove();
+      slot.expandBtn = null;
+      slot.lastExpanded = null;
+      slot.lastSelectorType = null;
+    }
+    if (slot.expandSpacer) {
+      slot.expandSpacer.remove();
+      slot.expandSpacer = null;
+    }
+    if (slot.selectorSlotHost) {
+      this.unmountSlot(slot);
+      slot.selectorSlotHost.remove();
+      slot.selectorSlotHost = null;
+    }
+
+    // 树形前缀与内容容器管理（确保折叠按钮与自定义 cellRenderer 和谐共存）
+    let renderTarget: HTMLElement = el;
+    if (treeMeta !== null) {
+      if (!slot.treePrefixEl) {
+        this.unmountSlot(slot);
+        if (slot.textNode) {
+          slot.textNode.remove();
+          slot.textNode = null;
+          slot.lastText = "";
+        }
+        const prefix = document.createElement("span");
+        prefix.className = "ut-tree-prefix";
+        slot.treePrefixEl = prefix;
+        el.appendChild(prefix);
+      }
+      const indentPx = `${treeMeta.level * bridge.treeIndentSize}px`;
+      if (slot.treePrefixEl.style.paddingLeft !== indentPx) {
+        slot.treePrefixEl.style.paddingLeft = indentPx;
+      }
+
+      if (treeMeta.hasChildren) {
+        if (slot.treeSpacerEl) slot.treeSpacerEl.style.display = "none";
+        if (!slot.treeToggleBtn) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "ut-tree-toggle";
+          btn.dataset.gridInteractive = "1";
+          btn.setAttribute("aria-label", "展开或收起子节点");
+          btn.innerHTML = TREE_CHEVRON_SVG;
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (slot.boundRowKey !== null) {
+              bridge.toggleTreeNode(slot.boundRowKey);
+            }
+          });
+          slot.treeToggleBtn = btn;
+          slot.treePrefixEl.appendChild(btn);
+        }
+        slot.treeToggleBtn.style.display = "";
+        slot.treeToggleBtn.classList.toggle("is-expanded", treeMeta.isExpanded);
+      } else {
+        if (slot.treeToggleBtn) slot.treeToggleBtn.style.display = "none";
+        if (!slot.treeSpacerEl) {
+          const sp = document.createElement("span");
+          sp.className = "ut-tree-leaf-spacer";
+          slot.treeSpacerEl = sp;
+          slot.treePrefixEl.appendChild(sp);
+        }
+        slot.treeSpacerEl.style.display = "";
+      }
+
+      if (!slot.contentHost) {
+        const host = document.createElement("div");
+        host.className = "ut-cell-content";
+        slot.contentHost = host;
+        el.appendChild(host);
+      }
+      renderTarget = slot.contentHost;
+    } else {
+      if (slot.treePrefixEl) {
+        slot.treePrefixEl.remove();
+        slot.treePrefixEl = null;
+        slot.treeToggleBtn = null;
+        slot.treeSpacerEl = null;
+      }
+      if (slot.contentHost) {
+        this.unmountSlot(slot);
+        if (slot.textNode) {
+          slot.textNode.remove();
+          slot.textNode = null;
+          slot.lastText = "";
+        }
+        slot.contentHost.remove();
+        slot.contentHost = null;
+      }
+    }
+
+    const renderer = col.def.cellRenderer;
+    if (renderer && cellCtx) {
+      const nextKey = `${String(rowKey)}:${col.colId}`;
+      const params: CellRenderParams<Row> = {
+        ...cellCtx,
+        treeMeta,
+        setValue: (field, val) => bridge.setValue(row, rowKey, dataIndex, col.colId, field, val),
+        setValues: (patch) => bridge.setValues(row, rowKey, dataIndex, col.colId, patch),
+        errors: bridge.getErrors(rowKey),
+        grid: bridge.grid,
+      };
+      const canReuse =
+        slot.mountedAdapter === renderer &&
+        slot.mountedContainer === renderTarget &&
+        (slot.mountedKey === nextKey || Boolean(renderer.reuseOnRecycle && renderer.update));
+      if (canReuse) {
+        slot.mountedKey = nextKey;
+        renderer.update?.(renderTarget, params);
+      } else {
+        this.unmountSlot(slot);
+        renderTarget.textContent = "";
+        slot.textNode = null;
+        slot.lastText = "";
+        slot.mountedKey = nextKey;
+        slot.mountedAdapter = renderer;
+        slot.mountedContainer = renderTarget;
+        renderer.mount(renderTarget, params);
+      }
+      this.syncCellErrors(slot, col, rowKey, bridge);
+      return;
+    }
+
+    if (slot.mountedAdapter) {
+      this.unmountSlot(slot);
+    }
+
+    const text = col.def.formatter
+      ? col.def.formatter({ value: rawValue, row, rowIndex: dataIndex })
+      : formatCellValue(rawValue);
+
+    if (!slot.textNode || slot.textNode.parentNode !== renderTarget) {
+      slot.textNode?.remove();
+      slot.textNode = document.createTextNode(text);
+      renderTarget.appendChild(slot.textNode);
+      slot.lastText = text;
+    } else if (slot.lastText !== text) {
+      slot.textNode.nodeValue = text;
+      slot.lastText = text;
+    }
+    this.syncCellErrors(slot, col, rowKey, bridge);
+  }
+
+  /** 切换通栏行与普通列单元格容器显隐 */
+  setContainersVisible(visible: boolean): void {
+    const disp = visible ? "" : "none";
+    this.leftFixedEl.style.display = visible && this.lastLeftFixedVisible ? "" : "none";
+    this.leftSpacer.style.display = disp;
+    this.rightSpacer.style.display = disp;
+    this.rightFixedEl.style.display = visible && this.lastRightFixedVisible ? "" : "none";
+    for (const slot of this.centerByColId.values()) {
+      slot.el.style.display = visible && slot.visible ? "" : "none";
+    }
+  }
+
+  /** 仅原地刷新当前活跃单元格的框选高亮边界样式（零内容重建） */
+  updateRangeClasses(rowIndex: number, bridge: CellRenderBridge<Row>): void {
+    for (let i = 0; i < this.leftSlots.length; i++) {
+      const s = this.leftSlots[i]!;
+      if (s.visible && s.lastColId) this.syncRangeClasses(s, rowIndex, s.lastColId, bridge);
+    }
+    for (const s of this.centerByColId.values()) {
+      if (s.visible && s.lastColId) this.syncRangeClasses(s, rowIndex, s.lastColId, bridge);
+    }
+    for (let i = 0; i < this.rightSlots.length; i++) {
+      const s = this.rightSlots[i]!;
+      if (s.visible && s.lastColId) this.syncRangeClasses(s, rowIndex, s.lastColId, bridge);
+    }
+  }
+
+  /**
+   * 绑定并更新当前行内所有可见单元格（左固定 + 中间虚拟区 + 右固定）。
+   */
+  render(
+    row: Row,
+    rowKey: RowKey,
+    rowIndex: number,
+    leftCols: readonly ResolvedColumn<Row>[],
+    centerCols: readonly ResolvedColumn<Row>[],
+    rightCols: readonly ResolvedColumn<Row>[],
+    startCol: number,
+    endCol: number,
+    leftSpacerWidth: number,
+    rightSpacerWidth: number,
+    bridge: CellRenderBridge<Row>,
+    forceUpdate: boolean,
+    dataIndex = rowIndex,
+  ): void {
+    const hasLeft = leftCols.length > 0;
+    if (this.lastLeftFixedVisible !== hasLeft) {
+      this.leftFixedEl.style.display = hasLeft ? "" : "none";
+      this.lastLeftFixedVisible = hasLeft;
+    }
+    this.syncFixedSlots(this.leftSlots, leftCols.length, this.leftFixedEl);
+    for (let i = 0; i < leftCols.length; i++) {
+      this.bindSlot(
+        this.leftSlots[i]!,
+        leftCols[i]!,
+        row,
+        rowKey,
+        rowIndex,
+        bridge,
+        i === leftCols.length - 1,
+        false,
+        forceUpdate,
+        dataIndex,
+      );
+    }
+
+    if (this.lastLeftSpacerWidth !== leftSpacerWidth) {
+      const leftPx = `${leftSpacerWidth}px`;
+      this.leftSpacer.style.flexBasis = leftPx;
+      this.leftSpacer.style.width = leftPx;
+      this.lastLeftSpacerWidth = leftSpacerWidth;
+    }
+
+    const centerCount = endCol >= startCol ? endCol - startCol + 1 : 0;
+    const neededColIds = new Set<string>();
+    for (let i = 0; i < centerCount; i++) {
+      neededColIds.add(centerCols[startCol + i]!.colId);
+    }
+
+    for (const [colId, slot] of this.centerByColId) {
+      if (!neededColIds.has(colId)) {
+        this.centerByColId.delete(colId);
+        if (!slot.mountedAdapter?.reuseOnRecycle) {
+          this.unmountSlot(slot);
+        }
+        slot.el.style.display = "none";
+        slot.visible = false;
+        slot.lastRowKey = null;
+        this.freeCenterSlots.push(slot);
+      }
+    }
+
+    const orderedCenterSlots: PooledCellSlot<Row>[] = new Array(centerCount);
+    for (let i = 0; i < centerCount; i++) {
+      const col = centerCols[startCol + i]!;
+      let slot = this.centerByColId.get(col.colId);
+      if (!slot) {
+        slot = this.freeCenterSlots.pop();
+        if (!slot) {
+          slot = this.createSlot(false);
+          this.allCenterSlots.push(slot);
+          this.rowEl.insertBefore(slot.el, this.rightSpacer);
+        }
+        if (!slot.visible) {
+          slot.el.style.display = "";
+          slot.visible = true;
+        }
+        this.centerByColId.set(col.colId, slot);
+      }
+      orderedCenterSlots[i] = slot;
+      this.bindSlot(slot, col, row, rowKey, rowIndex, bridge, false, false, forceUpdate, dataIndex);
+    }
+
+    let anchor: Node = this.rightSpacer;
+    for (let i = centerCount - 1; i >= 0; i--) {
+      const slot = orderedCenterSlots[i]!;
+      if (nextVisibleSibling(slot.el) !== anchor) {
+        this.rowEl.insertBefore(slot.el, anchor);
+      }
+      anchor = slot.el;
+    }
+
+    if (this.lastRightSpacerWidth !== rightSpacerWidth) {
+      const rightPx = `${rightSpacerWidth}px`;
+      this.rightSpacer.style.flexBasis = rightPx;
+      this.rightSpacer.style.width = rightPx;
+      this.lastRightSpacerWidth = rightSpacerWidth;
+    }
+
+    const hasRight = rightCols.length > 0;
+    if (this.lastRightFixedVisible !== hasRight) {
+      this.rightFixedEl.style.display = hasRight ? "" : "none";
+      this.lastRightFixedVisible = hasRight;
+    }
+    this.syncFixedSlots(this.rightSlots, rightCols.length, this.rightFixedEl);
+    for (let i = 0; i < rightCols.length; i++) {
+      this.bindSlot(
+        this.rightSlots[i]!,
+        rightCols[i]!,
+        row,
+        rowKey,
+        rowIndex,
+        bridge,
+        false,
+        i === 0,
+        forceUpdate,
+        dataIndex,
+      );
+    }
+  }
+
+  /** 行出池回收时释放非复用挂载实例（保留 reuseOnRecycle 原生 DOM 树并重置行键） */
+  releaseNonReusableMounts(): void {
+    for (let i = 0; i < this.leftSlots.length; i++) {
+      const s = this.leftSlots[i]!;
+      if (s.mountedAdapter && !s.mountedAdapter.reuseOnRecycle) {
+        this.unmountSlot(s);
+      }
+      s.lastRowKey = null;
+    }
+    for (let i = 0; i < this.allCenterSlots.length; i++) {
+      const s = this.allCenterSlots[i]!;
+      if (s.mountedAdapter && !s.mountedAdapter.reuseOnRecycle) {
+        this.unmountSlot(s);
+      }
+      s.lastRowKey = null;
+    }
+    for (let i = 0; i < this.rightSlots.length; i++) {
+      const s = this.rightSlots[i]!;
+      if (s.mountedAdapter && !s.mountedAdapter.reuseOnRecycle) {
+        this.unmountSlot(s);
+      }
+      s.lastRowKey = null;
+    }
+  }
+
+  /** 彻底卸载全量自定义渲染器（用于销毁清理） */
+  releaseCustomMounts(): void {
+    for (let i = 0; i < this.leftSlots.length; i++) {
+      const s = this.leftSlots[i]!;
+      this.unmountSlot(s);
+      s.lastRowKey = null;
+    }
+    for (let i = 0; i < this.allCenterSlots.length; i++) {
+      const s = this.allCenterSlots[i]!;
+      this.unmountSlot(s);
+      s.lastRowKey = null;
+    }
+    for (let i = 0; i < this.rightSlots.length; i++) {
+      const s = this.rightSlots[i]!;
+      this.unmountSlot(s);
+      s.lastRowKey = null;
+    }
+  }
+
+  /** 获取当前行指定列正在显示的单元格内容宿主元素（供 textContent 复制策略读取） */
+  getCellElement(colId: string): HTMLElement | null {
+    for (let i = 0; i < this.leftSlots.length; i++) {
+      const s = this.leftSlots[i]!;
+      if (s.visible && s.lastColId === colId) return s.contentHost ?? s.el;
+    }
+    const centerSlot = this.centerByColId.get(colId);
+    if (centerSlot && centerSlot.visible) {
+      return centerSlot.contentHost ?? centerSlot.el;
+    }
+    for (let i = 0; i < this.rightSlots.length; i++) {
+      const s = this.rightSlots[i]!;
+      if (s.visible && s.lastColId === colId) return s.contentHost ?? s.el;
+    }
+    return null;
+  }
+
+  /** 获取当前正在显示中的单元格数量（用于诊断面板统计） */
+  getActiveCellCount(): number {
+    let count = 0;
+    for (let i = 0; i < this.leftSlots.length; i++) {
+      if (this.leftSlots[i]!.visible) count++;
+    }
+    for (let i = 0; i < this.allCenterSlots.length; i++) {
+      if (this.allCenterSlots[i]!.visible) count++;
+    }
+    for (let i = 0; i < this.rightSlots.length; i++) {
+      if (this.rightSlots[i]!.visible) count++;
+    }
+    return count;
+  }
+
+  /** 销毁所有单元格及挂载资源 */
+  destroy(): void {
+    this.releaseCustomMounts();
+    this.leftSlots.length = 0;
+    this.centerByColId.clear();
+    this.freeCenterSlots.length = 0;
+    this.allCenterSlots.length = 0;
+    this.rightSlots.length = 0;
+  }
+}

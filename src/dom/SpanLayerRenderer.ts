@@ -1,0 +1,372 @@
+import type { ResolvedColumn } from "../core";
+import { getValueByPath } from "../core";
+import type {
+  CellRenderParams,
+  CustomMountAdapter,
+  RowKey,
+  SpanMethod,
+} from "../core";
+import type { CellRenderBridge } from "./CellPool";
+import type { RenderEntry } from "./RowPool";
+
+interface SpanSlot<Row> {
+  el: HTMLDivElement;
+  textNode: Text | null;
+  lastText: string;
+  lastKey: string;
+  mountedKey: string | null;
+  mountedAdapter: CustomMountAdapter<CellRenderParams<Row>> | null;
+  visible: boolean;
+}
+
+const SPAN_LOOKBACK_ROWS = 30;
+
+/**
+ * 三区独立跨行/跨列合并覆盖层渲染器（仅当配置 spanMethod 时按需激活，未开启时零 DOM 零开销）：
+ * 分别在左固定区、中间滚动区与右固定区独立渲染合并块（严格不跨固定边界），
+ * 并输出当前视口被覆盖单元格集合供 CellPool 原地隐身占位。
+ */
+export class SpanLayerRenderer<Row = Record<string, unknown>> {
+  private readonly bodyEl: HTMLElement;
+  private readonly layerEl: HTMLDivElement;
+  private readonly leftZoneEl: HTMLDivElement;
+  private readonly centerZoneEl: HTMLDivElement;
+  private readonly rightZoneEl: HTMLDivElement;
+
+  private readonly leftSlots: SpanSlot<Row>[] = [];
+  private readonly centerSlots: SpanSlot<Row>[] = [];
+  private readonly rightSlots: SpanSlot<Row>[] = [];
+
+  private coveredKeys = new Set<string>();
+  private mounted = false;
+
+  constructor(bodyEl: HTMLElement) {
+    this.bodyEl = bodyEl;
+    this.layerEl = document.createElement("div");
+    this.layerEl.className = "ut-span-layer";
+
+    this.leftZoneEl = document.createElement("div");
+    this.leftZoneEl.className = "ut-span-zone ut-span-zone--left";
+
+    this.centerZoneEl = document.createElement("div");
+    this.centerZoneEl.className = "ut-span-zone ut-span-zone--center";
+
+    this.rightZoneEl = document.createElement("div");
+    this.rightZoneEl.className = "ut-span-zone ut-span-zone--right";
+
+    this.layerEl.append(this.leftZoneEl, this.centerZoneEl, this.rightZoneEl);
+  }
+
+  /** 判断某个单元格是否因被他人合并或作为合并源而被遮罩隐藏 */
+  isCellCovered(rowIndex: number, colId: string): boolean {
+    return this.coveredKeys.has(`${rowIndex}:${colId}`);
+  }
+
+  private ensureMounted(): void {
+    if (!this.mounted) {
+      this.bodyEl.appendChild(this.layerEl);
+      this.mounted = true;
+    }
+  }
+
+  /** 当移除 spanMethod 或表体无合并数据时隐藏清空覆盖层 */
+  clear(): void {
+    this.coveredKeys.clear();
+    if (!this.mounted) return;
+    this.syncZone(this.leftSlots, 0, this.leftZoneEl);
+    this.syncZone(this.centerSlots, 0, this.centerZoneEl);
+    this.syncZone(this.rightSlots, 0, this.rightZoneEl);
+    this.layerEl.style.display = "none";
+  }
+
+  private createSlot(parent: HTMLElement): SpanSlot<Row> {
+    const el = document.createElement("div");
+    el.className = "ut-cell ut-span-cell";
+    el.setAttribute("role", "gridcell");
+    parent.appendChild(el);
+    return {
+      el,
+      textNode: null,
+      lastText: "",
+      lastKey: "",
+      mountedKey: null,
+      mountedAdapter: null,
+      visible: true,
+    };
+  }
+
+  private unmountSlot(slot: SpanSlot<Row>): void {
+    if (slot.mountedAdapter) {
+      slot.mountedAdapter.unmount?.(slot.el);
+      slot.mountedAdapter = null;
+      slot.mountedKey = null;
+      slot.el.textContent = "";
+      slot.textNode = null;
+      slot.lastText = "";
+    }
+  }
+
+  private syncZone(slots: SpanSlot<Row>[], used: number, parent: HTMLElement): void {
+    while (slots.length < used) {
+      slots.push(this.createSlot(parent));
+    }
+    for (let i = used; i < slots.length; i++) {
+      const s = slots[i]!;
+      if (s.visible) {
+        this.unmountSlot(s);
+        s.el.style.display = "none";
+        s.visible = false;
+      }
+    }
+  }
+
+  /**
+   * 计算并绘制可见行区间内的左/中/右三区合并单元格。
+   */
+  render(params: {
+    spanMethod: SpanMethod<Row>;
+    rows: readonly Row[];
+    entries: readonly RenderEntry<Row>[] | null;
+    startRow: number;
+    endRow: number;
+    totalCount: number;
+    getRowKey: (row: Row, index: number) => RowKey;
+    getRowY: (renderIndex: number) => number;
+    getRowHeight: (renderIndex: number) => number;
+    leftCols: readonly ResolvedColumn<Row>[];
+    centerCols: readonly ResolvedColumn<Row>[];
+    rightCols: readonly ResolvedColumn<Row>[];
+    startCol: number;
+    endCol: number;
+    leftTotalWidth: number;
+    rightTotalWidth: number;
+    totalWidth: number;
+    getColumnOffset: (colId: string) => number | null;
+    bridge: CellRenderBridge<Row>;
+  }): void {
+    const {
+      spanMethod,
+      rows,
+      entries,
+      startRow,
+      endRow,
+      totalCount,
+      getRowKey,
+      getRowY,
+      getRowHeight,
+      leftCols,
+      centerCols,
+      rightCols,
+      startCol,
+      endCol,
+      leftTotalWidth,
+      rightTotalWidth,
+      totalWidth,
+      getColumnOffset,
+      bridge,
+    } = params;
+
+    this.ensureMounted();
+    this.layerEl.style.display = "";
+    this.layerEl.style.width = `${totalWidth}px`;
+    this.leftZoneEl.style.width = `${leftTotalWidth}px`;
+    this.rightZoneEl.style.width = `${rightTotalWidth}px`;
+
+    this.coveredKeys.clear();
+    if (endRow < startRow || totalCount === 0) {
+      this.syncZone(this.leftSlots, 0, this.leftZoneEl);
+      this.syncZone(this.centerSlots, 0, this.centerZoneEl);
+      this.syncZone(this.rightSlots, 0, this.rightZoneEl);
+      return;
+    }
+
+    const scanStart = Math.max(0, startRow - SPAN_LOOKBACK_ROWS);
+    let leftUsed = 0;
+    let centerUsed = 0;
+    let rightUsed = 0;
+
+    const processZone = (
+      zoneCols: readonly ResolvedColumn<Row>[],
+      zoneKind: "left" | "center" | "right",
+      colIndexBase: number,
+      minZoneColIdx: number,
+      maxZoneColIdx: number,
+    ): void => {
+      if (zoneCols.length === 0 || maxZoneColIdx < minZoneColIdx) return;
+
+      for (let r = scanStart; r <= endRow; r++) {
+        const entry = entries?.[r];
+        if (entry && entry.kind !== "data") continue;
+        const row = entry ? entry.row : rows[r];
+        if (!row) continue;
+        const rowKey = entry ? entry.rowKey : getRowKey(row, r);
+        const dataIndex = entry ? entry.dataIndex : r;
+
+        for (let zc = 0; zc < zoneCols.length; zc++) {
+          const col = zoneCols[zc]!;
+          if (col.def.type) continue;
+
+          const rawSpan = spanMethod({
+            row,
+            rowKey,
+            rowIndex: r,
+            column: col.def,
+            colId: col.colId,
+            columnIndex: colIndexBase + zc,
+          });
+          if (!rawSpan) continue;
+
+          const rowspan = Array.isArray(rawSpan) ? rawSpan[0] : rawSpan.rowspan;
+          const colspan = Array.isArray(rawSpan) ? rawSpan[1] : rawSpan.colspan;
+
+          if (rowspan <= 0 || colspan <= 0) {
+            if (r >= startRow) {
+              this.coveredKeys.add(`${r}:${col.colId}`);
+            }
+            continue;
+          }
+          if (rowspan === 1 && colspan === 1) continue;
+
+          const spanEndRow = Math.min(totalCount - 1, r + rowspan - 1);
+          if (spanEndRow < startRow) continue;
+
+          const clampedColEnd = Math.min(zoneCols.length - 1, zc + colspan - 1);
+          if (clampedColEnd < minZoneColIdx || zc > maxZoneColIdx) continue;
+
+          // 标记合并覆盖范围内的单元格为隐藏，避免底层重影
+          const markFromR = Math.max(startRow, r);
+          const markToR = Math.min(endRow, spanEndRow);
+          for (let mr = markFromR; mr <= markToR; mr++) {
+            for (let mc = zc; mc <= clampedColEnd; mc++) {
+              this.coveredKeys.add(`${mr}:${zoneCols[mc]!.colId}`);
+            }
+          }
+
+          let spanHeight = 0;
+          for (let hr = r; hr <= spanEndRow; hr++) {
+            spanHeight += getRowHeight(hr);
+          }
+          let spanWidth = 0;
+          for (let wc = zc; wc <= clampedColEnd; wc++) {
+            spanWidth += zoneCols[wc]!.width;
+          }
+          const topY = getRowY(r);
+          let leftX = 0;
+          if (zoneKind === "left") {
+            leftX = col.stickyOffset;
+          } else if (zoneKind === "right") {
+            const totalZoneRight = rightTotalWidth;
+            let rightEdgeFromEnd = col.stickyOffset + col.width;
+            leftX = Math.max(0, totalZoneRight - rightEdgeFromEnd);
+          } else {
+            leftX = getColumnOffset(col.colId) ?? 0;
+          }
+
+          const targetSlots =
+            zoneKind === "left"
+              ? this.leftSlots
+              : zoneKind === "right"
+                ? this.rightSlots
+                : this.centerSlots;
+          const targetZoneEl =
+            zoneKind === "left"
+              ? this.leftZoneEl
+              : zoneKind === "right"
+                ? this.rightZoneEl
+                : this.centerZoneEl;
+          const slotIdx =
+            zoneKind === "left" ? leftUsed++ : zoneKind === "right" ? rightUsed++ : centerUsed++;
+
+          while (targetSlots.length <= slotIdx) {
+            targetSlots.push(this.createSlot(targetZoneEl));
+          }
+          const slot = targetSlots[slotIdx]!;
+          if (!slot.visible) {
+            slot.el.style.display = "";
+            slot.visible = true;
+          }
+
+          slot.el.style.transform = `translate3d(${leftX}px, ${topY}px, 0)`;
+          slot.el.style.width = `${spanWidth}px`;
+          slot.el.style.height = `${spanHeight}px`;
+
+          let cls = "ut-cell ut-span-cell";
+          if (col.def.align === "center") cls += " is-align-center";
+          else if (col.def.align === "right") cls += " is-align-right";
+          if (col.def.wrap) cls += " ut-cell--wrap";
+          if (slot.el.className !== cls) slot.el.className = cls;
+
+          const rawVal = col.def.field ? getValueByPath(row, col.def.field) : undefined;
+          const renderer = col.def.cellRenderer;
+          if (renderer) {
+            const nextKey = `${String(rowKey)}:${col.colId}`;
+            const cellParams: CellRenderParams<Row> = {
+              row,
+              rowKey,
+              rowIndex: dataIndex,
+              column: col.def,
+              colId: col.colId,
+              value: rawVal,
+              treeMeta: bridge.getTreeMeta(rowKey),
+              setValue: (field, val) => bridge.setValue(row, rowKey, dataIndex, col.colId, field, val),
+              setValues: (patch) => bridge.setValues(row, rowKey, dataIndex, col.colId, patch),
+              errors: bridge.getErrors(rowKey),
+              grid: bridge.grid,
+            };
+            const canReuse =
+              slot.mountedAdapter === renderer &&
+              (slot.mountedKey === nextKey || Boolean(renderer.reuseOnRecycle && renderer.update));
+            if (canReuse) {
+              slot.mountedKey = nextKey;
+              renderer.update?.(slot.el, cellParams);
+            } else {
+              this.unmountSlot(slot);
+              slot.mountedKey = nextKey;
+              slot.mountedAdapter = renderer;
+              renderer.mount(slot.el, cellParams);
+            }
+          } else {
+            this.unmountSlot(slot);
+            const text = col.def.formatter
+              ? col.def.formatter({ value: rawVal, row, rowIndex: dataIndex })
+              : rawVal === null || rawVal === undefined
+                ? ""
+                : String(rawVal);
+            if (!slot.textNode) {
+              slot.textNode = document.createTextNode(text);
+              slot.el.appendChild(slot.textNode);
+              slot.lastText = text;
+            } else if (slot.lastText !== text) {
+              slot.textNode.nodeValue = text;
+              slot.lastText = text;
+            }
+          }
+        }
+      }
+    };
+
+    processZone(leftCols, "left", 0, 0, leftCols.length - 1);
+    processZone(centerCols, "center", leftCols.length, startCol, endCol);
+    processZone(
+      rightCols,
+      "right",
+      leftCols.length + centerCols.length,
+      0,
+      rightCols.length - 1,
+    );
+
+    this.syncZone(this.leftSlots, leftUsed, this.leftZoneEl);
+    this.syncZone(this.centerSlots, centerUsed, this.centerZoneEl);
+    this.syncZone(this.rightSlots, rightUsed, this.rightZoneEl);
+  }
+
+  /** 销毁合并层及全部已挂载节点 */
+  destroy(): void {
+    for (let i = 0; i < this.leftSlots.length; i++) this.unmountSlot(this.leftSlots[i]!);
+    for (let i = 0; i < this.centerSlots.length; i++) this.unmountSlot(this.centerSlots[i]!);
+    for (let i = 0; i < this.rightSlots.length; i++) this.unmountSlot(this.rightSlots[i]!);
+    this.coveredKeys.clear();
+    this.layerEl.remove();
+    this.mounted = false;
+  }
+}

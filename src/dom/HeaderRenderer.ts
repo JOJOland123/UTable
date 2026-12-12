@@ -1,0 +1,846 @@
+import type { HeaderGroupCell, ResolvedColumn } from "../core";
+import type {
+  CustomMountAdapter,
+  GridInstance,
+  HeaderRenderParams,
+  SortItem,
+} from "../core";
+
+interface PooledHeaderGroupCell {
+  el: HTMLDivElement;
+  titleEl: HTMLSpanElement;
+  titleNode: Text;
+  helpEl: HTMLSpanElement | null;
+  visible: boolean;
+  lastGridColumn: string;
+  lastGridRow: string;
+  lastTitle: string;
+}
+
+interface PooledHeaderCell<Row> {
+  el: HTMLDivElement;
+  titleEl: HTMLSpanElement;
+  titleNode: Text;
+  checkboxHitEl: HTMLLabelElement | null;
+  checkboxEl: HTMLInputElement | null;
+  helpEl: HTMLSpanElement | null;
+  sortEl: HTMLSpanElement | null;
+  resizerEl: HTMLDivElement | null;
+  customHost: HTMLDivElement | null;
+  mountedKey: string | null;
+  mountedAdapter: CustomMountAdapter<HeaderRenderParams<Row>> | null;
+  visible: boolean;
+  lastWidth: number;
+  lastGridColumn: string;
+  lastGridRow: string;
+}
+
+export interface HeaderRendererOptions<Row> {
+  headerEl: HTMLElement;
+  grid: GridInstance<Row>;
+  headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
+  onSortClick?: (colId: string, shiftKey: boolean) => void;
+  onColumnResize?: (colId: string, nextWidth: number) => void;
+  onToggleAllSelection?: () => void;
+}
+
+const SORT_SVG_PATH =
+  '<svg class="ut-sort-svg" viewBox="0 0 10 14" width="10" height="14" aria-hidden="true">' +
+  '<path class="ut-sort-up" d="M5 2L8.5 5.5L7.55 6.45L5 3.9L2.45 6.45L1.5 5.5L5 2Z"/>' +
+  '<path class="ut-sort-down" d="M5 12L1.5 8.5L2.45 7.55L5 10.1L7.55 7.55L8.5 8.5L5 12Z"/>' +
+  "</svg>";
+
+function nextVisibleSibling(node: Node): Node | null {
+  let cur = node.nextSibling;
+  while (cur && cur instanceof HTMLElement && cur.style.display === "none") {
+    cur = cur.nextSibling;
+  }
+  return cur;
+}
+
+/**
+ * 原生 DOM 表头渲染器：
+ * 与表体共享 X 轴可见列区间实现 500 列表头同步横向虚拟化，
+ * 采用 Keyed 中间列复用，内置原生排序指示器、问号提示与 Pointer Events 列宽拖拽手柄。
+ */
+export class HeaderRenderer<Row = Record<string, unknown>> {
+  private readonly headerEl: HTMLElement;
+  private readonly grid: GridInstance<Row>;
+  private readonly headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
+  private readonly onSortClick?: (colId: string, shiftKey: boolean) => void;
+  private readonly onColumnResize?: (colId: string, nextWidth: number) => void;
+  private readonly onToggleAllSelection?: () => void;
+
+  private readonly rowEl: HTMLDivElement;
+  private readonly leftFixedEl: HTMLDivElement;
+  private readonly centerZoneEl: HTMLDivElement;
+  private readonly leftSpacer: HTMLDivElement;
+  private readonly rightSpacer: HTMLDivElement;
+  private readonly rightFixedEl: HTMLDivElement;
+  private readonly leftSlots: PooledHeaderCell<Row>[] = [];
+  private readonly centerByColId = new Map<string, PooledHeaderCell<Row>>();
+  private readonly freeCenterSlots: PooledHeaderCell<Row>[] = [];
+  private readonly allCenterSlots: PooledHeaderCell<Row>[] = [];
+  private readonly rightSlots: PooledHeaderCell<Row>[] = [];
+  private readonly leftGroupSlots: PooledHeaderGroupCell[] = [];
+  private readonly centerGroupSlots: PooledHeaderGroupCell[] = [];
+  private readonly rightGroupSlots: PooledHeaderGroupCell[] = [];
+  private isGroupedLayout = false;
+  private lastRowTemplate = "";
+  private lastLeftGridCols = "";
+  private lastCenterGridCols = "";
+  private lastRightGridCols = "";
+  private lastLeftFixedDisplay = "none";
+  private lastRightFixedDisplay = "none";
+  private lastLeftSpacerGrid = "";
+  private lastRightSpacerGrid = "";
+
+  private activeResizeColId: string | null = null;
+  private activeResizeGuideSync: (() => void) | null = null;
+  private activeResizeCleanup: (() => void) | null = null;
+  private lastResizeEndTime = 0;
+
+  constructor(options: HeaderRendererOptions<Row>) {
+    this.headerEl = options.headerEl;
+    this.grid = options.grid;
+    this.headerCellClassName = options.headerCellClassName;
+    this.onSortClick = options.onSortClick;
+    this.onColumnResize = options.onColumnResize;
+    this.onToggleAllSelection = options.onToggleAllSelection;
+
+    this.rowEl = document.createElement("div");
+    this.rowEl.className = "ut-header-row";
+    this.rowEl.setAttribute("role", "row");
+
+    this.leftFixedEl = document.createElement("div");
+    this.leftFixedEl.className = "ut-header-fixed-left";
+    this.leftFixedEl.style.display = "none";
+
+    this.centerZoneEl = document.createElement("div");
+    this.centerZoneEl.className = "ut-header-center";
+
+    this.leftSpacer = document.createElement("div");
+    this.leftSpacer.className = "ut-x-spacer";
+    this.rightSpacer = document.createElement("div");
+    this.rightSpacer.className = "ut-x-spacer";
+
+    this.rightFixedEl = document.createElement("div");
+    this.rightFixedEl.className = "ut-header-fixed-right";
+    this.rightFixedEl.style.display = "none";
+
+    this.centerZoneEl.appendChild(this.leftSpacer);
+    this.centerZoneEl.appendChild(this.rightSpacer);
+    this.rowEl.appendChild(this.leftFixedEl);
+    this.rowEl.appendChild(this.centerZoneEl);
+    this.rowEl.appendChild(this.rightFixedEl);
+    this.headerEl.appendChild(this.rowEl);
+
+    this.rowEl.addEventListener("pointerdown", this.handlePointerDown);
+    this.rowEl.addEventListener("click", this.handleClick);
+  }
+
+  private createSlot(): PooledHeaderCell<Row> {
+    const el = document.createElement("div");
+    el.className = "ut-header-cell";
+    el.setAttribute("role", "columnheader");
+
+    const titleEl = document.createElement("span");
+    titleEl.className = "ut-header-title";
+    const titleNode = document.createTextNode("");
+    titleEl.appendChild(titleNode);
+    el.appendChild(titleEl);
+
+    return {
+      el,
+      titleEl,
+      titleNode,
+      checkboxHitEl: null,
+      checkboxEl: null,
+      helpEl: null,
+      sortEl: null,
+      resizerEl: null,
+      customHost: null,
+      mountedKey: null,
+      mountedAdapter: null,
+      visible: true,
+      lastWidth: -1,
+      lastGridColumn: "",
+      lastGridRow: "",
+    };
+  }
+
+  private unmountSlot(slot: PooledHeaderCell<Row>): void {
+    if (slot.mountedAdapter && slot.customHost) {
+      slot.mountedAdapter.unmount?.(slot.customHost);
+      slot.mountedAdapter = null;
+      slot.mountedKey = null;
+      slot.customHost.textContent = "";
+    }
+  }
+
+  private syncFixedSlots(
+    slots: PooledHeaderCell<Row>[],
+    count: number,
+    parentEl: HTMLElement,
+  ): void {
+    while (slots.length < count) {
+      const slot = this.createSlot();
+      slots.push(slot);
+      parentEl.appendChild(slot.el);
+    }
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i]!;
+      const show = i < count;
+      if (show && !slot.visible) {
+        slot.el.style.display = "";
+        slot.visible = true;
+      } else if (!show && slot.visible) {
+        this.unmountSlot(slot);
+        slot.el.style.display = "none";
+        slot.visible = false;
+      }
+    }
+  }
+
+  private bindSlot(
+    slot: PooledHeaderCell<Row>,
+    col: ResolvedColumn<Row>,
+    sortOrder: "asc" | "desc" | null,
+    selectionHeaderState: "none" | "indeterminate" | "all",
+    isLastLeftFixed: boolean,
+    isFirstRightFixed: boolean,
+  ): void {
+    const el = slot.el;
+    if (slot.lastWidth !== col.width) {
+      const px = `${col.width}px`;
+      el.style.flexBasis = px;
+      el.style.width = px;
+      slot.lastWidth = col.width;
+    }
+
+    el.dataset.colId = col.colId;
+
+    let cls = "ut-header-cell";
+    if (col.fixed === "left") {
+      cls += " is-fixed-left";
+      if (isLastLeftFixed) cls += " is-fixed-left-last";
+    } else if (col.fixed === "right") {
+      cls += " is-fixed-right";
+      if (isFirstRightFixed) cls += " is-fixed-right-first";
+    }
+
+    if (col.def.sortable) cls += " is-sortable";
+    if (col.def.type === "checkbox" || col.def.type === "radio") cls += " ut-header-cell--selector";
+    if (sortOrder === "asc") cls += " is-sort-asc";
+    else if (sortOrder === "desc") cls += " is-sort-desc";
+    if (col.def.align === "center" || (!col.def.align && col.def.type)) cls += " is-align-center";
+    else if (col.def.align === "right") cls += " is-align-right";
+    if (this.activeResizeColId === col.colId) cls += " is-resizing";
+
+    const params: HeaderRenderParams<Row> = {
+      column: col.def,
+      colId: col.colId,
+      sortOrder,
+      grid: this.grid,
+    };
+
+    if (this.headerCellClassName) {
+      const extra = this.headerCellClassName(params);
+      if (extra) cls += ` ${extra}`;
+    }
+
+    if (el.className !== cls) {
+      el.className = cls;
+    }
+
+    if (col.def.type === "checkbox") {
+      this.unmountSlot(slot);
+      if (slot.customHost) slot.customHost.style.display = "none";
+      slot.titleEl.style.display = "none";
+      if (!slot.checkboxHitEl || !slot.checkboxEl) {
+        const hitLabel = document.createElement("label");
+        hitLabel.className = "ut-selector-hit";
+        hitLabel.dataset.gridInteractive = "1";
+        hitLabel.addEventListener("click", (e) => e.stopPropagation());
+
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.className = "ut-checkbox-input";
+        input.setAttribute("aria-label", col.def.title || "全选");
+        input.addEventListener("change", () => {
+          this.onToggleAllSelection?.();
+        });
+        hitLabel.appendChild(input);
+        slot.checkboxHitEl = hitLabel;
+        slot.checkboxEl = input;
+        el.insertBefore(hitLabel, slot.titleEl);
+      }
+      slot.checkboxHitEl.style.display = "flex";
+      slot.checkboxEl.checked = selectionHeaderState === "all";
+      slot.checkboxEl.indeterminate = selectionHeaderState === "indeterminate";
+    } else if (col.def.headerRenderer) {
+      if (slot.checkboxHitEl) slot.checkboxHitEl.style.display = "none";
+      slot.titleEl.style.display = "none";
+      if (!slot.customHost) {
+        slot.customHost = document.createElement("div");
+        slot.customHost.className = "ut-header-custom";
+        el.insertBefore(slot.customHost, slot.titleEl);
+      }
+      slot.customHost.style.display = "";
+      const canReuse =
+        slot.mountedAdapter === col.def.headerRenderer &&
+        (slot.mountedKey === col.colId ||
+          Boolean(col.def.headerRenderer.reuseOnRecycle && col.def.headerRenderer.update));
+      if (canReuse) {
+        slot.mountedKey = col.colId;
+        col.def.headerRenderer.update?.(slot.customHost, params);
+      } else {
+        this.unmountSlot(slot);
+        slot.mountedKey = col.colId;
+        slot.mountedAdapter = col.def.headerRenderer;
+        col.def.headerRenderer.mount(slot.customHost, params);
+      }
+    } else {
+      this.unmountSlot(slot);
+      if (slot.checkboxHitEl) slot.checkboxHitEl.style.display = "none";
+      if (slot.customHost) slot.customHost.style.display = "none";
+      slot.titleEl.style.display = "";
+      const titleText = col.def.type === "radio" ? col.def.title || "单选" : col.def.title;
+      if (slot.titleNode.nodeValue !== titleText) {
+        slot.titleNode.nodeValue = titleText;
+      }
+    }
+
+    if (col.def.titleHelp) {
+      if (!slot.helpEl) {
+        slot.helpEl = document.createElement("span");
+        slot.helpEl.className = "ut-header-help";
+        slot.helpEl.textContent = "?";
+        el.appendChild(slot.helpEl);
+      }
+      slot.helpEl.style.display = "";
+      slot.helpEl.title = col.def.titleHelp;
+    } else if (slot.helpEl) {
+      slot.helpEl.style.display = "none";
+    }
+
+    if (col.def.sortable) {
+      if (!slot.sortEl) {
+        slot.sortEl = document.createElement("span");
+        slot.sortEl.className = "ut-header-sort";
+        slot.sortEl.innerHTML = SORT_SVG_PATH;
+        el.appendChild(slot.sortEl);
+      }
+      slot.sortEl.style.display = "";
+    } else if (slot.sortEl) {
+      slot.sortEl.style.display = "none";
+    }
+
+    if (col.def.resizable !== false) {
+      if (!slot.resizerEl) {
+        slot.resizerEl = document.createElement("div");
+        slot.resizerEl.className = "ut-col-resizer";
+        slot.resizerEl.dataset.utResizer = "1";
+        el.appendChild(slot.resizerEl);
+      }
+      slot.resizerEl.style.display = "";
+      slot.resizerEl.classList.toggle("is-resizing", this.activeResizeColId === col.colId);
+    } else if (slot.resizerEl) {
+      slot.resizerEl.style.display = "none";
+    }
+  }
+
+  private syncGroupSlots(
+    pool: PooledHeaderGroupCell[],
+    groups: readonly HeaderGroupCell<Row>[],
+    parentEl: HTMLElement,
+    trackOffset: number,
+  ): void {
+    while (pool.length < groups.length) {
+      const el = document.createElement("div");
+      el.className = "ut-header-group-cell";
+      el.setAttribute("role", "columnheader");
+      const titleEl = document.createElement("span");
+      titleEl.className = "ut-header-title";
+      const titleNode = document.createTextNode("");
+      titleEl.appendChild(titleNode);
+      el.appendChild(titleEl);
+      parentEl.appendChild(el);
+      pool.push({
+        el,
+        titleEl,
+        titleNode,
+        helpEl: null,
+        visible: true,
+        lastGridColumn: "",
+        lastGridRow: "",
+        lastTitle: "",
+      });
+    }
+
+    for (let i = 0; i < pool.length; i++) {
+      const slot = pool[i]!;
+      const group = groups[i];
+      if (!group) {
+        if (slot.visible) {
+          slot.el.style.display = "none";
+          slot.visible = false;
+        }
+        continue;
+      }
+      if (!slot.visible) {
+        slot.el.style.display = "";
+        slot.visible = true;
+      }
+      slot.el.dataset.groupId = group.id;
+      const alignCls = group.align ? ` is-align-${group.align}` : " is-align-center";
+      const cls = `ut-header-group-cell${alignCls}`;
+      if (slot.el.className !== cls) {
+        slot.el.className = cls;
+      }
+      const gridCol = `${trackOffset + group.startIndex} / span ${group.colSpan}`;
+      if (slot.lastGridColumn !== gridCol) {
+        slot.el.style.gridColumn = gridCol;
+        slot.lastGridColumn = gridCol;
+      }
+      const gridRow = `${group.level + 1} / span 1`;
+      if (slot.lastGridRow !== gridRow) {
+        slot.el.style.gridRow = gridRow;
+        slot.lastGridRow = gridRow;
+      }
+      if (slot.lastTitle !== group.title) {
+        slot.titleNode.nodeValue = group.title;
+        slot.lastTitle = group.title;
+      }
+      if (group.titleHelp) {
+        if (!slot.helpEl) {
+          slot.helpEl = document.createElement("span");
+          slot.helpEl.className = "ut-header-help";
+          slot.helpEl.textContent = "?";
+          slot.el.appendChild(slot.helpEl);
+        }
+        slot.helpEl.style.display = "";
+        slot.helpEl.title = group.titleHelp;
+      } else if (slot.helpEl) {
+        slot.helpEl.style.display = "none";
+      }
+    }
+  }
+
+  private applySlotGridPlacement(
+    slot: PooledHeaderCell<Row>,
+    col: ResolvedColumn<Row>,
+    trackIndex: number,
+    maxHeaderDepth: number,
+    grouped: boolean,
+  ): void {
+    const nextCol = grouped ? `${trackIndex} / span 1` : "";
+    const nextRow = grouped ? `${col.headerAncestors.length + 1} / ${maxHeaderDepth + 1}` : "";
+    if (slot.lastGridColumn !== nextCol) {
+      slot.el.style.gridColumn = nextCol;
+      slot.lastGridColumn = nextCol;
+    }
+    if (slot.lastGridRow !== nextRow) {
+      slot.el.style.gridRow = nextRow;
+      slot.lastGridRow = nextRow;
+    }
+  }
+
+  /**
+   * 渲染表头区间（同时支持平铺单层与多级分组表头横向虚拟化）。
+   */
+  render(params: {
+    totalWidth: number;
+    leftCols: readonly ResolvedColumn<Row>[];
+    centerCols: readonly ResolvedColumn<Row>[];
+    rightCols: readonly ResolvedColumn<Row>[];
+    startCol: number;
+    endCol: number;
+    leftSpacerWidth: number;
+    rightSpacerWidth: number;
+    sorts: readonly SortItem[];
+    selectionHeaderState: "none" | "indeterminate" | "all";
+    maxHeaderDepth?: number;
+    leftGroups?: readonly HeaderGroupCell<Row>[];
+    centerGroups?: readonly HeaderGroupCell<Row>[];
+    rightGroups?: readonly HeaderGroupCell<Row>[];
+  }): void {
+    const {
+      totalWidth,
+      leftCols,
+      centerCols,
+      rightCols,
+      startCol,
+      endCol,
+      leftSpacerWidth,
+      rightSpacerWidth,
+      sorts,
+      selectionHeaderState,
+      maxHeaderDepth = 1,
+      leftGroups = [],
+      centerGroups = [],
+      rightGroups = [],
+    } = params;
+
+    const grouped = maxHeaderDepth > 1;
+    const widthPx = `${totalWidth}px`;
+    if (this.rowEl.style.width !== widthPx) {
+      this.rowEl.style.width = widthPx;
+    }
+    if (this.isGroupedLayout !== grouped) {
+      this.isGroupedLayout = grouped;
+      this.rowEl.classList.toggle("ut-header-row--grouped", grouped);
+      this.centerZoneEl.classList.toggle("ut-header-center--grouped", grouped);
+      if (!grouped) {
+        this.leftFixedEl.style.display = "";
+        this.leftFixedEl.style.gridTemplateRows = "";
+        this.leftFixedEl.style.gridTemplateColumns = "";
+        this.centerZoneEl.style.gridTemplateRows = "";
+        this.centerZoneEl.style.gridTemplateColumns = "";
+        this.rightFixedEl.style.display = "";
+        this.rightFixedEl.style.gridTemplateRows = "";
+        this.rightFixedEl.style.gridTemplateColumns = "";
+        this.leftSpacer.style.display = "";
+        this.leftSpacer.style.gridColumn = "";
+        this.leftSpacer.style.gridRow = "";
+        this.rightSpacer.style.display = "";
+        this.rightSpacer.style.gridColumn = "";
+        this.rightSpacer.style.gridRow = "";
+        this.lastRowTemplate = "";
+        this.lastLeftGridCols = "";
+        this.lastCenterGridCols = "";
+        this.lastRightGridCols = "";
+        this.lastLeftFixedDisplay = "";
+        this.lastRightFixedDisplay = "";
+        this.lastLeftSpacerGrid = "";
+        this.lastRightSpacerGrid = "";
+      }
+    }
+
+    const rowTemplate = grouped
+      ? `repeat(${maxHeaderDepth - 1}, var(--ut-header-group-height, 32px)) minmax(var(--ut-header-height), 1fr)`
+      : "";
+
+    const sortMap = new Map<string, "asc" | "desc">();
+    for (let i = 0; i < sorts.length; i++) {
+      sortMap.set(sorts[i]!.colId, sorts[i]!.order);
+    }
+
+    const nextLeftDisplay = leftCols.length > 0 ? (grouped ? "grid" : "") : "none";
+    if (this.lastLeftFixedDisplay !== nextLeftDisplay) {
+      this.leftFixedEl.style.display = nextLeftDisplay;
+      this.lastLeftFixedDisplay = nextLeftDisplay;
+    }
+    if (grouped && leftCols.length > 0) {
+      if (this.leftFixedEl.style.gridTemplateRows !== rowTemplate) {
+        this.leftFixedEl.style.gridTemplateRows = rowTemplate;
+      }
+      const nextLeftCols = leftCols.map((c) => `${c.width}px`).join(" ");
+      if (this.lastLeftGridCols !== nextLeftCols) {
+        this.leftFixedEl.style.gridTemplateColumns = nextLeftCols;
+        this.lastLeftGridCols = nextLeftCols;
+      }
+    }
+    this.syncFixedSlots(this.leftSlots, leftCols.length, this.leftFixedEl);
+    for (let i = 0; i < leftCols.length; i++) {
+      const col = leftCols[i]!;
+      const slot = this.leftSlots[i]!;
+      this.bindSlot(
+        slot,
+        col,
+        sortMap.get(col.colId) ?? null,
+        selectionHeaderState,
+        i === leftCols.length - 1,
+        false,
+      );
+      this.applySlotGridPlacement(slot, col, i + 1, maxHeaderDepth, grouped);
+    }
+    this.syncGroupSlots(this.leftGroupSlots, grouped ? leftGroups : [], this.leftFixedEl, 1);
+
+    const centerCount = endCol >= startCol ? endCol - startCol + 1 : 0;
+    const neededColIds = new Set<string>();
+    for (let i = 0; i < centerCount; i++) {
+      neededColIds.add(centerCols[startCol + i]!.colId);
+    }
+
+    for (const [colId, slot] of this.centerByColId) {
+      if (!neededColIds.has(colId)) {
+        this.centerByColId.delete(colId);
+        if (!slot.mountedAdapter?.reuseOnRecycle) {
+          this.unmountSlot(slot);
+        }
+        slot.el.style.display = "none";
+        slot.visible = false;
+        this.freeCenterSlots.push(slot);
+      }
+    }
+
+    const orderedCenterSlots: PooledHeaderCell<Row>[] = new Array(centerCount);
+    for (let i = 0; i < centerCount; i++) {
+      const col = centerCols[startCol + i]!;
+      let slot = this.centerByColId.get(col.colId);
+      if (!slot) {
+        slot = this.freeCenterSlots.pop();
+        if (!slot) {
+          slot = this.createSlot();
+          this.allCenterSlots.push(slot);
+          this.centerZoneEl.insertBefore(slot.el, this.rightSpacer);
+        }
+        if (!slot.visible) {
+          slot.el.style.display = "";
+          slot.visible = true;
+        }
+        this.centerByColId.set(col.colId, slot);
+      }
+      orderedCenterSlots[i] = slot;
+      this.bindSlot(slot, col, sortMap.get(col.colId) ?? null, selectionHeaderState, false, false);
+    }
+
+    let anchor: Node = this.rightSpacer;
+    for (let i = centerCount - 1; i >= 0; i--) {
+      const slot = orderedCenterSlots[i]!;
+      if (nextVisibleSibling(slot.el) !== anchor) {
+        this.centerZoneEl.insertBefore(slot.el, anchor);
+      }
+      anchor = slot.el;
+    }
+
+    const leftPx = `${leftSpacerWidth}px`;
+    if (this.leftSpacer.style.flexBasis !== leftPx) {
+      this.leftSpacer.style.flexBasis = leftPx;
+      this.leftSpacer.style.width = leftPx;
+    }
+    const rightPx = `${rightSpacerWidth}px`;
+    if (this.rightSpacer.style.flexBasis !== rightPx) {
+      this.rightSpacer.style.flexBasis = rightPx;
+      this.rightSpacer.style.width = rightPx;
+    }
+
+    if (grouped) {
+      const tracks: string[] = [];
+      let centerColOffset = 1;
+      if (leftSpacerWidth > 0) {
+        tracks.push(leftPx);
+        const nextGrid = `1 / ${maxHeaderDepth + 1}`;
+        if (this.lastLeftSpacerGrid !== nextGrid) {
+          this.leftSpacer.style.display = "";
+          this.leftSpacer.style.gridColumn = "1 / span 1";
+          this.leftSpacer.style.gridRow = nextGrid;
+          this.lastLeftSpacerGrid = nextGrid;
+        }
+        centerColOffset = 2;
+      } else if (this.lastLeftSpacerGrid !== "none") {
+        this.leftSpacer.style.display = "none";
+        this.lastLeftSpacerGrid = "none";
+      }
+
+      for (let i = 0; i < centerCount; i++) {
+        const col = centerCols[startCol + i]!;
+        tracks.push(`${col.width}px`);
+        this.applySlotGridPlacement(
+          orderedCenterSlots[i]!,
+          col,
+          centerColOffset + i,
+          maxHeaderDepth,
+          true,
+        );
+      }
+
+      if (rightSpacerWidth > 0) {
+        tracks.push(rightPx);
+        const nextCol = `${centerColOffset + centerCount} / span 1`;
+        const nextRow = `1 / ${maxHeaderDepth + 1}`;
+        const nextKey = `${nextCol}|${nextRow}`;
+        if (this.lastRightSpacerGrid !== nextKey) {
+          this.rightSpacer.style.display = "";
+          this.rightSpacer.style.gridColumn = nextCol;
+          this.rightSpacer.style.gridRow = nextRow;
+          this.lastRightSpacerGrid = nextKey;
+        }
+      } else if (this.lastRightSpacerGrid !== "none") {
+        this.rightSpacer.style.display = "none";
+        this.lastRightSpacerGrid = "none";
+      }
+
+      if (this.lastRowTemplate !== rowTemplate) {
+        this.centerZoneEl.style.gridTemplateRows = rowTemplate;
+        this.lastRowTemplate = rowTemplate;
+      }
+      const nextCenterCols = tracks.length > 0 ? tracks.join(" ") : "0px";
+      if (this.lastCenterGridCols !== nextCenterCols) {
+        this.centerZoneEl.style.gridTemplateColumns = nextCenterCols;
+        this.lastCenterGridCols = nextCenterCols;
+      }
+      this.syncGroupSlots(this.centerGroupSlots, centerGroups, this.centerZoneEl, centerColOffset);
+    } else {
+      for (let i = 0; i < centerCount; i++) {
+        this.applySlotGridPlacement(
+          orderedCenterSlots[i]!,
+          centerCols[startCol + i]!,
+          1,
+          1,
+          false,
+        );
+      }
+      this.syncGroupSlots(this.centerGroupSlots, [], this.centerZoneEl, 1);
+    }
+
+    const nextRightDisplay = rightCols.length > 0 ? (grouped ? "grid" : "") : "none";
+    if (this.lastRightFixedDisplay !== nextRightDisplay) {
+      this.rightFixedEl.style.display = nextRightDisplay;
+      this.lastRightFixedDisplay = nextRightDisplay;
+    }
+    if (grouped && rightCols.length > 0) {
+      if (this.rightFixedEl.style.gridTemplateRows !== rowTemplate) {
+        this.rightFixedEl.style.gridTemplateRows = rowTemplate;
+      }
+      const nextRightCols = rightCols.map((c) => `${c.width}px`).join(" ");
+      if (this.lastRightGridCols !== nextRightCols) {
+        this.rightFixedEl.style.gridTemplateColumns = nextRightCols;
+        this.lastRightGridCols = nextRightCols;
+      }
+    }
+    this.syncFixedSlots(this.rightSlots, rightCols.length, this.rightFixedEl);
+    for (let i = 0; i < rightCols.length; i++) {
+      const col = rightCols[i]!;
+      const slot = this.rightSlots[i]!;
+      this.bindSlot(
+        slot,
+        col,
+        sortMap.get(col.colId) ?? null,
+        selectionHeaderState,
+        false,
+        i === 0,
+      );
+      this.applySlotGridPlacement(slot, col, i + 1, maxHeaderDepth, grouped);
+    }
+    this.syncGroupSlots(this.rightGroupSlots, grouped ? rightGroups : [], this.rightFixedEl, 1);
+
+    this.activeResizeGuideSync?.();
+  }
+
+  private readonly handleClick = (event: MouseEvent): void => {
+    if (performance.now() - this.lastResizeEndTime < 200) return;
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest("[data-ut-resizer]")) return;
+    const cellEl = target.closest<HTMLElement>(".ut-header-cell");
+    const colId = cellEl?.dataset.colId;
+    if (colId && this.onSortClick) {
+      this.onSortClick(colId, event.shiftKey);
+    }
+  };
+
+  private readonly handlePointerDown = (event: PointerEvent): void => {
+    const target = event.target as HTMLElement | null;
+    const resizer = target?.closest<HTMLElement>("[data-ut-resizer]");
+    if (!resizer || !this.onColumnResize) return;
+
+    const cellEl = resizer.closest<HTMLElement>(".ut-header-cell");
+    const colId = cellEl?.dataset.colId;
+    if (!cellEl || !colId) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    const startX = event.clientX;
+    const cellRect = cellEl.getBoundingClientRect();
+    const startWidth = cellRect.width;
+    const isRightFixed = cellEl.classList.contains("is-fixed-right");
+    this.activeResizeColId = colId;
+    document.body.classList.add("ut-resizing-col");
+    resizer.classList.add("is-resizing");
+    cellEl.classList.add("is-resizing");
+
+    const rootEl = this.headerEl.closest<HTMLElement>(".ut-root");
+    let guideEl: HTMLDivElement | null = null;
+    if (rootEl) {
+      guideEl = document.createElement("div");
+      guideEl.className = "ut-resize-guide";
+      rootEl.appendChild(guideEl);
+    }
+
+    const syncGuideToCell = (): void => {
+      if (!guideEl || !rootEl) return;
+      const rootRect = rootEl.getBoundingClientRect();
+      const padLeft = rootRect.left + rootEl.clientLeft;
+      const curRect = cellEl.getBoundingClientRect();
+      const curEdge = isRightFixed ? curRect.left : curRect.right;
+      const guideX = Math.max(
+        0,
+        Math.min(rootEl.clientWidth - 2, Math.round(curEdge - padLeft) - 1),
+      );
+      guideEl.style.transform = `translate3d(${guideX}px, 0, 0)`;
+    };
+
+    this.activeResizeGuideSync = syncGuideToCell;
+    syncGuideToCell();
+
+    const onMove = (moveEvent: PointerEvent): void => {
+      const delta = moveEvent.clientX - startX;
+      const nextWidth = isRightFixed ? startWidth - delta : startWidth + delta;
+      this.onColumnResize?.(colId, nextWidth);
+      if (guideEl && rootEl) {
+        const rootRect = rootEl.getBoundingClientRect();
+        const padLeft = rootRect.left + rootEl.clientLeft;
+        const previewEdge = (isRightFixed ? cellRect.left : cellRect.right) + delta;
+        const guideX = Math.max(
+          0,
+          Math.min(rootEl.clientWidth - 2, Math.round(previewEdge - padLeft) - 1),
+        );
+        guideEl.style.transform = `translate3d(${guideX}px, 0, 0)`;
+      }
+    };
+
+    const cleanup = (): void => {
+      this.lastResizeEndTime = performance.now();
+      this.activeResizeColId = null;
+      this.activeResizeGuideSync = null;
+      document.body.classList.remove("ut-resizing-col");
+      resizer.classList.remove("is-resizing");
+      cellEl.classList.remove("is-resizing");
+      guideEl?.remove();
+      guideEl = null;
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", cleanup);
+      document.removeEventListener("pointercancel", cleanup);
+      this.activeResizeCleanup = null;
+    };
+
+    this.activeResizeCleanup?.();
+    this.activeResizeCleanup = cleanup;
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", cleanup);
+    document.addEventListener("pointercancel", cleanup);
+  };
+
+  /** 统计当前正在显示的活跃表头格数量 */
+  getActiveHeaderCount(): number {
+    let count = 0;
+    for (let i = 0; i < this.leftSlots.length; i++) if (this.leftSlots[i]!.visible) count++;
+    for (let i = 0; i < this.allCenterSlots.length; i++) {
+      if (this.allCenterSlots[i]!.visible) count++;
+    }
+    for (let i = 0; i < this.rightSlots.length; i++) if (this.rightSlots[i]!.visible) count++;
+    return count;
+  }
+
+  /** 销毁表头渲染器与拖拽监听 */
+  destroy(): void {
+    this.activeResizeCleanup?.();
+    this.rowEl.removeEventListener("pointerdown", this.handlePointerDown);
+    this.rowEl.removeEventListener("click", this.handleClick);
+    for (let i = 0; i < this.leftSlots.length; i++) this.unmountSlot(this.leftSlots[i]!);
+    for (let i = 0; i < this.allCenterSlots.length; i++) {
+      this.unmountSlot(this.allCenterSlots[i]!);
+    }
+    for (let i = 0; i < this.rightSlots.length; i++) this.unmountSlot(this.rightSlots[i]!);
+    this.centerByColId.clear();
+    this.freeCenterSlots.length = 0;
+    this.allCenterSlots.length = 0;
+    this.leftGroupSlots.length = 0;
+    this.centerGroupSlots.length = 0;
+    this.rightGroupSlots.length = 0;
+    this.rowEl.remove();
+  }
+}

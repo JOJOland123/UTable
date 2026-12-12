@@ -1,0 +1,919 @@
+/** 行唯一标识 */
+export type RowKey = string | number;
+
+/** 行高配置模式：固定像素、内容自适应或按行动态计算 */
+export type RowHeightMode<Row = Record<string, unknown>> =
+  | number
+  | "auto"
+  | ((row: Row, index: number) => number);
+
+/** 框架无关的外部自定义渲染挂载契约 */
+export interface CustomMountAdapter<TParams = unknown> {
+  /** 首次挂载自定义内容到目标容器 */
+  mount(container: HTMLElement, params: TParams): void;
+  /** 上下文参数变化时原地更新内容 */
+  update?(container: HTMLElement, params: TParams): void;
+  /** 单元格或节点销毁/出池时卸载并释放资源 */
+  unmount?(container: HTMLElement): void;
+  /**
+   * 是否允许单元格槽位跨行复用已挂载的 DOM 树（默认 false，严格按 rowKey:colId 卸载重建以隔离 Vue/React 组件状态）。
+   * 纯原生 DOM / 无状态渲染器开启后，行回收复用时将直接触发 update() 原地更新，实现滚动零节点重建。
+   */
+  reuseOnRecycle?: boolean;
+}
+
+/** 行变更来源 */
+export type RowChangeSource = "user" | "api" | "paste" | "undo" | "redo";
+
+/** 单个字段变更记录 */
+export interface FieldChange {
+  /** 发生变更的字段名（支持点路径，如 'order.amount'） */
+  field: string;
+  /** 变更前的旧值 */
+  oldValue: unknown;
+  /** 变更后的新值 */
+  newValue: unknown;
+  /** 触发变更的列 ID（如由格内交互触发） */
+  colId?: string;
+}
+
+/** 轻量单元格上下文（用于样式/类名计算等热路径，避免构造完整渲染参数） */
+export interface CellContext<Row = Record<string, unknown>> {
+  /** 当前行原始数据对象 */
+  row: Row;
+  /** 当前行唯一主键 */
+  rowKey: RowKey;
+  /** 当前行在展平视图中的索引 */
+  rowIndex: number;
+  /** 当前列定义 */
+  column: ColumnDef<Row>;
+  /** 当前列唯一 ID */
+  colId: string;
+  /** 当前列字段读取到的值 */
+  value: unknown;
+}
+
+/** 单元格矩形选区描述 */
+export interface CellRange {
+  /** 起始行下标（在当前展平视图中） */
+  startRow: number;
+  /** 结束行下标（在当前展平视图中） */
+  endRow: number;
+  /** 起始列 ID */
+  startColId: string;
+  /** 结束列 ID */
+  endColId: string;
+}
+
+/** 剪贴板单元格文本提取策略 */
+export type ClipboardCopyMode = "auto" | "formatted" | "value" | "textContent";
+
+/** 单元格自定义复制上下文 */
+export interface ClipboardCopyParams<Row = Record<string, unknown>> {
+  /** 当前行数据对象 */
+  row: Row;
+  /** 当前行在展平视图中的索引 */
+  rowIndex: number;
+  /** 当前列定义 */
+  column: ColumnDef<Row>;
+  /** 当前列唯一 ID */
+  colId: string;
+  /** 当前列按 field 读取到的原始字段值 */
+  value: unknown;
+  /** 若该格当前正在视口内渲染，则为其 DOM 元素（视口外为 null） */
+  cellEl: HTMLElement | null;
+  /** 按当前 copyMode 解析出的默认复制文本 */
+  defaultText: string;
+}
+
+/** 剪贴板复制/粘贴配置 */
+export interface ClipboardConfig<Row = Record<string, unknown>> {
+  /** 是否开启快捷键 Ctrl/Cmd+C 复制（默认 true） */
+  enabled?: boolean;
+  /** 是否开启快捷键 Ctrl/Cmd+V 粘贴回填（默认 true） */
+  allowPaste?: boolean;
+  /** 默认复制取值策略（"auto" 优先格式化值/字段值，无字段则回退 DOM textContent；默认 "auto"） */
+  copyMode?: ClipboardCopyMode;
+  /** 复制选区时是否在首行附带列标题表头（默认 false） */
+  includeHeaders?: boolean;
+  /** 自定义某格复制输出的纯文本（优先级低于列级 copyValue） */
+  copyCellValue?: (params: ClipboardCopyParams<Row>) => string;
+  /** 自定义最终复制矩阵序列化输出（如转为逗号分隔或自定义模板） */
+  processCopyData?: (matrix: string[][], range: CellRange) => string;
+  /** 自定义粘贴文本反序列化规则 */
+  parseCellValue?: (params: {
+    text: string;
+    row: Row;
+    rowIndex: number;
+    colId: string;
+    oldValue: unknown;
+  }) => unknown;
+}
+
+/** 树形结构行元数据 */
+export interface TreeRowMeta {
+  /** 当前节点层级（0 为根节点） */
+  level: number;
+  /** 父节点主键（根节点为 null） */
+  parentKey: RowKey | null;
+  /** 是否存在子节点 */
+  hasChildren: boolean;
+  /** 当前是否处于展开态 */
+  isExpanded: boolean;
+  /** 直接子节点数量 */
+  childCount: number;
+}
+
+/** 树形表格配置 */
+export interface TreeConfig<Row = Record<string, unknown>> {
+  /** 子节点数组字段名（默认 "children"） */
+  childrenField?: string;
+  /** 渲染树形缩进与折叠箭头的目标列 ID（默认取首个非选择列） */
+  treeColId?: string;
+  /** 每层缩进像素（默认 18） */
+  indentSize?: number;
+  /** 是否默认展开全部父节点 */
+  defaultExpandAll?: boolean;
+  /** 默认展开的节点主键列表 */
+  defaultExpandedKeys?: RowKey[];
+  /** 勾选父节点时是否级联勾选全部子孙节点（默认 true） */
+  cascadeSelection?: boolean;
+  /** 自定义判断节点是否含子集 */
+  hasChildren?: (row: Row) => boolean;
+}
+
+/** 单元格渲染上下文 */
+export interface CellRenderParams<Row = Record<string, unknown>> extends CellContext<Row> {
+  /** 写入单个字段值（自动同步脏状态、校验消红与 row-change 事件） */
+  setValue: (field: string, value: unknown) => void;
+  /** 批量写入多个字段值（同一格多字段联动时仅触发一次 row-change） */
+  setValues: (patch: Partial<Row>) => void;
+  /** 当前行关联字段错误映射，供一格多表单精准标红 */
+  errors: Record<string, string>;
+  /** 所属表格实例 */
+  grid: GridInstance<Row>;
+  /** 当前行勾选态（仅多选/单选列自定义插槽传入） */
+  checked?: boolean;
+  /** 当前行禁用态（仅多选/单选列自定义插槽传入） */
+  disabled?: boolean;
+  /** 当前行树形节点元数据（仅启用 tree 时传入） */
+  treeMeta?: TreeRowMeta | null;
+}
+
+/** 通栏行渲染上下文 */
+export interface FullWidthRenderParams<Row = Record<string, unknown>> {
+  /** 关联的业务行数据 */
+  row: Row;
+  /** 当前通栏行唯一主键 */
+  rowKey: RowKey;
+  /** 当前行在展平视图中的索引 */
+  rowIndex: number;
+  /** 所属表格实例 */
+  grid: GridInstance<Row>;
+}
+
+/** 排序项 */
+export interface SortItem {
+  /** 参与排序的列 ID */
+  colId: string;
+  /** 排序方向（升序或降序） */
+  order: "asc" | "desc";
+}
+
+/** 表头渲染上下文 */
+export interface HeaderRenderParams<Row = Record<string, unknown>> {
+  /** 当前列定义 */
+  column: ColumnDef<Row>;
+  /** 当前列唯一 ID */
+  colId: string;
+  /** 当前列排序状态 */
+  sortOrder: "asc" | "desc" | null;
+  /** 所属表格实例 */
+  grid: GridInstance<Row>;
+}
+
+/** 支持 Standard/Zod 风格异步校验对象或同步/异步自定义行校验函数 */
+export type RowValidator<Row = Record<string, unknown>> =
+  | {
+      /** 异步校验整行数据并返回 Zod 兼容的 issues 结构 */
+      safeParseAsync: (data: Row) => Promise<{
+        success: boolean;
+        error?: { issues: Array<{ path: (string | number)[]; message: string }> };
+      }>;
+    }
+  | ((
+      row: Row,
+      rowIndex: number,
+    ) => Record<string, string> | null | Promise<Record<string, string> | null>);
+
+/** 展平后的渲染行类型 */
+export type RenderRowType = "data" | "group" | "full-width" | "expand";
+
+/** 首个校验错误的精确定位信息 */
+export interface ValidationErrorLocation {
+  /** 出错行主键 */
+  rowKey: RowKey;
+  /** 出错行下标 */
+  rowIndex: number;
+  /** 出错字段名 */
+  field: string;
+  /** 关联的列 ID（匹配 field 或 fields，未找到时为 null） */
+  colId: string | null;
+  /** 错误提示文案 */
+  message: string;
+}
+
+/** 展开行行为与渲染配置 */
+export interface ExpandConfig<Row = Record<string, unknown>> {
+  /** 判断指定行是否允许展开（默认全行可展开） */
+  rowExpandable?: (row: Row, index: number) => boolean;
+  /** 默认展开的行主键列表 */
+  defaultExpandedRowKeys?: RowKey[];
+  /** 是否默认展开全部可展开行 */
+  defaultExpandAll?: boolean;
+  /** 是否手风琴模式（同时仅展开一行） */
+  accordion?: boolean;
+  /** 展开行高度模式（固定像素、动态函数或自适应内容） */
+  height?: RowHeightMode<Row>;
+  /** 展开行附加样式类名 */
+  className?: string;
+  /** 展开内容自定义渲染适配器 */
+  renderer: CustomMountAdapter<FullWidthRenderParams<Row>>;
+}
+
+/** 普通数据行（含树形元数据） */
+export interface DataRenderRow<Row = Record<string, unknown>> {
+  /** 行类型标识：普通数据行 */
+  type: "data";
+  /** 行唯一主键 */
+  rowKey: RowKey;
+  /** 关联业务行数据 */
+  row: Row;
+  /** 当前行索引 */
+  rowIndex: number;
+  /** 树形层级深度（根节点为 0） */
+  level?: number;
+  /** 是否存在子节点（用于展示树形展开图标） */
+  hasChildren?: boolean;
+  /** 树形子节点当前是否展开 */
+  isExpanded?: boolean;
+  /** 所属父节点主键 */
+  parentKey?: RowKey;
+}
+
+/** 分组头行 */
+export interface GroupRenderRow<Row = Record<string, unknown>> {
+  /** 行类型标识：分组头行 */
+  type: "group";
+  /** 分组行唯一主键 */
+  rowKey: RowKey;
+  /** 当前行索引 */
+  rowIndex: number;
+  /** 分组依据的字段名 */
+  groupField: string;
+  /** 当前分组的键值 */
+  groupValue: unknown;
+  /** 分组嵌套深度（顶层为 0） */
+  level: number;
+  /** 当前分组是否展开 */
+  isExpanded: boolean;
+  /** 当前分组包含的明细行列表 */
+  children: Row[];
+  /** 按列聚合计算出的分组小计值映射 */
+  aggValues?: Record<string, unknown>;
+}
+
+/** 通栏行与展开行 */
+export interface FullWidthRenderRow<Row = Record<string, unknown>> {
+  /** 行类型标识：通栏附属行或展开行 */
+  type: "full-width" | "expand";
+  /** 当前通栏行唯一主键 */
+  rowKey: RowKey;
+  /** 关联的宿主业务行数据 */
+  row: Row;
+  /** 当前行索引 */
+  rowIndex: number;
+  /** 所属宿主数据行的主键 */
+  parentKey: RowKey;
+  /** 通栏行的高度与自定义渲染配置 */
+  fullWidthConfig: FullWidthRowConfig<Row>;
+}
+
+/** 展平管线输出的渲染行模型（可辨识联合类型） */
+export type RenderRow<Row = Record<string, unknown>> =
+  | DataRenderRow<Row>
+  | GroupRenderRow<Row>
+  | FullWidthRenderRow<Row>;
+
+/** 窄列聚焦/点击原地展宽浮层配置 */
+export interface FocusExpandConfig {
+  /** 展宽后的目标最小像素宽度（默认 260） */
+  minWidth?: number;
+  /** 展宽后的最大像素宽度上限（默认 520） */
+  maxWidth?: number;
+  /** 只读单元格点击时是否弹出可读/可复制浮层（默认 true） */
+  readonly?: boolean;
+  /** 可编辑单元格聚焦时是否自动原地展宽输入框（默认 true） */
+  editable?: boolean;
+  /** 是否仅当内容实际溢出省略或单元格宽度不足时才触发（默认 true） */
+  onlyWhenOverflow?: boolean;
+}
+
+/** 整页滚动吸顶表头与 KeepAlive/微前端适配配置 */
+export interface StickyHeaderConfig {
+  /** 吸顶时距离外层滚动容器顶部的保留偏移（如固定导航栏高度，默认 0） */
+  offsetTop?: number;
+  /** 吸底横向滚动条距离外层滚动容器底部的偏移（默认 0） */
+  offsetBottom?: number;
+  /** 外层滚动宿主（默认自动向上查找最近可滚动祖先，找不到则回退 window） */
+  scrollContainer?: HTMLElement | Window | (() => HTMLElement | Window | null);
+  /** KeepAlive 失活/重建时自动记忆与恢复纵向/横向滚动位置的主键 */
+  rememberScrollKey?: string;
+  /** 是否自动探测并补偿微前端父容器 CSS transform scale 缩放偏差（默认 true） */
+  scaleCompat?: boolean;
+}
+
+/** 行顺序 / 树节点跨级拖拽配置 */
+export interface RowDragConfig<Row = Record<string, unknown>> {
+  /** 是否启用行拖拽（默认 true） */
+  enabled?: boolean;
+  /** 启用 tree 时是否允许拖入目标节点内部变更父子层级（默认 true） */
+  allowTreeDrop?: boolean;
+  /** 判断某行是否允许被拖起 */
+  canDrag?: (row: Row, rowIndex: number) => boolean;
+  /** 放置前校验是否允许放在目标行的 before / after / inside 位置 */
+  canDrop?: (params: {
+    sourceRow: Row;
+    targetRow: Row;
+    position: "before" | "after" | "inside";
+  }) => boolean;
+}
+
+/** 分组聚合器：内置统计方式或自定义聚合函数 */
+export type GroupAggregator<Row = Record<string, unknown>> =
+  | "sum"
+  | "avg"
+  | "count"
+  | "min"
+  | "max"
+  | ((rows: readonly Row[], field: string) => string | number);
+
+/** 多级数据分组与聚合配置 */
+export interface GroupConfig<Row = Record<string, unknown>> {
+  /** 依次分组的字段列表（支持点路径） */
+  fields: string[];
+  /** 是否默认展开全部分组（默认 true） */
+  defaultExpandAll?: boolean;
+  /** 是否在纵向滚动经过分组内数据时吸顶展示当前所属分组头（默认 true） */
+  stickyGroupHeader?: boolean;
+  /** 分组头行固定高度（单位 px，默认 38） */
+  groupRowHeight?: number;
+  /** 按字段或列 ID 配置分组聚合器 */
+  aggregators?: Record<string, GroupAggregator<Row>>;
+  /** 自定义分组头主标题文案 */
+  labelFormatter?: (params: {
+    field: string;
+    value: unknown;
+    count: number;
+    level: number;
+    aggValues: Record<string, string | number>;
+  }) => string;
+}
+
+/** 单元格合并跨度描述 */
+export interface SpanResult {
+  /** 向下合并行数（0 表示被上方单元格合并并隐藏） */
+  rowspan: number;
+  /** 向右合并列数（0 表示被左侧单元格合并并隐藏） */
+  colspan: number;
+}
+
+/** `spanMethod` 合并回调上下文 */
+export interface SpanMethodParams<Row = Record<string, unknown>> {
+  /** 当前行数据 */
+  row: Row;
+  /** 当前行主键 */
+  rowKey: RowKey;
+  /** 当前视觉渲染行下标 */
+  rowIndex: number;
+  /** 当前列定义 */
+  column: ColumnDef<Row>;
+  /** 当前列唯一 ID */
+  colId: string;
+  /** 当前列在展示列数组中的下标 */
+  columnIndex: number;
+}
+
+/** 三区独立跨行/跨列合并计算函数（固定区不会跨越区边界合并） */
+export type SpanMethod<Row = Record<string, unknown>> = (
+  params: SpanMethodParams<Row>,
+) => SpanResult | [number, number] | void;
+
+/** 列定义 */
+export interface ColumnDef<Row = Record<string, unknown>> {
+  /** 列唯一标识 */
+  id: string;
+  /** 内置功能列类型（checkbox 多选列 / radio 单选列 / expand 展开列 / drag 行拖拽手柄列） */
+  type?: "checkbox" | "radio" | "expand" | "drag";
+  /** 支持点路径读取与回写，如 'order.buyer.name' */
+  field?: string;
+  /** 声明一格多表单关联的多个字段，供全表校验精确定位该列与下发 errors */
+  fields?: string[];
+  /** 列标题文本 */
+  title: string;
+  /** 表头问号提示文案 */
+  titleHelp?: string;
+  /** 固定列宽（单位 px） */
+  width?: number;
+  /** 最小列宽限制（单位 px） */
+  minWidth?: number;
+  /** 总列宽小于容器时的弹性撑满权重 */
+  flex?: number;
+  /** 固定方向（左侧或右侧粘性固定） */
+  fixed?: "left" | "right";
+  /** 是否可见（默认 true） */
+  visible?: boolean;
+  /** 是否开启多行折行测高（默认 false 单行省略） */
+  wrap?: boolean;
+  /** 是否允许排序 */
+  sortable?: boolean;
+  /** 是否允许拖拽调节列宽 */
+  resizable?: boolean;
+  /** 是否允许拖拽调整列顺序 */
+  draggable?: boolean;
+  /** 单元格内容水平对齐方式 */
+  align?: "left" | "center" | "right";
+  /** 列级覆盖窄列点击/聚焦原地扩宽配置 */
+  focusExpand?: boolean | FocusExpandConfig;
+  /** 单元格自定义渲染（原生 DOM 或外部框架胶水） */
+  cellRenderer?: CustomMountAdapter<CellRenderParams<Row>>;
+  /** 表头自定义渲染 */
+  headerRenderer?: CustomMountAdapter<HeaderRenderParams<Row>>;
+  /** 纯文本格式化函数 */
+  formatter?: (params: { value: unknown; row: Row; rowIndex: number }) => string;
+  /** 列级覆盖复制取值策略 */
+  copyMode?: ClipboardCopyMode;
+  /** 列级自定义复制文本钩子（覆盖 copyMode 与全局 copyCellValue） */
+  copyValue?: (params: ClipboardCopyParams<Row>) => string;
+  /** 表尾汇总计算函数 */
+  summary?: (rows: Row[]) => string | number;
+  /** 多级分组表头子列 */
+  children?: ColumnDef<Row>[];
+}
+
+/** 通栏行配置（空行、常驻附属行、展开行共用） */
+export interface FullWidthRowConfig<Row = Record<string, unknown>> {
+  /** 行高模式（固定像素、动态函数或自适应内容） */
+  height: RowHeightMode<Row>;
+  /** 是否支持滚动经过时吸顶 */
+  sticky?: boolean;
+  /** 附加到通栏行容器的自定义样式类名 */
+  className?: string;
+  /** 通栏行内容自定义渲染适配器 */
+  renderer?: CustomMountAdapter<FullWidthRenderParams<Row>>;
+}
+
+/** 列状态持久化快照 */
+export interface ColumnStateSnapshot {
+  /** 列唯一标识 */
+  id: string;
+  /** 当前列宽 */
+  width?: number;
+  /** 是否显示 */
+  visible?: boolean;
+  /** 固定方向（null 表示不固定） */
+  fixed?: "left" | "right" | null;
+  /** 列排序顺序索引（从 0 开始） */
+  order: number;
+  /** 当前排序状态 */
+  sortOrder?: "asc" | "desc" | null;
+}
+
+/** 全表字段级校验错误映射：rowKey -> (field -> message) */
+export type ValidationErrorMap = Map<RowKey, Record<string, string>>;
+
+/** 导出矩阵数据 */
+export interface ExportMatrix {
+  /** 导出的表头标题数组 */
+  headers: string[];
+  /** 按可见列序排列的二维单元格数据 */
+  rows: Array<Array<string | number | boolean | null | undefined>>;
+}
+
+/** 内置国际化文案 */
+export interface GridLocale {
+  /** 空数据提示文案 */
+  emptyText: string;
+  /** 加载中提示文案 */
+  loadingText: string;
+  /** 升序提示文案 */
+  sortAsc: string;
+  /** 降序提示文案 */
+  sortDesc: string;
+  /** 取消排序提示文案 */
+  clearSort: string;
+}
+
+/** 表格行选择配置（支持 O(1) 大数据量全选与单选） */
+export interface SelectionConfig<Row = Record<string, unknown>> {
+  /** 判断某行是否允许勾选/单选（不传则全量可选） */
+  checkable?: (row: Row, rowIndex: number) => boolean;
+  /** 点击数据行时是否联动切换勾选状态（默认 false） */
+  selectOnRowClick?: boolean;
+  /** 初始默认选中的多选行主键列表 */
+  defaultSelectedRowKeys?: RowKey[];
+  /** 初始默认选中的单选行主键 */
+  defaultRadioRowKey?: RowKey | null;
+}
+
+/** 表格选择状态快照（支持 50,000 行 O(1) 全选反选表达） */
+export interface SelectionState {
+  /** 是否处于“全选排除法”模式 */
+  selectAllMode: boolean;
+  /** 非全选模式下显式勾选的主键列表 */
+  selectedKeys: RowKey[];
+  /** 全选模式下被单独反选排除的主键列表 */
+  excludedKeys: RowKey[];
+  /** 当前已勾选总行数 */
+  selectedCount: number;
+  /** 表头全选框三态状态 */
+  headerState: "none" | "indeterminate" | "all";
+}
+
+/** 核心事件映射表 */
+export interface GridEventMap<Row = Record<string, unknown>> {
+  /** 单击数据行触发 */
+  "row-click": (payload: { row: Row; rowKey: RowKey; rowIndex: number; event: MouseEvent }) => void;
+  /** 单击单元格触发 */
+  "cell-click": (payload: {
+    row: Row;
+    rowKey: RowKey;
+    rowIndex: number;
+    column: ColumnDef<Row>;
+    colId: string;
+    event: MouseEvent;
+  }) => void;
+  /** 多选勾选状态变化触发 */
+  "selection-change": (payload: { state: SelectionState }) => void;
+  /** 单选选中行变化触发 */
+  "radio-change": (payload: { rowKey: RowKey | null; row: Row | null }) => void;
+  /** 行内一个或多个字段值变更后按行聚合触发 */
+  "row-change": (payload: {
+    row: Row;
+    rowKey: RowKey;
+    rowIndex: number;
+    changes: FieldChange[];
+    source: RowChangeSource;
+  }) => void;
+  /** 排序状态变化触发（支持多列组合排序） */
+  "sort-change": (payload: {
+    sorts: SortItem[];
+    triggerColId: string;
+    order: "asc" | "desc" | null;
+  }) => void;
+  /** 横向或纵向滚动位置变化触发 */
+  "scroll": (payload: { scrollTop: number; scrollLeft: number }) => void;
+  /** 单元格框选范围变化触发 */
+  "range-selection-change": (payload: { range: CellRange | null }) => void;
+  /** 复制选区数据触发 */
+  "copy": (payload: { text: string; rows: number; cols: number; range: CellRange }) => void;
+  /** 粘贴回填数据触发 */
+  "paste": (payload: { text: string; updatedRows: number; range: CellRange }) => void;
+  /** 树形节点展开/收起状态变化触发 */
+  "tree-expand-change": (payload: {
+    rowKey: RowKey | null;
+    expanded: boolean;
+    expandedKeys: RowKey[];
+  }) => void;
+  /** 行展开/收起状态变化触发 */
+  "expand-change": (payload: {
+    rowKey: RowKey | null;
+    expanded: boolean;
+    expandedRowKeys: RowKey[];
+  }) => void;
+  /** 全表或局部字段校验错误集合变化时触发 */
+  "validation-change": (payload: { errors: ValidationErrorMap; errorCount: number }) => void;
+  /** 表头拖拽调整列顺序完成时触发 */
+  "column-reorder": (payload: {
+    sourceColId: string;
+    targetColId: string;
+    position: "before" | "after";
+    columnOrder: string[];
+  }) => void;
+  /** 行顺序拖拽或树节点跨级拖拽放置完成时触发 */
+  "row-drag-end": (payload: {
+    sourceKey: RowKey;
+    targetKey: RowKey;
+    position: "before" | "after" | "inside";
+    data: Row[];
+  }) => void;
+  /** 拖拽调整单行高度完成时触发 */
+  "row-resize": (payload: { rowKey: RowKey; rowIndex: number; height: number }) => void;
+  /** 数据分组头展开/收起状态变化时触发 */
+  "group-expand-change": (payload: {
+    groupKey: RowKey | null;
+    expanded: boolean;
+    expandedGroupKeys: RowKey[];
+  }) => void;
+  /** 表格实例销毁释放时触发 */
+  "destroy": () => void;
+}
+
+/** 表格初始化配置项 */
+export interface GridOptions<Row = Record<string, unknown>> {
+  /** 列定义配置列表 */
+  columns: ColumnDef<Row>[];
+  /** 初始数据源 */
+  data?: Row[];
+  /** 行主键提取函数（用于节点池复用隔离、选中态与校验索引） */
+  getRowKey: (row: Row, index: number) => RowKey;
+  /** 容器高度（固定像素或随内容撑开） */
+  height?: number | "auto";
+  /** 整页滚动吸顶表头 + 吸底横向滚动条（支持详细配置对象） */
+  stickyHeader?: boolean | StickyHeaderConfig;
+  /** 横向滚动条挂载位置（默认 bottom，支持切至 top） */
+  scrollbarXPosition?: "bottom" | "top";
+  /** 全局默认行高模式 */
+  rowHeight?: RowHeightMode<Row>;
+  /** 是否允许鼠标拖拽单行底部边缘实时调整行高 */
+  rowResizable?: boolean;
+  /** 是否开启表头原生 Pointer 拖拽调整列顺序 */
+  columnDraggable?: boolean;
+  /** 行顺序及树形节点跨级拖拽配置 */
+  rowDrag?: boolean | RowDragConfig<Row>;
+  /** 多级数据分组与聚合小计配置 */
+  grouping?: GroupConfig<Row>;
+  /** 三区独立单元格合并计算回调 */
+  spanMethod?: SpanMethod<Row>;
+  /** 卡片式行间距（直接计入行步长，不产生额外空 DOM） */
+  rowGap?: number;
+  /** 永久置顶在表头下方的行数据 */
+  pinnedTopRows?: Row[];
+  /** 永久置底的汇总/固定行数据 */
+  pinnedBottomRows?: Row[];
+  /** 是否开启基于列 `summary` 钩子的置底表尾汇总行 */
+  showSummary?: boolean;
+  /** 自动汇总行第一列展示的汇总标签文案（默认 "合计"） */
+  summaryLabel?: string;
+  /** 展开行配置 */
+  expandable?: ExpandConfig<Row>;
+  /** 在指定数据行上方插入通栏空行或附属行 */
+  getRowBefore?: (row: Row, index: number) => FullWidthRowConfig<Row> | null;
+  /** 在指定数据行下方插入通栏空行或附属行 */
+  getRowAfter?: (row: Row, index: number) => FullWidthRowConfig<Row> | null;
+  /** 是否点击高亮当前行 */
+  highlightCurrentRow?: boolean;
+  /** 是否鼠标悬停高亮整行 */
+  highlightHoverRow?: boolean;
+  /** 宽表十字高亮（同时高亮当前行列交叉背景） */
+  highlightCrosshair?: boolean;
+  /** 是否开启斑马纹 */
+  stripe?: boolean;
+  /** 边框展示模式 */
+  border?: "full" | "inner" | "outer" | "none";
+  /** 自定义行样式类名钩子 */
+  rowClassName?: (row: Row, index: number) => string;
+  /** 自定义行内联样式钩子 */
+  rowStyle?: (row: Row, index: number) => Partial<CSSStyleDeclaration> | Record<string, string>;
+  /** 自定义单元格样式类名钩子 */
+  cellClassName?: (params: CellContext<Row>) => string;
+  /** 自定义单元格内联样式钩子 */
+  cellStyle?: (params: CellContext<Row>) => Partial<CSSStyleDeclaration> | Record<string, string>;
+  /** 自定义表头单元格样式类名钩子 */
+  headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
+  /** 窄列点击/聚焦原地浮起扩宽（同时支持只读文本展开复制与窄列输入框扩宽编辑） */
+  focusExpand?: boolean | FocusExpandConfig;
+  /** 表格多选 / 单选行为配置 */
+  selection?: SelectionConfig<Row>;
+  /** 是否开启 Excel 风格单元格框选（默认 true） */
+  rangeSelection?: boolean;
+  /** 剪贴板 Ctrl+C / Ctrl+V 复制粘贴配置（默认开启） */
+  clipboard?: boolean | ClipboardConfig<Row>;
+  /** 树形层级数据配置 */
+  tree?: TreeConfig<Row>;
+  /** 全表字段级校验（兼容 Zod / 自定义验证函数） */
+  rowSchema?: RowValidator<Row>;
+  /** 国际化文案覆盖 */
+  locale?: Partial<GridLocale>;
+}
+
+/** 数据变换阶段 */
+export type RowTransformStage = "filter" | "sort" | "flatten";
+
+/** 图层插槽位置 */
+export type GridLayerSlot = "header-after" | "body-overlay" | "footer-after";
+
+/** 插件上下文 */
+export interface GridPluginContext<Row = Record<string, unknown>> {
+  /** 所属表格实例 */
+  grid: GridInstance<Row>;
+  /** 向 DataPipeline 注入数据变换阶段（如树展平、分组聚合） */
+  registerRowTransform: (
+    stage: RowTransformStage,
+    fn: (rows: RenderRow<Row>[]) => RenderRow<Row>[],
+  ) => () => void;
+  /** 向 GridRenderer 挂载独立 DOM 图层（如 spanned-layer / 选区层 / 状态栏） */
+  registerLayer: (slot: GridLayerSlot, el: HTMLElement) => () => void;
+  /** 订阅根容器委托事件与核心生命周期 */
+  on: <K extends keyof GridEventMap<Row>>(event: K, handler: GridEventMap<Row>[K]) => () => void;
+}
+
+/** 表格插件标准契约 */
+export interface GridPlugin<Row = Record<string, unknown>> {
+  /** 唯一插件名称（重复注册同名称插件将被忽略） */
+  name: string;
+  /** 安装插件并返回清理函数，供 destroy() 自动回收 */
+  install(ctx: GridPluginContext<Row>): () => void;
+}
+
+/** 表格实例公开门面 */
+export interface GridInstance<Row = Record<string, unknown>> {
+  /**
+   * 挂载表格插件。
+   * @param plugin 符合 GridPlugin 契约的插件实例
+   */
+  use(plugin: GridPlugin<Row>): this;
+  /**
+   * 订阅表格核心事件。
+   * @param event 事件名称
+   * @param handler 事件处理函数
+   * @returns 用于取消本次订阅的清理函数
+   */
+  on<K extends keyof GridEventMap<Row>>(event: K, handler: GridEventMap<Row>[K]): () => void;
+  /** 获取当前数据源浅拷贝数组 */
+  getData(): Row[];
+  /**
+   * 全量替换表格数据并触发重绘。
+   * @param rows 新的行数据数组
+   */
+  setData(rows: Row[]): void;
+  /**
+   * 按行主键增量更新局部字段并触发局部刷新。
+   * @param rowKey 目标行唯一主键
+   * @param patch 需要合并更新的字段集合
+   * @param source 变更来源标识
+   */
+  updateRow(rowKey: RowKey, patch: Partial<Row>, source?: RowChangeSource): void;
+  /**
+   * 主动刷新指定行或当前全部可见行的 DOM 视图。
+   * @param rowKeys 指定刷新的行主键列表，不传则刷新全部可见行
+   */
+  refreshRows(rowKeys?: RowKey[]): void;
+  /**
+   * 应用增量事务变更（新增、更新、删除）且不丢失当前输入焦点。
+   * @param tx 事务变更描述对象
+   */
+  applyTransaction(tx: { add?: Row[]; update?: Row[]; remove?: RowKey[] }): void;
+  /** 获取当前表格的 CRUD 差量记录集（新增、修改、删除） */
+  getRecordset(): { insertRecords: Row[]; updateRecords: Row[]; removeRecords: Row[] };
+  /**
+   * 回滚指定行或全部行的未保存修改。
+   * @param rowKeys 需要回滚的行主键列表，不传则回滚整表
+   */
+  revertData(rowKeys?: RowKey[]): void;
+  /**
+   * 更新表格列定义并重新计算表头与虚拟列区间。
+   * @param columns 新的列定义数组
+   */
+  setColumns(columns: ColumnDef<Row>[]): void;
+  /** 导出当前列宽、显隐、固定、排序与顺序状态快照 */
+  getColumnState(): ColumnStateSnapshot[];
+  /**
+   * 应用列状态快照以恢复列配置。
+   * @param state 之前导出的列状态快照数组
+   */
+  applyColumnState(state: ColumnStateSnapshot[]): void;
+  /**
+   * 对全表或指定行执行字段级校验。
+   * @param rowKeys 需要校验的行主键列表，不传则校验全量数据
+   * @param options 校验附加行为（如是否自动滚动定位首个报错格）
+   * @returns 校验失败时返回错误映射，全部通过返回 null
+   */
+  validate(
+    rowKeys?: RowKey[],
+    options?: { scrollToError?: boolean },
+  ): Promise<ValidationErrorMap | null>;
+  /**
+   * 清除指定行或全部行的校验错误状态。
+   * @param rowKeys 需要清理的行主键列表，不传则清空整表
+   */
+  clearValidation(rowKeys?: RowKey[]): void;
+  /** 获取当前字段级校验错误映射 */
+  getValidationErrors(): ValidationErrorMap;
+  /**
+   * 切换或设置数据行展开状态。
+   * @param rowKey 目标行唯一主键
+   * @param expanded 可选显式指定展开状态，不传则取反
+   */
+  toggleRowExpand(rowKey: RowKey, expanded?: boolean): void;
+  /** 展开全部可展开的数据行 */
+  expandAllRows(): void;
+  /** 收起全部已展开的数据行 */
+  collapseAllRows(): void;
+  /** 获取当前处于展开态的行主键列表 */
+  getExpandedRowKeys(): RowKey[];
+  /** 动态更新置顶固定行 */
+  setPinnedTopRows(rows: Row[]): void;
+  /** 动态更新置底固定行 */
+  setPinnedBottomRows(rows: Row[]): void;
+  /** 动态切换横向滚动条挂载位置（底部或紧贴表头上方） */
+  setScrollbarXPosition(pos: "bottom" | "top"): void;
+  /**
+   * 编程式调整同区列展示顺序。
+   * @param sourceColId 被移动列 ID
+   * @param targetColId 目标参照列 ID
+   * @param position 插入在目标列之前或之后
+   */
+  reorderColumn(sourceColId: string, targetColId: string, position: "before" | "after"): void;
+  /** 动态更新或关闭多级数据分组与聚合配置 */
+  setGrouping(config: GroupConfig<Row> | null): void;
+  /**
+   * 切换或设置指定分组头的展开状态。
+   * @param groupKey 分组主键
+   * @param expanded 可选目标展开态，不传则取反
+   */
+  toggleGroup(groupKey: RowKey, expanded?: boolean): void;
+  /** 一键展开全部数据分组 */
+  expandAllGroups(): void;
+  /** 一键收起全部数据分组 */
+  collapseAllGroups(): void;
+  /**
+   * 将指定单元格滚动到可视区域内；不传 rowKey 时仅横向滚动到目标列。
+   * @param rowKey 目标行唯一主键（不传或传 null 则保持当前纵向滚动位置）
+   * @param colId 可选目标列 ID
+   */
+  scrollToCell(rowKey?: RowKey | null, colId?: string): void;
+  /**
+   * 切换或强制设置表格全屏放大模式。
+   * @param force 传入布尔值显式指定开关状态，不传则自动切换
+   */
+  toggleMaximize(force?: boolean): void;
+  /** 获取无视虚拟滚动的全量导出矩阵（按当前可见列序与过滤结果） */
+  getExportData(): ExportMatrix;
+  /**
+   * 判断指定行当前是否被多选勾选。
+   * @param rowKey 目标行唯一主键
+   */
+  isRowSelected(rowKey: RowKey): boolean;
+  /**
+   * 切换或强制设置指定行的多选勾选状态。
+   * @param rowKey 目标行唯一主键
+   * @param checked 可选显式指定勾选状态，不传则取反
+   */
+  toggleRowSelection(rowKey: RowKey, checked?: boolean): void;
+  /**
+   * O(1) 全选或取消全选当前全部可选行。
+   * @param checked 可选显式指定全选/全不选，不传则按表头状态切换
+   */
+  toggleAllSelection(checked?: boolean): void;
+  /** O(1) 清空全部多选勾选状态 */
+  clearSelection(): void;
+  /** 获取当前 O(1) 多选状态快照 */
+  getSelectionState(): SelectionState;
+  /** 获取当前已勾选的全部行数据数组（大数据量全选时会按需遍历） */
+  getSelectedRows(): Row[];
+  /** 获取当前单选选中行主键 */
+  getRadioRowKey(): RowKey | null;
+  /** 获取当前单选选中行数据对象 */
+  getRadioRow(): Row | null;
+  /**
+   * 设置当前单选选中行主键。
+   * @param rowKey 目标行唯一主键，传 null 则清空单选
+   */
+  setRadioRowKey(rowKey: RowKey | null): void;
+  /** 获取当前单元格框选范围（无选区返回 null） */
+  getSelectedRange(): CellRange | null;
+  /**
+   * 编程式设置或清空单元格框选范围。
+   * @param range 目标范围（传 null 清空选区）
+   */
+  setSelectedRange(range: CellRange | null): void;
+  /**
+   * 将当前选中单元格区域复制为 Excel 兼容 TSV 文本并写入剪贴板。
+   * @param options 可选单次覆盖 copyMode 或 includeHeaders
+   */
+  copySelection(options?: { copyMode?: ClipboardCopyMode; includeHeaders?: boolean }): Promise<string>;
+  /** 动态更新剪贴板复制/粘贴配置 */
+  setClipboardConfig(config: boolean | ClipboardConfig<Row>): void;
+  /**
+   * 切换或设置树形节点展开/收起状态。
+   * @param rowKey 目标节点主键
+   * @param expanded 可选显式展开状态，不传则取反
+   */
+  toggleTreeNode(rowKey: RowKey, expanded?: boolean): void;
+  /** 一键展开全部树形节点 */
+  expandAllTreeNodes(): void;
+  /** 一键收起全部树形节点 */
+  collapseAllTreeNodes(): void;
+  /** 获取当前处于展开态的树形节点主键列表 */
+  getExpandedTreeKeys(): RowKey[];
+  /** 获取当前表格纵向与横向逻辑滚动偏移 */
+  getScrollPosition(): { scrollTop: number; scrollLeft: number };
+  /**
+   * 编程式设置表格纵向或横向滚动偏移。
+   * @param pos 目标滚动位置（缺省某轴则保持该轴当前位置）
+   */
+  setScrollPosition(pos: { scrollTop?: number; scrollLeft?: number }): void;
+  /** 销毁表格实例并释放所有监听器、Observer、定时器与插件资源 */
+  destroy(): void;
+}
