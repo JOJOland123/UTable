@@ -178,25 +178,48 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     focusTarget?: HTMLElement,
   ): { hasOverflowX: boolean; hasOverflowY: boolean; naturalWidth: number } {
     const origW = cell.offsetWidth;
-    const cellClientH = cell.clientHeight;
+    const cellRect = cell.getBoundingClientRect();
     let hasOverflowX = cell.scrollWidth > cell.clientWidth + 2;
-    let hasOverflowY = cell.scrollHeight > cellClientH + 2;
-    let maxChildScroll = cell.scrollWidth;
-
-    if (focusTarget) {
-      if (focusTarget.scrollWidth > focusTarget.clientWidth + 2) {
-        hasOverflowX = true;
-      }
-      if (focusTarget.scrollHeight > focusTarget.clientHeight + 2) {
-        hasOverflowY = true;
-      }
-      maxChildScroll = Math.max(maxChildScroll, focusTarget.scrollWidth + 28);
-    }
+    let hasOverflowY = cell.scrollHeight > cell.clientHeight + 2;
+    let neededWidth = hasOverflowX ? origW + (cell.scrollWidth - cell.clientWidth) + 12 : origW;
 
     const directChildren = cell.children;
     for (let i = 0; i < directChildren.length; i++) {
       const ch = directChildren[i];
-      if (ch instanceof HTMLElement && ch.offsetHeight > cellClientH + 1) {
+      if (!(ch instanceof HTMLElement) || ch.offsetWidth <= 0 || ch.offsetHeight <= 0) continue;
+      const chRect = ch.getBoundingClientRect();
+      if (chRect.right > cellRect.right + 1.5 || chRect.left < cellRect.left - 1.5) {
+        hasOverflowX = true;
+        neededWidth = Math.max(
+          neededWidth,
+          Math.ceil(
+            origW +
+              Math.max(0, chRect.right - cellRect.right) +
+              Math.max(0, cellRect.left - chRect.left) +
+              12,
+          ),
+        );
+      }
+      if (chRect.bottom > cellRect.bottom + 1.5 || chRect.top < cellRect.top - 1.5) {
+        hasOverflowY = true;
+      }
+    }
+
+    if (
+      focusTarget &&
+      (focusTarget instanceof HTMLInputElement || focusTarget instanceof HTMLTextAreaElement)
+    ) {
+      if (focusTarget.scrollWidth > focusTarget.clientWidth + 2) {
+        hasOverflowX = true;
+        neededWidth = Math.max(
+          neededWidth,
+          origW + (focusTarget.scrollWidth - focusTarget.clientWidth) + 16,
+        );
+      }
+      if (
+        focusTarget instanceof HTMLTextAreaElement &&
+        focusTarget.scrollHeight > focusTarget.clientHeight + 2
+      ) {
         hasOverflowY = true;
       }
     }
@@ -205,21 +228,46 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     const limit = Math.min(descendants.length, 64);
     for (let i = 0; i < limit; i++) {
       const child = descendants[i]!;
-      if (child.scrollWidth > child.clientWidth + 2) {
+      if (child.clientWidth <= 0 || child.clientHeight <= 0) continue;
+      const dx = child.scrollWidth - child.clientWidth;
+      const dy = child.scrollHeight - child.clientHeight;
+      if (dx <= 2 && dy <= 2) continue;
+
+      if (child instanceof HTMLInputElement || child instanceof HTMLTextAreaElement) {
+        if (dx > 2) {
+          hasOverflowX = true;
+          neededWidth = Math.max(neededWidth, origW + dx + 16);
+        }
+        if (child instanceof HTMLTextAreaElement && dy > 2) {
+          hasOverflowY = true;
+        }
+        continue;
+      }
+
+      const cs = window.getComputedStyle(child);
+      const clipsX =
+        cs.overflowX === "hidden" ||
+        cs.overflowX === "clip" ||
+        cs.overflowX === "auto" ||
+        cs.overflowX === "scroll";
+      const clipsY =
+        cs.overflowY === "hidden" ||
+        cs.overflowY === "clip" ||
+        cs.overflowY === "auto" ||
+        cs.overflowY === "scroll";
+      if (dx > 2 && clipsX) {
         hasOverflowX = true;
+        neededWidth = Math.max(neededWidth, origW + dx + 12);
       }
-      if (child.scrollHeight > child.clientHeight + 2) {
+      if (dy > 2 && clipsY) {
         hasOverflowY = true;
-      }
-      if (child.scrollWidth + 24 > maxChildScroll) {
-        maxChildScroll = child.scrollWidth + 24;
       }
     }
 
     return {
       hasOverflowX,
       hasOverflowY,
-      naturalWidth: Math.max(origW, maxChildScroll),
+      naturalWidth: neededWidth,
     };
   }
 
@@ -262,7 +310,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
       Math.min(480, Math.max(260, Math.floor(bodyRect.height - 16))),
     );
 
-    if (deltaW <= 0 && !hasOverflowY && cfg.onlyWhenOverflow) return;
+    if (deltaW <= 0 && !hasOverflowY) return;
 
     this.activeZoom = {
       cell,
