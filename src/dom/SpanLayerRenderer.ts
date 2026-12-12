@@ -286,9 +286,11 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
             slot.visible = true;
           }
 
-          slot.el.style.transform = `translate3d(${leftX}px, ${topY}px, 0)`;
-          slot.el.style.width = `${spanWidth}px`;
-          slot.el.style.height = `${spanHeight}px`;
+          if (slot.el.dataset.utFocusExpanded !== "1") {
+            slot.el.style.transform = `translate3d(${leftX}px, ${topY}px, 0)`;
+            slot.el.style.width = `${spanWidth}px`;
+            slot.el.style.height = `${spanHeight}px`;
+          }
 
           let cls = "ut-cell ut-span-cell";
           if (col.def.align === "center") cls += " is-align-center";

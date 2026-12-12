@@ -1,5 +1,4 @@
-import type { ResolvedColumn } from "../core";
-import type { FocusExpandConfig } from "../core";
+import type { FocusExpandConfig, ResolvedColumn } from "../core";
 
 export interface FocusExpandControllerOptions<Row> {
   rootEl: HTMLElement;
@@ -17,10 +16,31 @@ interface NormalizedFocusConfig {
   onlyWhenOverflow: boolean;
 }
 
+interface ActiveZoomState {
+  cell: HTMLElement;
+  row: HTMLElement | null;
+  zone: HTMLElement | null;
+  trigger: "click" | "focus";
+  isSpanCell: boolean;
+  prevCellWidth: string;
+  prevCellFlexBasis: string;
+  prevCellHeight: string;
+  prevCellMinHeight: string;
+  prevCellMaxHeight: string;
+  prevCellMarginLeft: string;
+  prevCellMarginRight: string;
+  prevCellMarginTop: string;
+  prevCellZIndex: string;
+  prevCellTransform: string;
+  prevRowHeight: string;
+  prevRowOverflow: string;
+}
+
 /**
- * 窄列点击/聚焦原地展宽控制器：
- * 1. 可编辑输入框/下拉框聚焦时原地无位移扩宽（负外边距抵消，兄弟列零抖动）；
- * 2. 只读单元格文本溢出时点击弹出单例浮层全文展示并支持一键复制。
+ * 窄列点击/聚焦原地真实放大控制器：
+ * - 不剥离 DOM 另建浮层，直接放大原 `.ut-cell` 本身（100% 保留内部徽章、标签、多行排版与输入控件）；
+ * - 通过负外边距与行高锁定抵消占位变化，确保同行兄弟列水平 `0px` 位移、上下行 `0px` 跳动；
+ * - 支持固定列区域层级提升、视口底部自动向上翻折防裁切以及三区合并层单元格原地放大。
  */
 export class FocusExpandController<Row = Record<string, unknown>> {
   private readonly rootEl: HTMLElement;
@@ -29,19 +49,8 @@ export class FocusExpandController<Row = Record<string, unknown>> {
   private readonly getColumn: (colId: string) => ResolvedColumn<Row> | undefined;
   private readonly isRangeDragging: () => boolean;
 
-  private activeEditCell: HTMLElement | null = null;
-  private activeEditRow: HTMLElement | null = null;
-  private prevCellWidth = "";
-  private prevCellFlexBasis = "";
-  private prevCellMarginLeft = "";
-  private prevCellMarginRight = "";
-
-  private popoverEl: HTMLDivElement | null = null;
-  private popoverBodyEl: HTMLDivElement | null = null;
-  private copyBtnEl: HTMLButtonElement | null = null;
-  private activeReadonlyCell: HTMLElement | null = null;
-  private activeReadonlyText = "";
-  private copyResetTimer: number | null = null;
+  private activeZoom: ActiveZoomState | null = null;
+  private pointerDownPos: { x: number; y: number } | null = null;
   private destroyed = false;
 
   constructor(options: FocusExpandControllerOptions<Row>) {
@@ -51,6 +60,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     this.getColumn = options.getColumn;
     this.isRangeDragging = options.isRangeDragging;
 
+    this.bodyEl.addEventListener("pointerdown", this.handleBodyPointerDown);
     this.bodyEl.addEventListener("focusin", this.handleFocusIn);
     this.bodyEl.addEventListener("focusout", this.handleFocusOut);
     this.bodyEl.addEventListener("click", this.handleBodyClick);
@@ -79,249 +89,295 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     };
   }
 
+  private readonly handleBodyPointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return;
+    this.pointerDownPos = { x: event.clientX, y: event.clientY };
+  };
+
   private readonly handleFocusIn = (event: FocusEvent): void => {
     if (this.destroyed) return;
     const target = event.target as HTMLElement | null;
-    const cell = target?.closest<HTMLElement>(".ut-cell");
+    if (!target) return;
+    const cell = target.closest<HTMLElement>(".ut-cell");
     if (!cell || !this.bodyEl.contains(cell)) return;
-    if (this.activeEditCell === cell) return;
 
-    this.restoreEditExpand();
-
-    const cfg = this.resolveConfig(cell.dataset.colId);
-    if (!cfg || !cfg.editable) return;
     const isEditableTarget =
       target instanceof HTMLInputElement ||
       target instanceof HTMLSelectElement ||
       target instanceof HTMLTextAreaElement ||
-      target?.isContentEditable;
+      Boolean(target?.isContentEditable);
     if (!isEditableTarget) return;
 
-    const currentWidth = cell.offsetWidth;
-    const targetOverflow =
-      target instanceof HTMLElement ? target.scrollWidth > target.clientWidth + 2 : false;
-    if (cfg.onlyWhenOverflow && currentWidth >= cfg.minWidth && !targetOverflow) {
+    const cfg = this.resolveConfig(cell.dataset.colId);
+    if (!cfg || !cfg.editable) {
+      if (this.activeZoom && this.activeZoom.cell !== cell) {
+        this.restoreExpand();
+      }
       return;
     }
 
-    const desired = Math.min(
-      cfg.maxWidth,
-      Math.max(cfg.minWidth, target instanceof HTMLElement ? target.scrollWidth + 28 : cfg.minWidth),
-    );
-    const delta = desired - currentWidth;
-    if (delta <= 8) return;
-
-    const rootRect = this.rootEl.getBoundingClientRect();
-    const cellRect = cell.getBoundingClientRect();
-    const isRightFixed = cell.classList.contains("is-fixed-right");
-    const overflowRight = cellRect.left + desired > rootRect.right - 10;
-
-    this.activeEditCell = cell;
-    this.activeEditRow = cell.closest<HTMLElement>(".ut-row");
-    this.prevCellWidth = cell.style.width;
-    this.prevCellFlexBasis = cell.style.flexBasis;
-    this.prevCellMarginLeft = cell.style.marginLeft;
-    this.prevCellMarginRight = cell.style.marginRight;
-
-    cell.classList.add("is-focus-expanded");
-    this.activeEditRow?.classList.add("is-focus-expanding");
-    cell.style.width = `${desired}px`;
-    cell.style.flexBasis = `${desired}px`;
-    if (isRightFixed || overflowRight) {
-      cell.style.marginLeft = `-${delta}px`;
-    } else {
-      cell.style.marginRight = `-${delta}px`;
+    if (this.activeZoom?.cell === cell && this.activeZoom.trigger === "focus") {
+      return;
     }
+    this.restoreExpand();
+    this.expandCell(cell, cfg, "focus", target);
   };
 
   private readonly handleFocusOut = (event: FocusEvent): void => {
-    if (!this.activeEditCell) return;
+    if (!this.activeZoom || this.activeZoom.trigger !== "focus") return;
     const next = event.relatedTarget as Node | null;
-    if (next && this.activeEditCell.contains(next)) return;
-    this.restoreEditExpand();
+    if (next && this.activeZoom.cell.contains(next)) return;
+    this.restoreExpand();
   };
 
   private readonly handleBodyClick = (event: MouseEvent): void => {
     if (this.destroyed || this.isRangeDragging() || event.button !== 0) return;
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-    if (
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLSelectElement ||
-      target instanceof HTMLTextAreaElement ||
-      target.closest("button, a, label, [data-grid-interactive]")
-    ) {
-      return;
+
+    if (this.pointerDownPos) {
+      const moved =
+        Math.abs(event.clientX - this.pointerDownPos.x) +
+        Math.abs(event.clientY - this.pointerDownPos.y);
+      this.pointerDownPos = null;
+      if (moved > 4) return;
     }
 
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed && sel.toString().length > 0) return;
 
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLSelectElement ||
+      target instanceof HTMLTextAreaElement ||
+      target.closest(
+        "button, a, label, [contenteditable], .ut-selector-hit, .ut-tree-toggle, .ut-expand-btn, [data-ut-row-drag-handle], [data-ut-row-resizer], [data-grid-interactive]",
+      )
+    ) {
+      return;
+    }
+
     const cell = target.closest<HTMLElement>(".ut-cell");
     if (!cell || !this.bodyEl.contains(cell)) return;
+
+    if (this.activeZoom?.cell === cell && this.activeZoom.trigger === "click") {
+      this.restoreExpand();
+      return;
+    }
 
     const cfg = this.resolveConfig(cell.dataset.colId);
     if (!cfg || !cfg.readonly) return;
 
-    const hasOverflow = this.detectCellOverflow(cell);
-    if (cfg.onlyWhenOverflow && !hasOverflow) {
-      this.closeReadonlyPopover();
-      return;
-    }
-
-    const fullText = (cell.innerText || cell.textContent || "").replace(/\s*\n\s*/g, "\n").trim();
-    if (!fullText) return;
-
-    if (this.activeReadonlyCell === cell && this.popoverEl && !this.popoverEl.hidden) {
-      this.closeReadonlyPopover();
-      return;
-    }
-
-    this.showReadonlyPopover(cell, fullText, cfg.maxWidth);
+    this.restoreExpand();
+    this.expandCell(cell, cfg, "click", target);
   };
 
-  private detectCellOverflow(cell: HTMLElement): boolean {
-    if (cell.scrollWidth > cell.clientWidth + 2 || cell.scrollHeight > cell.clientHeight + 2) {
-      return true;
+  private measureOverflowAndNaturalWidth(
+    cell: HTMLElement,
+    focusTarget?: HTMLElement,
+  ): { hasOverflow: boolean; naturalWidth: number } {
+    const origW = cell.offsetWidth;
+    let hasOverflow =
+      cell.scrollWidth > cell.clientWidth + 2 || cell.scrollHeight > cell.clientHeight + 2;
+    let maxChildScroll = cell.scrollWidth;
+
+    if (focusTarget) {
+      if (focusTarget.scrollWidth > focusTarget.clientWidth + 2) {
+        hasOverflow = true;
+      }
+      maxChildScroll = Math.max(maxChildScroll, focusTarget.scrollWidth + 28);
     }
-    const children = cell.querySelectorAll<HTMLElement>("*");
-    for (let i = 0; i < children.length; i++) {
-      const child = children[i]!;
-      if (child.scrollWidth > child.clientWidth + 2) return true;
+
+    const descendants = cell.querySelectorAll<HTMLElement>("*");
+    const limit = Math.min(descendants.length, 64);
+    for (let i = 0; i < limit; i++) {
+      const child = descendants[i]!;
+      if (child.scrollWidth > child.clientWidth + 2 || child.scrollHeight > child.clientHeight + 2) {
+        hasOverflow = true;
+      }
+      if (child.scrollWidth + 24 > maxChildScroll) {
+        maxChildScroll = child.scrollWidth + 24;
+      }
     }
-    return false;
+
+    return {
+      hasOverflow,
+      naturalWidth: Math.max(origW, maxChildScroll),
+    };
   }
 
-  private ensurePopover(): void {
-    if (this.popoverEl) return;
-    const pop = document.createElement("div");
-    pop.className = "ut-focus-readonly-popover";
-    pop.hidden = true;
+  private expandCell(
+    cell: HTMLElement,
+    cfg: NormalizedFocusConfig,
+    trigger: "click" | "focus",
+    focusTarget?: HTMLElement,
+  ): void {
+    const { hasOverflow, naturalWidth } = this.measureOverflowAndNaturalWidth(cell, focusTarget);
+    if (cfg.onlyWhenOverflow && !hasOverflow) return;
 
-    const header = document.createElement("div");
-    header.className = "ut-focus-popover-head";
-    const label = document.createElement("span");
-    label.textContent = "完整内容";
-
-    const copyBtn = document.createElement("button");
-    copyBtn.type = "button";
-    copyBtn.className = "ut-focus-popover-copy";
-    copyBtn.textContent = "复制";
-    copyBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      void navigator.clipboard?.writeText(this.activeReadonlyText);
-      copyBtn.textContent = "已复制";
-      if (this.copyResetTimer !== null) window.clearTimeout(this.copyResetTimer);
-      this.copyResetTimer = window.setTimeout(() => {
-        this.copyResetTimer = null;
-        copyBtn.textContent = "复制";
-      }, 1000);
-    });
-
-    header.append(label, copyBtn);
-
-    const body = document.createElement("div");
-    body.className = "ut-focus-popover-body";
-    pop.append(header, body);
-
-    this.rootEl.appendChild(pop);
-    this.popoverEl = pop;
-    this.popoverBodyEl = body;
-    this.copyBtnEl = copyBtn;
-  }
-
-  private showReadonlyPopover(cell: HTMLElement, text: string, maxWidth: number): void {
-    this.ensurePopover();
-    if (!this.popoverEl || !this.popoverBodyEl) return;
-
-    this.activeReadonlyCell = cell;
-    this.activeReadonlyText = text;
-    if (this.copyBtnEl) this.copyBtnEl.textContent = "复制";
-    this.popoverBodyEl.textContent = text;
-    this.popoverEl.style.maxWidth = `${Math.max(260, maxWidth)}px`;
-    this.popoverEl.hidden = false;
+    const origW = cell.offsetWidth;
+    if (origW <= 0) return;
 
     const rootRect = this.rootEl.getBoundingClientRect();
     const cellRect = cell.getBoundingClientRect();
-    const popWidth = Math.min(Math.max(280, cellRect.width + 120), maxWidth, Math.max(240, rootRect.width - 16));
-    this.popoverEl.style.minWidth = `${Math.min(popWidth, cellRect.width + 60)}px`;
-
-    const left = Math.max(
-      8,
-      Math.min(rootRect.width - popWidth - 8, cellRect.left - rootRect.left),
+    const maxAllowedW = Math.max(origW, Math.min(cfg.maxWidth, Math.floor(rootRect.width - 24)));
+    const desiredW = Math.min(
+      maxAllowedW,
+      Math.max(cfg.minWidth, Math.min(maxAllowedW, Math.max(origW + 64, naturalWidth))),
     );
-    const popHeight = this.popoverEl.offsetHeight || 96;
-    let top = cellRect.top - rootRect.top - 2;
-    if (top + popHeight > rootRect.height - 8) {
-      top = Math.max(8, rootRect.height - popHeight - 8);
+    const deltaW = desiredW - origW;
+    const isSpanCell = cell.classList.contains("ut-span-cell");
+    const row = isSpanCell ? null : cell.closest<HTMLElement>(".ut-row");
+    const zone = isSpanCell
+      ? cell.closest<HTMLElement>(".ut-span-zone")
+      : cell.closest<HTMLElement>(".ut-row-fixed-left, .ut-row-fixed-right");
+    const origCellH = cell.offsetHeight;
+    const origRowH = row?.offsetHeight ?? origCellH;
+
+    // 仅放大 0px 且本无纵向溢出且用户开启仅溢出展开时跳过
+    if (deltaW <= 0 && !hasOverflow && cfg.onlyWhenOverflow) return;
+
+    this.activeZoom = {
+      cell,
+      row,
+      zone,
+      trigger,
+      isSpanCell,
+      prevCellWidth: cell.style.width,
+      prevCellFlexBasis: cell.style.flexBasis,
+      prevCellHeight: cell.style.height,
+      prevCellMinHeight: cell.style.minHeight,
+      prevCellMaxHeight: cell.style.maxHeight,
+      prevCellMarginLeft: cell.style.marginLeft,
+      prevCellMarginRight: cell.style.marginRight,
+      prevCellMarginTop: cell.style.marginTop,
+      prevCellZIndex: cell.style.zIndex,
+      prevCellTransform: cell.style.transform,
+      prevRowHeight: row ? row.style.height : "",
+      prevRowOverflow: row ? row.style.overflow : "",
+    };
+
+    if (row) {
+      row.dataset.utFocusExpanding = "1";
+      row.classList.add("is-focus-expanding");
+      // 锁死所属数据行当前像素高度，防止单格增高撑动同行或挤压下一行
+      row.style.height = `${origRowH}px`;
+      row.style.overflow = "visible";
+    }
+    if (zone) {
+      zone.dataset.utFocusZone = "1";
     }
 
-    this.popoverEl.style.left = `${Math.round(left)}px`;
-    this.popoverEl.style.top = `${Math.round(top)}px`;
+    cell.dataset.utFocusExpanded = "1";
+    cell.classList.add("is-focus-expanded");
+    cell.style.width = `${desiredW}px`;
+    cell.style.height = "auto";
+    cell.style.minHeight = `${origCellH}px`;
+    cell.style.maxHeight = "260px";
+
+    const isRightFixed = cell.classList.contains("is-fixed-right") || Boolean(zone?.classList.contains("ut-span-zone--right"));
+    const overflowRight = cellRect.left + desiredW > rootRect.right - 10;
+
+    if (isSpanCell) {
+      cell.style.zIndex = "30";
+      if ((isRightFixed || overflowRight) && deltaW > 0) {
+        const shiftX = Math.min(deltaW, Math.max(0, Math.round(cellRect.left - rootRect.left - 8)));
+        cell.style.transform = `${this.activeZoom.prevCellTransform} translateX(-${shiftX}px)`.trim();
+      }
+    } else {
+      cell.style.flexBasis = `${desiredW}px`;
+      if (deltaW > 0) {
+        if (isRightFixed || overflowRight) {
+          const maxLeftShift = Math.max(0, Math.round(cellRect.left - rootRect.left - 8));
+          const leftShift = Math.min(deltaW, maxLeftShift);
+          const rightShift = deltaW - leftShift;
+          if (leftShift > 0) cell.style.marginLeft = `-${leftShift}px`;
+          if (rightShift > 0) cell.style.marginRight = `-${rightShift}px`;
+        } else {
+          cell.style.marginRight = `-${deltaW}px`;
+        }
+      }
+    }
+
+    // 底部边界防裁切：若放大后向下越出表体区域，自动按越界高度向上平移展开
+    const bodyRect = this.bodyEl.getBoundingClientRect();
+    const expandedRect = cell.getBoundingClientRect();
+    if (expandedRect.bottom > bodyRect.bottom - 6) {
+      const overflowBottom = Math.ceil(expandedRect.bottom - (bodyRect.bottom - 6));
+      const availableUp = Math.max(0, Math.floor(expandedRect.top - (bodyRect.top + 4)));
+      const shiftUp = Math.min(overflowBottom, availableUp);
+      if (shiftUp > 0) {
+        cell.style.marginTop = `-${shiftUp}px`;
+      }
+    }
   }
 
   private readonly handleDocumentKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== "Escape") return;
-    this.restoreEditExpand();
-    this.closeReadonlyPopover();
+    this.restoreExpand();
   };
 
   private readonly handleDocumentPointerDown = (event: PointerEvent): void => {
-    if (!this.popoverEl || this.popoverEl.hidden) return;
+    if (!this.activeZoom) return;
     const target = event.target as Node | null;
-    if (target && (this.popoverEl.contains(target) || this.activeReadonlyCell?.contains(target))) {
-      return;
-    }
-    this.closeReadonlyPopover();
+    if (target && this.activeZoom.cell.contains(target)) return;
+    this.restoreExpand();
   };
 
-  /** 滚动时立即收起浮层并还原聚焦展宽 */
+  /** 滚动时立即还原原单元格尺寸 */
   onScroll(): void {
-    this.closeReadonlyPopover();
-    if (this.activeEditCell && !this.bodyEl.contains(document.activeElement)) {
-      this.restoreEditExpand();
+    if (!this.activeZoom) return;
+    if (
+      this.activeZoom.trigger === "focus" &&
+      this.activeZoom.cell.contains(document.activeElement)
+    ) {
+      return;
     }
+    this.restoreExpand();
   }
 
-  private restoreEditExpand(): void {
-    if (!this.activeEditCell) return;
-    const cell = this.activeEditCell;
+  private restoreExpand(): void {
+    const state = this.activeZoom;
+    if (!state) return;
+    this.activeZoom = null;
+
+    const { cell, row, zone } = state;
+    delete cell.dataset.utFocusExpanded;
     cell.classList.remove("is-focus-expanded");
-    cell.style.width = this.prevCellWidth;
-    cell.style.flexBasis = this.prevCellFlexBasis;
-    cell.style.marginLeft = this.prevCellMarginLeft;
-    cell.style.marginRight = this.prevCellMarginRight;
-    this.activeEditRow?.classList.remove("is-focus-expanding");
-    this.activeEditCell = null;
-    this.activeEditRow = null;
-  }
+    cell.style.width = state.prevCellWidth;
+    cell.style.flexBasis = state.prevCellFlexBasis;
+    cell.style.height = state.prevCellHeight;
+    cell.style.minHeight = state.prevCellMinHeight;
+    cell.style.maxHeight = state.prevCellMaxHeight;
+    cell.style.marginLeft = state.prevCellMarginLeft;
+    cell.style.marginRight = state.prevCellMarginRight;
+    cell.style.marginTop = state.prevCellMarginTop;
+    cell.style.zIndex = state.prevCellZIndex;
+    cell.style.transform = state.prevCellTransform;
 
-  private closeReadonlyPopover(): void {
-    if (this.popoverEl && !this.popoverEl.hidden) {
-      this.popoverEl.hidden = true;
+    if (row) {
+      delete row.dataset.utFocusExpanding;
+      row.classList.remove("is-focus-expanding");
+      row.style.height = state.prevRowHeight;
+      row.style.overflow = state.prevRowOverflow;
     }
-    this.activeReadonlyCell = null;
-    this.activeReadonlyText = "";
+    if (zone) {
+      delete zone.dataset.utFocusZone;
+    }
   }
 
-  /** 销毁控制器并释放事件与 DOM 浮层 */
+  /** 销毁控制器并解除事件绑定 */
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.restoreEditExpand();
-    this.closeReadonlyPopover();
-    if (this.copyResetTimer !== null) {
-      window.clearTimeout(this.copyResetTimer);
-      this.copyResetTimer = null;
-    }
+    this.restoreExpand();
+    this.pointerDownPos = null;
+    this.bodyEl.removeEventListener("pointerdown", this.handleBodyPointerDown);
     this.bodyEl.removeEventListener("focusin", this.handleFocusIn);
     this.bodyEl.removeEventListener("focusout", this.handleFocusOut);
     this.bodyEl.removeEventListener("click", this.handleBodyClick);
     document.removeEventListener("keydown", this.handleDocumentKeyDown);
     document.removeEventListener("pointerdown", this.handleDocumentPointerDown, true);
-    this.popoverEl?.remove();
-    this.popoverEl = null;
-    this.popoverBodyEl = null;
-    this.copyBtnEl = null;
   }
 }

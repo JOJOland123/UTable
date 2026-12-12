@@ -338,7 +338,7 @@ export class CellPool<Row = Record<string, unknown>> {
   ): void {
     const el = slot.el;
 
-    if (slot.lastWidth !== col.width) {
+    if (el.dataset.utFocusExpanded !== "1" && slot.lastWidth !== col.width) {
       const px = `${col.width}px`;
       el.style.flexBasis = px;
       el.style.width = px;

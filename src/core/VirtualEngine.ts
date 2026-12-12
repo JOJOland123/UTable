@@ -106,21 +106,40 @@ export class VirtualEngine<Row = Record<string, unknown>> {
     hasDynamicAuto: boolean,
     rowGap = 0,
     preserveDefaultHeight = false,
+    measuredFlags?: Uint8Array,
   ): void {
     this.rowGap = Math.max(0, rowGap);
     this.isAutoMode = hasDynamicAuto;
     if (!preserveDefaultHeight && hasDynamicAuto) {
       this.defaultRowHeight = DEFAULT_ROW_HEIGHT;
     }
-    this.measuredSum = 0;
-    this.measuredCount = 0;
     this.convergedDefault = preserveDefaultHeight && hasDynamicAuto && this.convergedDefault;
+    if (measuredFlags) {
+      let sum = 0;
+      let cnt = 0;
+      for (let i = 0; i < heights.length; i++) {
+        if (measuredFlags[i] === 1) {
+          sum += Math.max(1, Math.round(heights[i]!));
+          cnt += 1;
+        }
+      }
+      this.measuredSum = sum;
+      this.measuredCount = cnt;
+    } else {
+      this.measuredSum = 0;
+      this.measuredCount = 0;
+    }
 
     const strides = new Float64Array(heights.length);
     for (let i = 0; i < heights.length; i++) {
       strides[i] = Math.max(1, Math.round(heights[i]!)) + this.rowGap;
     }
-    this.tree.resetWithHeights(strides, !hasDynamicAuto);
+    this.tree.resetWithHeights(strides, measuredFlags ?? !hasDynamicAuto);
+  }
+
+  /** 获取当前已收敛的默认行高（px，不含 rowGap） */
+  getDefaultRowHeight(): number {
+    return this.defaultRowHeight;
   }
 
   /** 当前引擎管理的总行数 */

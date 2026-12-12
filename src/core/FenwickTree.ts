@@ -45,16 +45,24 @@ export class FenwickTree {
   /**
    * 按指定高度序列 O(N) 线性建树。
    * @param initialHeights 每行高度数组
-   * @param markMeasured 是否直接标记为已测量
+   * @param markMeasured 是否直接标记为已测量，或按行传入 0/1 实测标记数组
    */
-  resetWithHeights(initialHeights: ArrayLike<number>, markMeasured = false): void {
+  resetWithHeights(
+    initialHeights: ArrayLike<number>,
+    markMeasured: boolean | Uint8Array = false,
+  ): void {
     const safeCount = Math.max(0, initialHeights.length);
     this.count = safeCount;
     this.heights = new Float64Array(safeCount);
     this.tree = new Float64Array(safeCount + 1);
     this.measured = new Uint8Array(safeCount);
-    if (markMeasured) {
-      this.measured.fill(1);
+    if (typeof markMeasured === "boolean") {
+      if (markMeasured) this.measured.fill(1);
+    } else {
+      const copyLen = Math.min(safeCount, markMeasured.length);
+      for (let i = 0; i < copyLen; i++) {
+        this.measured[i] = markMeasured[i] ? 1 : 0;
+      }
     }
 
     let sum = 0;

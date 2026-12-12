@@ -103,7 +103,9 @@ export class RowPool<Row = Record<string, unknown>> {
         for (let i = 0; i < entries.length; i++) {
           const entry = entries[i]!;
           const slot = this.elToSlot.get(entry.target as HTMLElement);
-          if (!slot || !slot.visible || slot.boundRowIndex < 0) continue;
+          if (!slot || !slot.visible || slot.boundRowIndex < 0 || slot.el.dataset.utFocusExpanding === "1") {
+            continue;
+          }
           const borderBox = entry.borderBoxSize?.[0];
           const height = borderBox ? borderBox.blockSize : entry.contentRect.height;
           if (height > 0) {
@@ -463,8 +465,9 @@ export class RowPool<Row = Record<string, unknown>> {
         Boolean(explicitFullWidthHeight) ||
         Boolean(isRowManualHeight?.(rowKey)) ||
         isGroup;
+      const isFocusExpandingRow = slot.el.dataset.utFocusExpanding === "1";
       const targetHeightPx = shouldLockHeight ? `${getRowHeight(rowIndex)}px` : "";
-      if (slot.lastHeightPx !== targetHeightPx) {
+      if (!isFocusExpandingRow && slot.lastHeightPx !== targetHeightPx) {
         slot.el.style.height = targetHeightPx;
         slot.el.style.overflow = shouldLockHeight ? "clip" : "";
         slot.lastHeightPx = targetHeightPx;

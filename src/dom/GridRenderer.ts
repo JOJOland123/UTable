@@ -205,6 +205,50 @@ export function createGrid<Row = Record<string, unknown>>(
   let suppressAnchorCompensationUntil = 0;
   /** 记录已被用户通过底边手柄手工固定高度的行主键，避免动态 ResizeObserver 覆盖 */
   const manualRowHeightKeys = new Set<RowKey>();
+  /** 按行或渲染槽位主键缓存已实测的内容高度（px，不含 rowGap），用于展开/分组重建时零跳动保留 */
+  const measuredHeightByKey = new Map<RowKey, number>();
+
+  const invalidateMeasuredRow = (renderIdx: number | undefined, rowKey: RowKey): void => {
+    if (!manualRowHeightKeys.has(rowKey)) {
+      measuredHeightByKey.delete(rowKey);
+    }
+    if (virtualEngine.isDynamicHeight && renderIdx !== undefined) {
+      virtualEngine.invalidateRow(renderIdx);
+      rowPool.clearMinHeights([rowKey]);
+    }
+  };
+
+  /**
+   * 展开/折叠行、分组或树节点前后保持被操作行在视口内的纵坐标静止（原地展开零跳动）。
+   */
+  const anchorScrollAfterRebuild = (
+    beforeIdx: number | undefined,
+    runRebuild: () => void,
+    findAfterIdx: () => number | undefined,
+  ): void => {
+    const beforeLocalY =
+      beforeIdx !== undefined ? virtualEngine.getRowLocalY(beforeIdx, virtualScrollTop) : null;
+    runRebuild();
+    const afterIdx = findAfterIdx();
+    if (beforeLocalY !== null && afterIdx !== undefined) {
+      virtualScrollTop = clamp(
+        virtualEngine.getRowTop(afterIdx) - beforeLocalY,
+        0,
+        getMaxScrollTop(),
+      );
+    }
+  };
+
+  const findGroupRenderIndex = (targetGroupKey: RowKey): number | undefined => {
+    if (!renderEntries) return undefined;
+    for (let i = 0; i < renderEntries.length; i++) {
+      const entry = renderEntries[i]!;
+      if (entry.kind === "group" && entry.item.groupKey === targetGroupKey) {
+        return i;
+      }
+    }
+    return undefined;
+  };
 
   const rangeEnabled = options.rangeSelection !== false;
   const normalizeClipboardConfig = (
@@ -400,6 +444,15 @@ export function createGrid<Row = Record<string, unknown>>(
   };
 
   const rebuildBodyEntries = (preserveDefaultHeight = false, bumpDataVersion = true): void => {
+    const fallbackDataHeight =
+      typeof options.rowHeight === "number"
+        ? options.rowHeight
+        : preserveDefaultHeight
+          ? virtualEngine.getDefaultRowHeight()
+          : DEFAULT_ROW_HEIGHT;
+    const isFixedRowMode =
+      typeof options.rowHeight === "number" || typeof options.rowHeight === "function";
+
     if (groupModel.isActive()) {
       const grouped = groupModel.rebuild(
         displayRows,
@@ -408,9 +461,8 @@ export function createGrid<Row = Record<string, unknown>>(
       );
       const entries: RenderEntry<Row>[] = [];
       const heights = new Float64Array(grouped.length);
+      const measuredFlags = new Uint8Array(grouped.length);
       const groupH = groupModel.getGroupRowHeight();
-      const baseDataHeight =
-        typeof options.rowHeight === "number" ? options.rowHeight : DEFAULT_ROW_HEIGHT;
       const hasDynamicAuto = options.rowHeight === "auto" || options.rowHeight === undefined;
       rowIndexMap.clear();
 
@@ -419,6 +471,7 @@ export function createGrid<Row = Record<string, unknown>>(
         if (gItem.kind === "group") {
           entries.push({ kind: "group", item: gItem });
           heights[i] = groupH;
+          measuredFlags[i] = 1;
         } else {
           rowIndexMap.set(gItem.rowKey, entries.length);
           entries.push({
@@ -427,12 +480,19 @@ export function createGrid<Row = Record<string, unknown>>(
             rowKey: gItem.rowKey,
             dataIndex: gItem.dataIndex,
           });
-          heights[i] = resolveConfiguredHeight(
-            options.rowHeight,
-            gItem.row,
-            gItem.dataIndex,
-            baseDataHeight,
-          );
+          const cached = preserveDefaultHeight ? measuredHeightByKey.get(gItem.rowKey) : undefined;
+          if (cached !== undefined) {
+            heights[i] = cached;
+            measuredFlags[i] = 1;
+          } else {
+            heights[i] = resolveConfiguredHeight(
+              options.rowHeight,
+              gItem.row,
+              gItem.dataIndex,
+              fallbackDataHeight,
+            );
+            measuredFlags[i] = isFixedRowMode ? 1 : 0;
+          }
         }
       }
 
@@ -442,6 +502,7 @@ export function createGrid<Row = Record<string, unknown>>(
         hasDynamicAuto,
         options.rowGap ?? 0,
         preserveDefaultHeight,
+        measuredFlags,
       );
       reconcileRangeAfterRowsChange();
       rowPool.setDynamicHeightEnabled(virtualEngine.isDynamicHeight);
@@ -461,15 +522,46 @@ export function createGrid<Row = Record<string, unknown>>(
     if (!hasSpecialRows) {
       renderEntries = null;
       rowIndexMap.clear();
+      const hasDynamicAuto = options.rowHeight === "auto" || options.rowHeight === undefined;
+      const canReuseMeasured =
+        preserveDefaultHeight && hasDynamicAuto && measuredHeightByKey.size > 0;
+      const heights = canReuseMeasured ? new Float64Array(displayRows.length) : null;
+      const measuredFlags = canReuseMeasured ? new Uint8Array(displayRows.length) : null;
+
       for (let i = 0; i < displayRows.length; i++) {
-        rowIndexMap.set(options.getRowKey(displayRows[i]!, i), i);
+        const key = options.getRowKey(displayRows[i]!, i);
+        rowIndexMap.set(key, i);
+        if (heights && measuredFlags) {
+          const cached = measuredHeightByKey.get(key);
+          if (cached !== undefined) {
+            heights[i] = cached;
+            measuredFlags[i] = 1;
+          } else {
+            heights[i] = fallbackDataHeight;
+          }
+        }
       }
-      virtualEngine.reset(displayRows, options.rowHeight, options.rowGap ?? 0, preserveDefaultHeight);
+
+      if (heights && measuredFlags) {
+        virtualEngine.resetWithEntryHeights(
+          heights,
+          true,
+          options.rowGap ?? 0,
+          true,
+          measuredFlags,
+        );
+      } else {
+        virtualEngine.reset(
+          displayRows,
+          options.rowHeight,
+          options.rowGap ?? 0,
+          preserveDefaultHeight,
+        );
+      }
     } else {
       const entries: RenderEntry<Row>[] = [];
       const heights: number[] = [];
-      const baseDataHeight =
-        typeof options.rowHeight === "number" ? options.rowHeight : DEFAULT_ROW_HEIGHT;
+      const measuredFlags: number[] = [];
       let hasDynamicAuto = options.rowHeight === "auto" || options.rowHeight === undefined;
       rowIndexMap.clear();
 
@@ -479,26 +571,46 @@ export function createGrid<Row = Record<string, unknown>>(
 
         const beforeCfg = options.getRowBefore?.(row, i);
         if (beforeCfg) {
+          const beforeKey = `__ut_fw_b_${String(rowKey)}`;
           if (beforeCfg.height === "auto") hasDynamicAuto = true;
           entries.push({
             kind: "full-width",
             row,
             rowKey,
-            renderKey: `__ut_fw_b_${String(rowKey)}`,
+            renderKey: beforeKey,
             dataIndex: i,
             config: beforeCfg,
           });
-          heights.push(resolveConfiguredHeight(beforeCfg.height, row, i, 36));
+          const cachedBefore = preserveDefaultHeight
+            ? measuredHeightByKey.get(beforeKey)
+            : undefined;
+          if (cachedBefore !== undefined) {
+            heights.push(cachedBefore);
+            measuredFlags.push(1);
+          } else {
+            heights.push(resolveConfiguredHeight(beforeCfg.height, row, i, 36));
+            measuredFlags.push(beforeCfg.height === "auto" ? 0 : 1);
+          }
         }
 
         const dataRenderIndex = entries.length;
         rowIndexMap.set(rowKey, dataRenderIndex);
         entries.push({ kind: "data", row, rowKey, dataIndex: i });
-        heights.push(resolveConfiguredHeight(options.rowHeight, row, i, baseDataHeight));
+        const cachedData = preserveDefaultHeight ? measuredHeightByKey.get(rowKey) : undefined;
+        if (cachedData !== undefined) {
+          heights.push(cachedData);
+          measuredFlags.push(1);
+        } else {
+          heights.push(
+            resolveConfiguredHeight(options.rowHeight, row, i, fallbackDataHeight),
+          );
+          measuredFlags.push(isFixedRowMode ? 1 : 0);
+        }
 
         if (options.expandable && expandedRowKeys.has(rowKey) && isRowExpandable(row, i)) {
           const expCfg = options.expandable;
           const expHeightMode = expCfg.height ?? "auto";
+          const expKey = `__ut_exp_${String(rowKey)}`;
           if (expHeightMode === "auto") hasDynamicAuto = true;
           const fwConfig: FullWidthRowConfig<Row> = {
             height: expHeightMode,
@@ -509,25 +621,40 @@ export function createGrid<Row = Record<string, unknown>>(
             kind: "expand",
             row,
             rowKey,
-            renderKey: `__ut_exp_${String(rowKey)}`,
+            renderKey: expKey,
             dataIndex: i,
             config: fwConfig,
           });
-          heights.push(resolveConfiguredHeight(expHeightMode, row, i, 120));
+          const cachedExp = preserveDefaultHeight ? measuredHeightByKey.get(expKey) : undefined;
+          if (cachedExp !== undefined) {
+            heights.push(cachedExp);
+            measuredFlags.push(1);
+          } else {
+            heights.push(resolveConfiguredHeight(expHeightMode, row, i, 120));
+            measuredFlags.push(expHeightMode === "auto" ? 0 : 1);
+          }
         }
 
         const afterCfg = options.getRowAfter?.(row, i);
         if (afterCfg) {
+          const afterKey = `__ut_fw_a_${String(rowKey)}`;
           if (afterCfg.height === "auto") hasDynamicAuto = true;
           entries.push({
             kind: "full-width",
             row,
             rowKey,
-            renderKey: `__ut_fw_a_${String(rowKey)}`,
+            renderKey: afterKey,
             dataIndex: i,
             config: afterCfg,
           });
-          heights.push(resolveConfiguredHeight(afterCfg.height, row, i, 36));
+          const cachedAfter = preserveDefaultHeight ? measuredHeightByKey.get(afterKey) : undefined;
+          if (cachedAfter !== undefined) {
+            heights.push(cachedAfter);
+            measuredFlags.push(1);
+          } else {
+            heights.push(resolveConfiguredHeight(afterCfg.height, row, i, 36));
+            measuredFlags.push(afterCfg.height === "auto" ? 0 : 1);
+          }
         }
       }
 
@@ -537,6 +664,7 @@ export function createGrid<Row = Record<string, unknown>>(
         hasDynamicAuto,
         options.rowGap ?? 0,
         preserveDefaultHeight,
+        Uint8Array.from(measuredFlags),
       );
     }
 
@@ -717,8 +845,9 @@ export function createGrid<Row = Record<string, unknown>>(
       for (let i = 0; i < measurements.length; i++) {
         const item = measurements[i]!;
         if (item.slot.generation !== item.generation) continue;
-        if (item.slot.boundRowKey !== null && manualRowHeightKeys.has(item.slot.boundRowKey)) {
-          continue;
+        if (item.slot.boundRowKey !== null) {
+          if (manualRowHeightKeys.has(item.slot.boundRowKey)) continue;
+          measuredHeightByKey.set(item.slot.boundRowKey, Math.round(item.height));
         }
         const res = virtualEngine.applyMeasuredHeight(
           item.rowIndex,
@@ -845,6 +974,9 @@ export function createGrid<Row = Record<string, unknown>>(
     onColumnResize: (colId, nextWidth) => {
       columnModel.resizeColumn(colId, nextWidth);
       if (virtualEngine.isDynamicHeight) {
+        for (const key of measuredHeightByKey.keys()) {
+          if (!manualRowHeightKeys.has(key)) measuredHeightByKey.delete(key);
+        }
         virtualEngine.invalidateAllMeasured();
         rowPool.clearMinHeights();
       }
@@ -922,10 +1054,7 @@ export function createGrid<Row = Record<string, unknown>>(
         updatedRowMap.set(rowKey, row);
       }
       const renderIdx = rowIndexMap.get(rowKey);
-      if (virtualEngine.isDynamicHeight && renderIdx !== undefined) {
-        virtualEngine.invalidateRow(renderIdx);
-        rowPool.clearMinHeights([rowKey]);
-      }
+      invalidateMeasuredRow(renderIdx, rowKey);
       rowPool.markRowDirty(rowKey);
       dataVersion += 1;
       forceRender = true;
@@ -956,10 +1085,7 @@ export function createGrid<Row = Record<string, unknown>>(
         updatedRowMap.set(rowKey, row);
       }
       const renderIdx = rowIndexMap.get(rowKey);
-      if (virtualEngine.isDynamicHeight && renderIdx !== undefined) {
-        virtualEngine.invalidateRow(renderIdx);
-        rowPool.clearMinHeights([rowKey]);
-      }
+      invalidateMeasuredRow(renderIdx, rowKey);
       rowPool.markRowDirty(rowKey);
       dataVersion += 1;
       forceRender = true;
@@ -1359,8 +1485,9 @@ export function createGrid<Row = Record<string, unknown>>(
       for (let i = 0; i < measurements.length; i++) {
         const item = measurements[i]!;
         if (item.slot.generation !== item.generation) continue;
-        if (item.slot.boundRowKey !== null && manualRowHeightKeys.has(item.slot.boundRowKey)) {
-          continue;
+        if (item.slot.boundRowKey !== null) {
+          if (manualRowHeightKeys.has(item.slot.boundRowKey)) continue;
+          measuredHeightByKey.set(item.slot.boundRowKey, Math.round(item.height));
         }
         const res = virtualEngine.applyMeasuredHeight(
           item.rowIndex,
@@ -2249,6 +2376,7 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     onRowResize: (rowKey, renderIdx, nextHeight) => {
       manualRowHeightKeys.add(rowKey);
+      measuredHeightByKey.set(rowKey, Math.round(nextHeight));
       const delta = virtualEngine.setManualRowHeight(renderIdx, nextHeight);
       if (delta === 0) return;
       rowPool.clearMinHeights([rowKey]);
@@ -2333,6 +2461,7 @@ export function createGrid<Row = Record<string, unknown>>(
       validationModel.clear();
       expandedRowKeys.clear();
       manualRowHeightKeys.clear();
+      measuredHeightByKey.clear();
       if (options.expandable?.defaultExpandedRowKeys) {
         for (let i = 0; i < options.expandable.defaultExpandedRowKeys.length; i++) {
           expandedRowKeys.add(options.expandable.defaultExpandedRowKeys[i]!);
@@ -2376,10 +2505,7 @@ export function createGrid<Row = Record<string, unknown>>(
       if (!insertedKeys.has(rowKey)) {
         updatedRowMap.set(rowKey, row);
       }
-      if (virtualEngine.isDynamicHeight) {
-        virtualEngine.invalidateRow(renderIdx);
-        rowPool.clearMinHeights([rowKey]);
-      }
+      invalidateMeasuredRow(renderIdx, rowKey);
       rowPool.markRowDirty(rowKey);
       dataVersion += 1;
       forceRender = true;
@@ -2457,10 +2583,7 @@ export function createGrid<Row = Record<string, unknown>>(
             }
             Object.assign(target as Record<string, unknown>, nextRow);
             const displayIdx = rowIndexMap.get(key);
-            if (virtualEngine.isDynamicHeight && displayIdx !== undefined) {
-              virtualEngine.invalidateRow(displayIdx);
-              rowPool.clearMinHeights([key]);
-            }
+            invalidateMeasuredRow(displayIdx, key);
             rowPool.markRowDirty(key);
             const item = displayIdx !== undefined ? getDataAtRenderIndex(displayIdx) : null;
             if (item) {
@@ -2511,6 +2634,9 @@ export function createGrid<Row = Record<string, unknown>>(
         if (origMap && item) {
           for (const [field, oldVal] of origMap.entries()) {
             setValueByPath(item.row, field, oldVal);
+          }
+          if (!manualRowHeightKeys.has(rowKey)) {
+            measuredHeightByKey.delete(rowKey);
           }
           if (virtualEngine.isDynamicHeight && renderIdx !== undefined) {
             virtualEngine.invalidateRow(renderIdx);
@@ -2622,7 +2748,11 @@ export function createGrid<Row = Record<string, unknown>>(
         expandedRowKeys.delete(rowKey);
       }
 
-      rebuildBodyEntries(true, false);
+      anchorScrollAfterRebuild(
+        renderIdx,
+        () => rebuildBodyEntries(true, false),
+        () => rowIndexMap.get(rowKey),
+      );
       renderSync();
       emit("expand-change", {
         rowKey,
@@ -2702,8 +2832,13 @@ export function createGrid<Row = Record<string, unknown>>(
       renderSync();
     },
     toggleGroup(groupKey: RowKey, expanded?: boolean): void {
+      const beforeGroupIdx = findGroupRenderIndex(groupKey);
       if (!groupModel.toggle(groupKey, expanded)) return;
-      rebuildBodyEntries(true, false);
+      anchorScrollAfterRebuild(
+        beforeGroupIdx,
+        () => rebuildBodyEntries(true, false),
+        () => findGroupRenderIndex(groupKey),
+      );
       renderSync();
       emit("group-expand-change", {
         groupKey,
@@ -3008,8 +3143,14 @@ export function createGrid<Row = Record<string, unknown>>(
       return tsv;
     },
     toggleTreeNode(rowKey: RowKey, expanded?: boolean): void {
-      if (!treeModel.isActive() || !treeModel.toggle(rowKey, expanded)) return;
-      applySortAndRebuild(true);
+      if (!treeModel.isActive()) return;
+      const beforeIdx = rowIndexMap.get(rowKey);
+      if (!treeModel.toggle(rowKey, expanded)) return;
+      anchorScrollAfterRebuild(
+        beforeIdx,
+        () => applySortAndRebuild(true),
+        () => rowIndexMap.get(rowKey),
+      );
       renderSync();
       emit("tree-expand-change", {
         rowKey,
@@ -3131,6 +3272,7 @@ export function createGrid<Row = Record<string, unknown>>(
       rowPool.destroy();
       expandedRowKeys.clear();
       manualRowHeightKeys.clear();
+      measuredHeightByKey.clear();
       validationModel.clear();
       for (const cleanup of plugins.values()) cleanup();
       plugins.clear();

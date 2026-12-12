@@ -159,4 +159,24 @@ describe("VirtualEngine", () => {
     expect(engine.getRowHeight(2)).toBe(92);
     expect(engine.getVirtualHeight()).toBe(592);
   });
+
+  it("preserves per-row measured flags and default height across resetWithEntryHeights", () => {
+    const engine = new VirtualEngine<{ id: number }>();
+    const rows = Array.from({ length: 10 }, (_, i) => ({ id: i + 1 }));
+    engine.reset(rows, "auto");
+    for (let i = 0; i < 5; i++) {
+      engine.applyMeasuredHeight(i, 96, 0, true);
+    }
+    expect(engine.getDefaultRowHeight()).toBe(96);
+
+    const heights = new Float64Array([96, 96, 120, 96, 96, 96]);
+    const measured = new Uint8Array([1, 1, 1, 1, 0, 0]);
+    engine.resetWithEntryHeights(heights, true, 0, true, measured);
+
+    expect(engine.isRowMeasured(0)).toBe(true);
+    expect(engine.isRowMeasured(2)).toBe(true);
+    expect(engine.isRowMeasured(4)).toBe(false);
+    expect(engine.getRowHeight(2)).toBe(120);
+    expect(engine.getDefaultRowHeight()).toBe(96);
+  });
 });
