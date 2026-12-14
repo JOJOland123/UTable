@@ -1212,6 +1212,7 @@ export function createGrid<Row = Record<string, unknown>>(
       emit("sort-change", { sorts: [...sorts], triggerColId: colId, order: nextOrder });
       renderSync();
     },
+    getColumnMinWidth: (colId) => columnModel.getColumn(colId)?.minWidth ?? 40,
     onColumnResize: (colId, nextWidth) => {
       focusExpandController.close();
       const appliedWidth = columnModel.resizeColumn(colId, nextWidth);
@@ -1234,7 +1235,7 @@ export function createGrid<Row = Record<string, unknown>>(
       }
       layoutVersion += 1;
       forceRender = true;
-      scheduleRender();
+      renderSync();
       return appliedWidth;
     },
   });
@@ -2306,12 +2307,16 @@ export function createGrid<Row = Record<string, unknown>>(
     }
   };
 
-  const handleWindowPointerMoveRange = (event: PointerEvent): void => {
-    if (!isRangeDragging || !rangeAnchor) return;
-    lastRangePointer = { x: event.clientX, y: event.clientY };
+  /** 框选拖拽：每帧最多执行一次命中测试与重绘，消除高频 pointermove 带来的重复渲染 */
+  let rangeMoveFrame: number | null = null;
+  let rangeMoveTarget: EventTarget | null = null;
+
+  const processRangeMove = (): void => {
+    rangeMoveFrame = null;
+    if (!isRangeDragging || !rangeAnchor || !lastRangePointer) return;
     const pos =
-      resolveCellTargetFromEvent(event.target) ??
-      resolveCellTargetFromPoint(event.clientX, event.clientY);
+      resolveCellTargetFromEvent(rangeMoveTarget) ??
+      resolveCellTargetFromPoint(lastRangePointer.x, lastRangePointer.y);
     if (
       pos &&
       (!rangeEnd || rangeEnd.rowIndex !== pos.rowIndex || rangeEnd.colIndex !== pos.colIndex)
@@ -2326,10 +2331,22 @@ export function createGrid<Row = Record<string, unknown>>(
     }
   };
 
+  const handleWindowPointerMoveRange = (event: PointerEvent): void => {
+    if (!isRangeDragging || !rangeAnchor) return;
+    lastRangePointer = { x: event.clientX, y: event.clientY };
+    rangeMoveTarget = event.target;
+    if (rangeMoveFrame === null) rangeMoveFrame = requestAnimationFrame(processRangeMove);
+  };
+
   const handleWindowPointerUpRange = (): void => {
     if (!isRangeDragging && rangeAutoScrollRaf === null) return;
+    if (rangeMoveFrame !== null) {
+      cancelAnimationFrame(rangeMoveFrame);
+      processRangeMove();
+    }
     isRangeDragging = false;
     lastRangePointer = null;
+    rangeMoveTarget = null;
     stopRangeAutoScroll();
     rootEl.classList.remove("is-range-dragging");
   };
@@ -4169,8 +4186,13 @@ export function createGrid<Row = Record<string, unknown>>(
       }
       stopTouchInertia();
       stopRangeAutoScroll();
+      if (rangeMoveFrame !== null) {
+        cancelAnimationFrame(rangeMoveFrame);
+        rangeMoveFrame = null;
+      }
       isRangeDragging = false;
       lastRangePointer = null;
+      rangeMoveTarget = null;
       rootEl.classList.remove("is-range-dragging");
       if (scrollIdleTimer !== null) {
         window.clearTimeout(scrollIdleTimer);

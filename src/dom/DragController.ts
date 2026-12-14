@@ -78,6 +78,9 @@ export class DragController<Row = Record<string, unknown>> {
   private colIndicatorEl: HTMLDivElement | null = null;
   private rowIndicatorEl: HTMLDivElement | null = null;
   private rowResizeGuideEl: HTMLDivElement | null = null;
+  private rowResizeBadgeText: Text | null = null;
+  private rowResizeFrame: number | null = null;
+  private dropTargetFrame: number | null = null;
   private insideDropRowEl: HTMLElement | null = null;
   private autoScrollRaf: number | null = null;
   private destroyed = false;
@@ -158,8 +161,9 @@ export class DragController<Row = Record<string, unknown>> {
             nextHeight: curHeight,
           };
           document.body.classList.add("ut-resizing-row");
-          this.ensureRowResizeGuide(rowRect.top - bodyRect.top + curHeight);
+          this.ensureRowResizeGuide(rowRect.top - bodyRect.top + curHeight, curHeight);
           this.attachWindowListeners();
+          window.addEventListener("keydown", this.handleResizeKeyDown, true);
           return;
         }
       }
@@ -220,7 +224,10 @@ export class DragController<Row = Record<string, unknown>> {
     if (this.mode.kind === "row-resize") {
       const deltaY = event.clientY - this.mode.startY;
       this.mode.nextHeight = Math.max(28, Math.round(this.mode.startHeight + deltaY));
-      this.ensureRowResizeGuide(this.mode.rowTopInBody + this.mode.nextHeight);
+      // 拖拽中只按帧移动辅助线，松手后才一次性提交行高
+      if (this.rowResizeFrame === null) {
+        this.rowResizeFrame = requestAnimationFrame(this.paintRowResizeGuide);
+      }
       return;
     }
 
@@ -233,7 +240,7 @@ export class DragController<Row = Record<string, unknown>> {
         this.ensureAutoScrollLoop();
       }
       this.moveGhost(event.clientX, event.clientY);
-      this.updateColumnTarget(event.clientX);
+      this.scheduleDropTargetUpdate();
       return;
     }
 
@@ -246,9 +253,20 @@ export class DragController<Row = Record<string, unknown>> {
         this.ensureAutoScrollLoop();
       }
       this.moveGhost(event.clientX, event.clientY);
-      this.updateRowTarget(event.clientY);
+      this.scheduleDropTargetUpdate();
     }
   };
+
+  /** 将列/行放置目标命中测试合并到每帧一次，避免高频 pointermove 反复读取布局 */
+  private scheduleDropTargetUpdate(): void {
+    if (this.dropTargetFrame !== null) return;
+    this.dropTargetFrame = requestAnimationFrame(() => {
+      this.dropTargetFrame = null;
+      if (!this.mode) return;
+      if (this.mode.kind === "col") this.updateColumnTarget(this.lastClientX);
+      else if (this.mode.kind === "row") this.updateRowTarget(this.lastClientY);
+    });
+  }
 
   private updateColumnTarget(clientX: number): void {
     if (!this.mode || this.mode.kind !== "col") return;
@@ -417,10 +435,33 @@ export class DragController<Row = Record<string, unknown>> {
     this.autoScrollRaf = requestAnimationFrame(tick);
   }
 
+  /** 按当前预览行高移动行高辅助线（rAF 合并，每帧最多一次） */
+  private readonly paintRowResizeGuide = (): void => {
+    this.rowResizeFrame = null;
+    if (!this.mode || this.mode.kind !== "row-resize") return;
+    this.ensureRowResizeGuide(this.mode.rowTopInBody + this.mode.nextHeight, this.mode.nextHeight);
+  };
+
+  /** 行高拖拽中按 Esc 取消本次调整 */
+  private readonly handleResizeKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || !this.mode || this.mode.kind !== "row-resize") return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.mode.nextHeight = this.mode.startHeight;
+    this.handlePointerUp();
+  };
+
   private readonly handlePointerUp = (): void => {
+    // 松手前补算尚未执行的那一帧命中测试，保证落点与最后指针位置一致
+    if (this.dropTargetFrame !== null && this.mode?.kind === "col") {
+      this.updateColumnTarget(this.lastClientX);
+    } else if (this.dropTargetFrame !== null && this.mode?.kind === "row") {
+      this.updateRowTarget(this.lastClientY);
+    }
     const activeMode = this.mode;
     this.cleanupActiveVisuals();
     this.detachWindowListeners();
+    window.removeEventListener("keydown", this.handleResizeKeyDown, true);
     this.mode = null;
     this.pointerId = null;
 
@@ -456,14 +497,24 @@ export class DragController<Row = Record<string, unknown>> {
     this.ghostEl.style.transform = `translate3d(${Math.round(clientX + 12)}px, ${Math.round(clientY + 12)}px, 0)`;
   }
 
-  private ensureRowResizeGuide(yInBody: number): void {
+  /** 创建或移动行高辅助线
+   * @param yInBody 辅助线在表体内的 Y 坐标
+   * @param height 当前预览行高，用于徽标展示
+   */
+  private ensureRowResizeGuide(yInBody: number, height: number): void {
     if (!this.rowResizeGuideEl) {
       const el = document.createElement("div");
       el.className = "ut-row-resize-guide";
+      const badge = document.createElement("span");
+      badge.className = "ut-resize-badge";
+      this.rowResizeBadgeText = document.createTextNode("");
+      badge.appendChild(this.rowResizeBadgeText);
+      el.appendChild(badge);
       this.opts.bodyEl.appendChild(el);
       this.rowResizeGuideEl = el;
     }
     this.rowResizeGuideEl.style.transform = `translate3d(0, ${Math.max(24, Math.round(yInBody))}px, 0)`;
+    if (this.rowResizeBadgeText) this.rowResizeBadgeText.nodeValue = `${height}px`;
   }
 
   private clearInsideRowHighlight(): void {
@@ -478,6 +529,14 @@ export class DragController<Row = Record<string, unknown>> {
       cancelAnimationFrame(this.autoScrollRaf);
       this.autoScrollRaf = null;
     }
+    if (this.rowResizeFrame !== null) {
+      cancelAnimationFrame(this.rowResizeFrame);
+      this.rowResizeFrame = null;
+    }
+    if (this.dropTargetFrame !== null) {
+      cancelAnimationFrame(this.dropTargetFrame);
+      this.dropTargetFrame = null;
+    }
     document.body.classList.remove("ut-dragging-col", "ut-dragging-row", "ut-resizing-row");
     this.ghostEl?.remove();
     this.ghostEl = null;
@@ -485,6 +544,7 @@ export class DragController<Row = Record<string, unknown>> {
     if (this.rowIndicatorEl) this.rowIndicatorEl.style.display = "none";
     this.rowResizeGuideEl?.remove();
     this.rowResizeGuideEl = null;
+    this.rowResizeBadgeText = null;
     this.clearInsideRowHighlight();
   }
 
@@ -494,6 +554,7 @@ export class DragController<Row = Record<string, unknown>> {
     this.destroyed = true;
     this.cleanupActiveVisuals();
     this.detachWindowListeners();
+    window.removeEventListener("keydown", this.handleResizeKeyDown, true);
     this.opts.headerEl.removeEventListener("pointerdown", this.handleHeaderPointerDown);
     this.opts.bodyEl.removeEventListener("pointerdown", this.handleBodyPointerDown);
     this.colIndicatorEl?.remove();

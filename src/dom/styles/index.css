@@ -511,6 +511,32 @@ body.ut-dragging-scrollbar {
   z-index: 45;
   background-color: var(--ut-primary-color);
   box-shadow: 0 0 0 1px rgba(33, 150, 243, 0.14);
+  will-change: transform;
+}
+
+/* 拖拽辅助线上的实时尺寸徽标（仅改文本节点，不触发表格布局） */
+.ut-resize-badge {
+  position: absolute;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #ffffff;
+  background-color: var(--ut-primary-color);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+  pointer-events: none;
+}
+
+.ut-resize-guide .ut-resize-badge {
+  top: 6px;
+  left: 6px;
+}
+
+.ut-row-resize-guide .ut-resize-badge {
+  top: -9px;
+  left: 8px;
 }
 
 body.ut-resizing-col {
@@ -1180,6 +1206,7 @@ body.ut-resizing-row {
   background-color: var(--ut-primary-color);
   z-index: 70;
   pointer-events: none;
+  will-change: transform;
 }
 
 .ut-sticky-group-bar {

@@ -44,7 +44,10 @@ export interface HeaderRendererOptions<Row> {
   headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
   onSortClick?: (colId: string, shiftKey: boolean) => void;
   onFilterClick?: (colId: string, anchorEl: HTMLElement) => void;
+  /** 列宽拖拽松手后一次性提交最终宽度（拖拽过程中不会调用） */
   onColumnResize?: (colId: string, nextWidth: number) => number | void;
+  /** 获取列的最小宽度，用于拖拽辅助线在下限处停住 */
+  getColumnMinWidth?: (colId: string) => number;
   onToggleAllSelection?: () => void;
 }
 
@@ -80,6 +83,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
   private readonly onSortClick?: (colId: string, shiftKey: boolean) => void;
   private readonly onFilterClick?: (colId: string, anchorEl: HTMLElement) => void;
   private readonly onColumnResize?: (colId: string, nextWidth: number) => number | void;
+  private readonly getColumnMinWidth?: (colId: string) => number;
   private readonly onToggleAllSelection?: () => void;
 
   private readonly rowEl: HTMLDivElement;
@@ -107,7 +111,6 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
   private lastRightSpacerGrid = "";
 
   private activeResizeColId: string | null = null;
-  private activeResizeGuideSync: (() => void) | null = null;
   private activeResizeCleanup: (() => void) | null = null;
   private lastResizeEndTime = 0;
 
@@ -119,6 +122,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     this.onSortClick = options.onSortClick;
     this.onFilterClick = options.onFilterClick;
     this.onColumnResize = options.onColumnResize;
+    this.getColumnMinWidth = options.getColumnMinWidth;
     this.onToggleAllSelection = options.onToggleAllSelection;
 
     this.rowEl = document.createElement("div");
@@ -786,8 +790,6 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       this.applySlotGridPlacement(slot, col, i + 1, maxHeaderDepth, grouped);
     }
     this.syncGroupSlots(this.rightGroupSlots, grouped ? rightGroups : [], this.rightFixedEl, 1);
-
-    this.activeResizeGuideSync?.();
   }
 
   private readonly handleClick = (event: MouseEvent): void => {
@@ -823,81 +825,94 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     event.preventDefault();
     event.stopPropagation();
 
+    this.activeResizeCleanup?.();
+
+    // 按下时一次性读取全部几何信息，拖拽过程中零布局读取、零列宽写入、零表体重绘
     const startX = event.clientX;
     const cellRect = cellEl.getBoundingClientRect();
-    const startWidth = cellRect.width;
+    const startWidth = Math.round(cellRect.width);
+    const minWidth = this.getColumnMinWidth?.(colId) ?? 40;
     const isRightFixed = cellEl.classList.contains("is-fixed-right");
+    const startEdge = isRightFixed ? cellRect.left : cellRect.right;
+    const rootEl = this.headerEl.closest<HTMLElement>(".ut-root");
+    if (!rootEl) return;
+    const rootRect = rootEl.getBoundingClientRect();
+    const originX = rootRect.left + rootEl.clientLeft;
+    const maxGuideX = rootEl.clientWidth - 2;
+
     this.activeResizeColId = colId;
     document.body.classList.add("ut-resizing-col");
     resizer.classList.add("is-resizing");
     cellEl.classList.add("is-resizing");
 
-    const rootEl = this.headerEl.closest<HTMLElement>(".ut-root");
-    let guideEl: HTMLDivElement | null = null;
-    if (rootEl) {
-      guideEl = document.createElement("div");
-      guideEl.className = "ut-resize-guide";
-      rootEl.appendChild(guideEl);
-    }
+    const guideEl = document.createElement("div");
+    guideEl.className = "ut-resize-guide";
+    const badgeEl = document.createElement("span");
+    badgeEl.className = "ut-resize-badge";
+    const badgeText = document.createTextNode(`${startWidth}px`);
+    badgeEl.appendChild(badgeText);
+    guideEl.appendChild(badgeEl);
+    rootEl.appendChild(guideEl);
 
-    const syncGuideToCell = (): void => {
-      if (!guideEl || !rootEl) return;
-      const rootRect = rootEl.getBoundingClientRect();
-      const padLeft = rootRect.left + rootEl.clientLeft;
-      const curRect = cellEl.getBoundingClientRect();
-      const curEdge = isRightFixed ? curRect.left : curRect.right;
-      const guideX = Math.max(
-        0,
-        Math.min(rootEl.clientWidth - 2, Math.round(curEdge - padLeft) - 1),
-      );
+    let nextWidth = startWidth;
+    let pendingClientX = startX;
+    let frameId: number | null = null;
+
+    /** 按指针 X 计算夹紧后的预览宽度，并仅通过 transform 移动辅助线 */
+    const paintGuide = (): void => {
+      frameId = null;
+      const delta = pendingClientX - startX;
+      nextWidth = Math.max(minWidth, Math.round(isRightFixed ? startWidth - delta : startWidth + delta));
+      const edge = isRightFixed ? startEdge - (nextWidth - startWidth) : startEdge + (nextWidth - startWidth);
+      const guideX = Math.max(0, Math.min(maxGuideX, Math.round(edge - originX) - 1));
       guideEl.style.transform = `translate3d(${guideX}px, 0, 0)`;
+      badgeText.nodeValue = `${nextWidth}px`;
     };
-
-    this.activeResizeGuideSync = syncGuideToCell;
-    syncGuideToCell();
+    paintGuide();
 
     const onMove = (moveEvent: PointerEvent): void => {
-      const delta = moveEvent.clientX - startX;
-      const nextWidth = isRightFixed ? startWidth - delta : startWidth + delta;
-      const applied = this.onColumnResize?.(colId, nextWidth);
-      if (guideEl && rootEl) {
-        const rootRect = rootEl.getBoundingClientRect();
-        const padLeft = rootRect.left + rootEl.clientLeft;
-        const effectiveDelta =
-          typeof applied === "number" && applied > 0
-            ? isRightFixed
-              ? startWidth - applied
-              : applied - startWidth
-            : delta;
-        const previewEdge = (isRightFixed ? cellRect.left : cellRect.right) + effectiveDelta;
-        const guideX = Math.max(
-          0,
-          Math.min(rootEl.clientWidth - 2, Math.round(previewEdge - padLeft) - 1),
-        );
-        guideEl.style.transform = `translate3d(${guideX}px, 0, 0)`;
-      }
+      pendingClientX = moveEvent.clientX;
+      if (frameId === null) frameId = requestAnimationFrame(paintGuide);
     };
 
-    const cleanup = (): void => {
+    /** 结束拖拽并按需一次性提交列宽
+     * @param commit 为 true 时提交最终宽度，Esc 取消时为 false
+     */
+    const finish = (commit: boolean): void => {
+      if (frameId !== null) {
+        cancelAnimationFrame(frameId);
+        frameId = null;
+        if (commit) paintGuide();
+      }
       this.lastResizeEndTime = performance.now();
       this.activeResizeColId = null;
-      this.activeResizeGuideSync = null;
       document.body.classList.remove("ut-resizing-col");
       resizer.classList.remove("is-resizing");
       cellEl.classList.remove("is-resizing");
-      guideEl?.remove();
-      guideEl = null;
+      guideEl.remove();
       document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerup", cleanup);
-      document.removeEventListener("pointercancel", cleanup);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onCancel);
+      document.removeEventListener("keydown", onKeyDown, true);
       this.activeResizeCleanup = null;
+      if (commit && nextWidth !== startWidth) {
+        this.onColumnResize?.(colId, nextWidth);
+      }
+    };
+    const onUp = (): void => finish(true);
+    const onCancel = (): void => finish(false);
+    const onKeyDown = (keyEvent: KeyboardEvent): void => {
+      if (keyEvent.key !== "Escape") return;
+      keyEvent.preventDefault();
+      keyEvent.stopPropagation();
+      finish(false);
     };
 
-    this.activeResizeCleanup?.();
-    this.activeResizeCleanup = cleanup;
+    this.activeResizeCleanup = onCancel;
     document.addEventListener("pointermove", onMove);
-    document.addEventListener("pointerup", cleanup);
-    document.addEventListener("pointercancel", cleanup);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onCancel);
+    document.addEventListener("keydown", onKeyDown, true);
   };
 
   /** 统计当前正在显示的活跃表头格数量 */
