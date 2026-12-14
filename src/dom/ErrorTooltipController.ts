@@ -15,7 +15,8 @@ export class ErrorTooltipController {
   private readonly bodyEl: HTMLElement;
   private readonly getTheme: () => GridTheme;
   private tooltipEl: HTMLDivElement | null = null;
-  private activeTarget: HTMLElement | null = null;
+  private activeAnchor: HTMLElement | null = null;
+  private activeMsg = "";
   private destroyed = false;
 
   constructor(options: ErrorTooltipControllerOptions) {
@@ -48,29 +49,38 @@ export class ErrorTooltipController {
   }
 
   private showFor(target: HTMLElement): void {
-    const msg = target.dataset.errorMsg;
+    const msg = target.dataset.errorMsg ?? "";
     if (!msg) {
       this.hide();
       return;
     }
-    this.activeTarget = target;
+
+    const anchor = target.closest<HTMLElement>(".ut-cell, .ut-span-cell") ?? target;
+    if (anchor === this.activeAnchor && msg === this.activeMsg && this.tooltipEl && !this.tooltipEl.hidden) {
+      return;
+    }
+
+    this.activeAnchor = anchor;
+    this.activeMsg = msg;
     const tip = this.ensureMounted();
     tip.dataset.theme = this.getTheme();
     tip.textContent = msg;
+    tip.style.left = "0px";
+    tip.style.top = "0px";
     tip.hidden = false;
 
-    const targetRect = target.getBoundingClientRect();
+    const anchorRect = anchor.getBoundingClientRect();
     const tipRect = tip.getBoundingClientRect();
     const pad = 8;
 
-    let top = targetRect.top - tipRect.height - 6;
+    let top = anchorRect.top - tipRect.height - 6;
     if (top < pad) {
-      top = targetRect.bottom + 6;
+      top = anchorRect.bottom + 6;
     }
     const left = Math.max(
       pad,
       Math.min(
-        targetRect.left + Math.round((targetRect.width - tipRect.width) / 2),
+        anchorRect.left + Math.round((anchorRect.width - tipRect.width) / 2),
         window.innerWidth - tipRect.width - pad,
       ),
     );
@@ -82,16 +92,15 @@ export class ErrorTooltipController {
     if (this.destroyed) return;
     const target = this.findErrorTarget(event.target);
     if (!target) {
-      if (this.activeTarget) this.hide();
+      if (this.activeAnchor) this.hide();
       return;
     }
     this.showFor(target);
   };
 
   private readonly handlePointerOut = (event: PointerEvent): void => {
-    if (!this.activeTarget) return;
+    if (!this.activeAnchor) return;
     const nextTarget = this.findErrorTarget(event.relatedTarget);
-    if (nextTarget === this.activeTarget) return;
     if (nextTarget) {
       this.showFor(nextTarget);
       return;
@@ -106,14 +115,15 @@ export class ErrorTooltipController {
   };
 
   private readonly handleFocusOut = (event: FocusEvent): void => {
-    if (!this.activeTarget) return;
+    if (!this.activeAnchor) return;
     const next = this.findErrorTarget(event.relatedTarget);
     if (!next) this.hide();
   };
 
   /** 主动隐藏错误气泡（滚动或数据变更时调用） */
   hide(): void {
-    this.activeTarget = null;
+    this.activeAnchor = null;
+    this.activeMsg = "";
     if (this.tooltipEl) {
       this.tooltipEl.hidden = true;
     }
@@ -129,6 +139,7 @@ export class ErrorTooltipController {
     this.bodyEl.removeEventListener("focusout", this.handleFocusOut);
     this.tooltipEl?.remove();
     this.tooltipEl = null;
-    this.activeTarget = null;
+    this.activeAnchor = null;
+    this.activeMsg = "";
   }
 }
