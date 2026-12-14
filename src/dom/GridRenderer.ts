@@ -1,6 +1,7 @@
 import {
   ColumnModel,
   DEFAULT_ROW_HEIGHT,
+  FilterModel,
   GroupModel,
   HistoryModel,
   SearchModel,
@@ -18,6 +19,8 @@ import type {
   ClipboardCopyMode,
   ClipboardCopyParams,
   ColumnDef,
+  ColumnFilterMap,
+  ColumnFilterValue,
   ColumnStateSnapshot,
   ExportMatrix,
   FieldChange,
@@ -26,6 +29,7 @@ import type {
   GridInstance,
   GridOptions,
   GridPlugin,
+  GridTheme,
   GroupConfig,
   HistoryFieldChange,
   HistorySnapshot,
@@ -41,6 +45,7 @@ import type {
 import type { CellRangeFlags, CellRenderBridge } from "./CellPool";
 import { ContextMenuController } from "./ContextMenuController";
 import { DragController } from "./DragController";
+import { FilterPopoverController } from "./FilterPopoverController";
 import { FocusExpandController } from "./FocusExpandController";
 import { FrameScheduler } from "./FrameScheduler";
 import { HeaderRenderer } from "./HeaderRenderer";
@@ -145,6 +150,7 @@ export function createGrid<Row = Record<string, unknown>>(
   const selectionModel = new SelectionModel<Row>(options.selection);
   const treeModel = new TreeModel<Row>();
   const groupModel = new GroupModel<Row>();
+  const filterModel = new FilterModel<Row>(options.defaultFilters);
   const validationModel = new ValidationModel<Row>(options.rowSchema);
   const scheduler = new FrameScheduler();
   groupModel.init(options.grouping);
@@ -166,6 +172,7 @@ export function createGrid<Row = Record<string, unknown>>(
   const removedRows: Row[] = [];
 
   let currentRowKey: RowKey | null = null;
+  let currentTheme: GridTheme = options.theme ?? "light";
   let sorts: SortItem[] = [];
   let isMaximized = false;
   let destroyed = false;
@@ -187,6 +194,7 @@ export function createGrid<Row = Record<string, unknown>>(
   let layoutVersion = 1;
   let dataVersion = 1;
   let sortVersion = 1;
+  let filterVersion = 1;
   let selectionVersion = 1;
   let rangeVersion = 1;
   let pinnedVersion = 1;
@@ -199,6 +207,7 @@ export function createGrid<Row = Record<string, unknown>>(
   let lastLayoutVersion = -1;
   let lastDataVersion = -1;
   let lastSortVersion = -1;
+  let lastFilterVersion = -1;
   let lastSelectionVersion = -1;
   let lastRangeVersion = -1;
   let lastPinnedVersion = -1;
@@ -333,6 +342,7 @@ export function createGrid<Row = Record<string, unknown>>(
   const rootEl = document.createElement("div");
   rootEl.className = buildRootClassName(options, false);
   rootEl.dataset.utGridId = gridId;
+  rootEl.dataset.theme = currentTheme;
   rootEl.setAttribute("role", "grid");
   rootEl.tabIndex = -1;
   applyContainerSize(rootEl, options.height);
@@ -848,12 +858,23 @@ export function createGrid<Row = Record<string, unknown>>(
           }
         : undefined;
 
+    const useFilter = filterModel.hasActiveFilters() && !options.remoteFilter;
     if (treeModel.isActive()) {
-      const rebuilt = treeModel.rebuild(sourceRows, options.getRowKey, sortComparator);
+      const treeInput = useFilter
+        ? filterModel.filterTreeRows(
+            sourceRows,
+            options.tree?.childrenField ?? "children",
+            (id) => columnModel.getColumn(id),
+          )
+        : sourceRows;
+      const rebuilt = treeModel.rebuild(treeInput, options.getRowKey, sortComparator);
       displayRows = rebuilt.displayRows;
       selectionModel.syncRows(rebuilt.allNodes, options.getRowKey);
     } else {
-      displayRows = sortComparator ? [...sourceRows].sort(sortComparator) : [...sourceRows];
+      const baseRows = useFilter
+        ? filterModel.filterRows(sourceRows, (id) => columnModel.getColumn(id))
+        : sourceRows;
+      displayRows = sortComparator ? [...baseRows].sort(sortComparator) : [...baseRows];
       selectionModel.syncRows(displayRows, options.getRowKey);
     }
 
@@ -997,6 +1018,12 @@ export function createGrid<Row = Record<string, unknown>>(
     flashCells: (targets) => instance.flashCells(targets),
     setHighlightCrosshair: (enabled) => instance.setHighlightCrosshair(enabled),
     getStatusBarSummary: () => instance.getStatusBarSummary(),
+    setTheme: (theme) => instance.setTheme(theme),
+    getTheme: () => instance.getTheme(),
+    setFilter: (colId, val) => instance.setFilter(colId, val),
+    setFilters: (filters) => instance.setFilters(filters),
+    clearFilters: (colId) => instance.clearFilters(colId),
+    getFilters: () => instance.getFilters(),
     destroy: () => instance.destroy(),
   };
 
@@ -1118,12 +1145,25 @@ export function createGrid<Row = Record<string, unknown>>(
     });
   };
 
+  const filterPopoverController = new FilterPopoverController<Row>({
+    rootEl,
+    getColumn: (colId) => columnModel.getColumn(colId),
+    getFilterValue: (colId) => filterModel.getFilter(colId),
+    getDistinctOptions: (col) => filterModel.collectDistinctOptions(sourceRows, col),
+    onApply: (colId, val) => {
+      instance.setFilter(colId, val);
+    },
+  });
+
   const headerRenderer = new HeaderRenderer<Row>({
     headerEl,
     grid: gridProxy,
     headerCellClassName: options.headerCellClassName,
     onToggleAllSelection: () => {
       instance.toggleAllSelection();
+    },
+    onFilterClick: (colId, anchorEl) => {
+      filterPopoverController.toggle(colId, anchorEl);
     },
     onSortClick: (colId, shiftKey) => {
       const col = columnModel.getColumn(colId);
@@ -1323,10 +1363,12 @@ export function createGrid<Row = Record<string, unknown>>(
     const bottomStickyInset = scrollController.getBottomStickyInset();
     const xTopOffset = headerHeight + stickyTopOffset + 1;
     const statusBarH = statusBarRenderer.getHeight();
+    const isBottomSticky = scrollbarXPosition === "bottom" && bottomStickyInset > statusBarH;
+    const xBottomOffset = Math.max(statusBarH, bottomStickyInset);
     const yInsetEnd =
       scrollbarXPosition === "top"
-        ? Math.max(3, pinnedBottomHeight + statusBarH + 3)
-        : Math.max(hasX ? 14 : 3, pinnedBottomHeight + statusBarH + 3 + bottomStickyInset);
+        ? Math.max(pinnedBottomHeight + statusBarH + 3, bottomStickyInset + 3)
+        : Math.max(pinnedBottomHeight + statusBarH + 3, xBottomOffset + (hasX ? 16 : 3));
 
     scrollbarY.update({
       scrollOffset: virtualScrollTop,
@@ -1341,11 +1383,12 @@ export function createGrid<Row = Record<string, unknown>>(
       scrollOffset: scrollLeft,
       contentSize: totalWidth,
       viewportSize: viewportWidth,
-      insetStart: 3,
-      insetEnd: hasY ? 14 : 3,
+      insetStart: isBottomSticky ? 0 : 3,
+      insetEnd: isBottomSticky ? 0 : (hasY ? 14 : 3),
       trackSize: viewportWidth,
       position: scrollbarXPosition,
-      crossAxisOffset: scrollbarXPosition === "top" ? xTopOffset : bottomStickyInset + statusBarH,
+      crossAxisOffset: scrollbarXPosition === "top" ? xTopOffset : xBottomOffset,
+      sticky: isBottomSticky,
     });
   };
 
@@ -1463,6 +1506,7 @@ export function createGrid<Row = Record<string, unknown>>(
     const layoutChanged = layoutVersion !== lastLayoutVersion;
     const dataChanged = dataVersion !== lastDataVersion;
     const sortChanged = sortVersion !== lastSortVersion;
+    const filterChanged = filterVersion !== lastFilterVersion;
     const selectionChanged = selectionVersion !== lastSelectionVersion;
     const rangeChanged = rangeVersion !== lastRangeVersion;
     const pinnedChanged = pinnedVersion !== lastPinnedVersion;
@@ -1476,11 +1520,13 @@ export function createGrid<Row = Record<string, unknown>>(
       !layoutChanged &&
       !dataChanged &&
       !sortChanged &&
+      !filterChanged &&
       !selectionChanged &&
       !pinnedChanged
     ) {
       if (scrollTopChanged || scrollLeft !== lastRenderedScrollLeft) {
         focusExpandController.onScroll();
+        filterPopoverController.close();
       }
       syncStickyGroupBar(yRange.anchorRowIndex);
       if (rangeChanged) {
@@ -1500,6 +1546,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
     if (scrollTopChanged || scrollLeft !== lastRenderedScrollLeft) {
       focusExpandController.onScroll();
+      filterPopoverController.close();
     }
     syncStickyGroupBar(yRange.anchorRowIndex);
 
@@ -1511,6 +1558,7 @@ export function createGrid<Row = Record<string, unknown>>(
     lastLayoutVersion = layoutVersion;
     lastDataVersion = dataVersion;
     lastSortVersion = sortVersion;
+    lastFilterVersion = filterVersion;
     lastSelectionVersion = selectionVersion;
     lastRangeVersion = rangeVersion;
     lastPinnedVersion = pinnedVersion;
@@ -1528,7 +1576,7 @@ export function createGrid<Row = Record<string, unknown>>(
     const rightCols = columnModel.getRightColumns();
 
     const shouldRenderHeader =
-      xRangeChanged || layoutChanged || sortChanged || selectionChanged;
+      xRangeChanged || layoutChanged || sortChanged || filterChanged || selectionChanged;
     if (shouldRenderHeader) {
       const maxHeaderDepth = columnModel.maxHeaderDepth;
       headerRenderer.render({
@@ -1541,6 +1589,9 @@ export function createGrid<Row = Record<string, unknown>>(
         leftSpacerWidth: xRange.leftSpacerWidth,
         rightSpacerWidth: xRange.rightSpacerWidth,
         sorts,
+        activeFilterColIds: filterModel.hasActiveFilters()
+          ? filterModel.getActiveColIdSet()
+          : undefined,
         selectionHeaderState: selectionModel.getState().headerState,
         maxHeaderDepth,
         leftGroups:
@@ -3927,6 +3978,60 @@ export function createGrid<Row = Record<string, unknown>>(
     getStatusBarSummary(): StatusBarSummary {
       return computeStatusBarSummary();
     },
+    setTheme(theme: GridTheme): void {
+      if (currentTheme === theme) return;
+      currentTheme = theme;
+      rootEl.dataset.theme = theme;
+      filterPopoverController.close();
+    },
+    getTheme(): GridTheme {
+      return currentTheme;
+    },
+    setFilter(colId: string, value: ColumnFilterValue | null): void {
+      if (!filterModel.setFilter(colId, value)) return;
+      filterVersion += 1;
+      virtualScrollTop = 0;
+      applySortAndRebuild(true);
+      renderSync();
+      refreshStatusBar();
+      const filters = filterModel.getFilters();
+      emit("filter-change", {
+        filters,
+        activeCount: Object.keys(filters).length,
+        triggerColId: colId,
+      });
+    },
+    setFilters(filters: ColumnFilterMap): void {
+      filterModel.setFilters(filters);
+      filterVersion += 1;
+      virtualScrollTop = 0;
+      applySortAndRebuild(true);
+      renderSync();
+      refreshStatusBar();
+      const snap = filterModel.getFilters();
+      emit("filter-change", {
+        filters: snap,
+        activeCount: Object.keys(snap).length,
+        triggerColId: null,
+      });
+    },
+    clearFilters(colId?: string): void {
+      if (!filterModel.clear(colId)) return;
+      filterVersion += 1;
+      virtualScrollTop = 0;
+      applySortAndRebuild(true);
+      renderSync();
+      refreshStatusBar();
+      const filters = filterModel.getFilters();
+      emit("filter-change", {
+        filters,
+        activeCount: Object.keys(filters).length,
+        triggerColId: colId ?? null,
+      });
+    },
+    getFilters(): ColumnFilterMap {
+      return filterModel.getFilters();
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
@@ -3956,6 +4061,7 @@ export function createGrid<Row = Record<string, unknown>>(
       flashedCellEls.clear();
       emit("destroy");
       scheduler.destroy();
+      filterPopoverController.destroy();
       contextMenuController.destroy();
       searchBarController.destroy();
       statusBarRenderer.destroy();

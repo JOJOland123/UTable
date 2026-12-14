@@ -104,10 +104,16 @@ export class ScrollController {
     }
     this.scrollHost = host;
     host.addEventListener("scroll", this.scheduleSync, { passive: true });
+    if (host !== window) {
+      window.addEventListener("scroll", this.scheduleSync, { passive: true });
+    }
     window.addEventListener("resize", this.scheduleSync, { passive: true });
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(this.scheduleSync);
       this.resizeObserver.observe(this.rootEl);
+      if (host instanceof HTMLElement) {
+        this.resizeObserver.observe(host);
+      }
     }
   }
 
@@ -148,8 +154,13 @@ export class ScrollController {
   /** 同步计算表头、置顶行与吸顶分组头位移 */
   syncSticky(): void {
     if (this.destroyed || !this.isStickyEnabled()) {
+      const hadOffset = this.lastStickyTop !== 0 || this.lastBottomInset !== 0;
+      this.lastBottomInset = 0;
       if (this.lastStickyTop !== 0) {
         this.applyStickyTransform(0);
+      }
+      if (hadOffset) {
+        this.onAfterStickySync?.();
       }
       return;
     }
@@ -163,9 +174,10 @@ export class ScrollController {
     let hostTop = 0;
     let hostBottom = window.innerHeight;
     if (this.scrollHost && this.scrollHost !== window) {
-      const hRect = (this.scrollHost as HTMLElement).getBoundingClientRect();
-      hostTop = hRect.top;
-      hostBottom = hRect.bottom;
+      const hostEl = this.scrollHost as HTMLElement;
+      const hRect = hostEl.getBoundingClientRect();
+      hostTop = hRect.top + hostEl.clientTop;
+      hostBottom = Math.min(window.innerHeight, hRect.top + hostEl.clientTop + hostEl.clientHeight);
     }
 
     const headerH = this.getHeaderHeight() + this.getPinnedTopHeight();
@@ -173,10 +185,12 @@ export class ScrollController {
     const rawDelta = (hostTop + offsetTop - rootRect.top) / scaleY;
     const stickyTop = Math.max(0, Math.min(maxTravel, Math.round(rawDelta)));
 
-    const rawBottomOverflow = (rootRect.bottom - (hostBottom - offsetBottom)) / scaleY;
+    const rootInnerBottom = rootRect.top + (this.rootEl.clientTop + this.rootEl.clientHeight) * scaleY;
+    const rawBottomOverflow = (rootInnerBottom - (hostBottom - offsetBottom)) / scaleY;
+    const maxBottomInset = Math.max(0, this.rootEl.clientHeight - headerH - 24);
     const nextBottomInset =
       this.getScrollbarXPosition() === "bottom"
-        ? Math.max(0, Math.min(Math.max(0, this.rootEl.offsetHeight - 80), Math.round(rawBottomOverflow)))
+        ? Math.max(0, Math.min(maxBottomInset, Math.round(rawBottomOverflow)))
         : 0;
 
     const changed = stickyTop !== this.lastStickyTop || nextBottomInset !== this.lastBottomInset;
@@ -209,6 +223,7 @@ export class ScrollController {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.scrollHost?.removeEventListener("scroll", this.scheduleSync);
+    window.removeEventListener("scroll", this.scheduleSync);
     window.removeEventListener("resize", this.scheduleSync);
     this.scrollHost = null;
     this.applyStickyTransform(0);

@@ -1,0 +1,424 @@
+import { createApp, defineComponent, h, onMounted, ref } from "vue";
+import "../src/dom/styles/index.css";
+import type { GridTheme } from "../src/core";
+import { UseTable, type VueColumnDef } from "../src/vue";
+
+interface VueEmployeeRow {
+  id: number;
+  empNo: string;
+  name: string;
+  department: string;
+  status: "在职" | "试用期" | "晋升中";
+  monthlySalary: number;
+  note: string;
+  [extraKey: string]: string | number;
+}
+
+export interface VuePerfReport {
+  mountMs: number;
+  switch50kMs: number;
+  scrollYAvgMs: number;
+  scrollYFps: number;
+  scrollXAvgMs: number;
+  scrollXFps: number;
+  domNodes: number;
+  rowCount: number;
+  colCount: number;
+}
+
+declare global {
+  interface Window {
+    __vuePerfReport?: VuePerfReport;
+  }
+}
+
+const DEPARTMENTS = ["基础架构组", "交互设计部", "数据可视化组", "工程效能部", "核心研发组"];
+const NAMES = ["张伟", "李娜", "王浩然", "陈思雨", "刘一凡", "赵明轩", "孙佳琪", "周雨桐"];
+const STATUSES: Array<VueEmployeeRow["status"]> = ["在职", "试用期", "晋升中"];
+
+function buildVueRows(rowCount: number): VueEmployeeRow[] {
+  const rows: VueEmployeeRow[] = new Array(rowCount);
+  for (let i = 0; i < rowCount; i++) {
+    rows[i] = {
+      id: i + 1,
+      empNo: `EMP${100001 + i}`,
+      name: NAMES[i % NAMES.length]!,
+      department: DEPARTMENTS[i % DEPARTMENTS.length]!,
+      status: STATUSES[i % STATUSES.length]!,
+      monthlySalary: 14000 + ((i * 373) % 24000),
+      note: `负责 UTable 核心链路优化与高并发渲染压测（第 ${i + 1} 档绩效说明，支持点击窄列展开与行内编辑自动消红）`,
+    };
+  }
+  return rows;
+}
+
+function buildVueColumns(extraCols: number): VueColumnDef<VueEmployeeRow>[] {
+  const cols: VueColumnDef<VueEmployeeRow>[] = [
+    { id: "select", type: "checkbox", title: "", width: 42, fixed: "left" },
+    { id: "expand", type: "expand", title: "详情", width: 54, fixed: "left" },
+    {
+      id: "empNo",
+      field: "empNo",
+      title: "工号",
+      width: 120,
+      fixed: "left",
+      sortable: true,
+      filter: true,
+    },
+    {
+      id: "name",
+      field: "name",
+      title: "姓名（Vue 输入插槽）",
+      width: 150,
+      filter: true,
+      slots: {
+        default: ({ row, setValue, errors }) =>
+          h("input", {
+            class: `vue-slot-input${errors.name ? " is-err" : ""}`,
+            value: row.name,
+            title: errors.name || "编辑后失去焦点或输入自动消红",
+            onInput: (e: Event) => {
+              const val = (e.target as HTMLInputElement).value;
+              setValue("name", val);
+            },
+          }),
+      },
+    },
+    {
+      id: "department",
+      field: "department",
+      title: "所属部门",
+      width: 150,
+      sortable: true,
+      filter: {
+        type: "select",
+        options: DEPARTMENTS.map((d) => ({ label: d, value: d })),
+      },
+    },
+    {
+      id: "status",
+      field: "status",
+      title: "状态",
+      width: 110,
+      filter: {
+        type: "select",
+        options: STATUSES.map((s) => ({ label: s, value: s })),
+      },
+      slots: {
+        default: ({ value }) => h("span", { class: "vue-badge" }, String(value ?? "")),
+      },
+    },
+    {
+      id: "monthlySalary",
+      field: "monthlySalary",
+      title: "月薪",
+      width: 145,
+      sortable: true,
+      filter: { type: "number" },
+      summary: (rows) => {
+        let sum = 0;
+        for (let i = 0; i < rows.length; i++) sum += rows[i]!.monthlySalary;
+        return `¥${sum.toLocaleString("en-US")}`;
+      },
+      slots: {
+        header: () => h("span", { style: "color: var(--ut-primary-color);" }, "月薪 (Vue插槽)"),
+      },
+    },
+    {
+      id: "note",
+      field: "note",
+      title: "工作摘要（点击窄列展开）",
+      width: 180,
+      focusExpand: { minWidth: 340 },
+    },
+  ];
+
+  for (let c = 0; c < extraCols; c++) {
+    const idx = c + 1;
+    cols.push({
+      id: `ext_${c}`,
+      title: `拓展列 ${idx}`,
+      width: 120,
+      formatter: ({ rowIndex }) => `指标-${idx}:${(rowIndex + c) % 99}`,
+    });
+  }
+
+  cols.push({
+    id: "ops",
+    field: "id",
+    title: "操作",
+    width: 130,
+    fixed: "right",
+    slots: { default: "ops" },
+  });
+
+  return cols;
+}
+
+const nextFrame = (): Promise<number> =>
+  new Promise((resolve) => requestAnimationFrame(resolve));
+
+const VueDemoApp = defineComponent({
+  name: "VueDemoApp",
+  setup() {
+    const theme = ref<GridTheme>("light");
+    const showAttached = ref(false);
+    const currentScale = ref("1000x20");
+    const logText = ref("已通过 useTable / UseTable 挂载：支持 Teleport 池化插槽、远程 reload、校验、撤销重做");
+    const perfText = ref("点击「运行 Vue 50k×500 性能压测」测量真实渲染与滚动帧率");
+    const mountStart = performance.now();
+    let mountElapsed = 0;
+
+    const initialData = buildVueRows(1000);
+    const [Table, tableApi] = UseTable<VueEmployeeRow>({
+      rowKey: "id",
+      rowHeight: 46,
+      stripe: true,
+      border: "full",
+      showSummary: true,
+      summaryLabel: "Vue 汇总",
+      focusExpand: true,
+      statusBar: true,
+      undoRedo: true,
+      search: true,
+      clipboard: true,
+      rangeSelection: true,
+      selection: { selectOnRowClick: false },
+      columns: buildVueColumns(11),
+      api: async (params) => {
+        const count = typeof params.rowCount === "number" ? params.rowCount : 1000;
+        return { list: buildVueRows(count) };
+      },
+      afterFetch: (res) => (res as { list: VueEmployeeRow[] }).list,
+      immediate: false,
+      data: initialData,
+      rowSchema: (row) => {
+        const errs: Record<string, string> = {};
+        if (!String(row.name ?? "").trim()) errs.name = "姓名不能为空";
+        return errs;
+      },
+      getRowAfter: (_row, index) =>
+        showAttached.value && index % 10 === 0 ? { height: "auto" } : null,
+    });
+
+    onMounted(() => {
+      mountElapsed = Math.round((performance.now() - mountStart) * 10) / 10;
+      logText.value = `Vue <UTable> 首次挂载完成 (${mountElapsed} ms) · 当前 1,000 × 20`;
+    });
+
+    const applyScale = async (rowCount: number, totalCols: number, label: string): Promise<void> => {
+      const extraCols = Math.max(0, totalCols - 9);
+      const t0 = performance.now();
+      currentScale.value = label;
+      tableApi.setTableColumns(buildVueColumns(extraCols));
+      await tableApi.reload({ rowCount, extraCols });
+      await nextFrame();
+      const dt = Math.round((performance.now() - t0) * 10) / 10;
+      logText.value = `已切换至 ${rowCount.toLocaleString()} 行 × ${totalCols} 列，Vue 渲染耗时 ${dt} ms`;
+    };
+
+    const runPerfBenchmark = async (): Promise<void> => {
+      perfText.value = "正在执行 50,000 × 500 Vue 压测...";
+      const extraCols = 500 - 9;
+      const cols500 = buildVueColumns(extraCols);
+      const rows50k = buildVueRows(50000);
+      await nextFrame();
+      const t0 = performance.now();
+      currentScale.value = "50000x500";
+      tableApi.setTableColumns(cols500);
+      tableApi.setData(rows50k);
+      await nextFrame();
+      await nextFrame();
+      const switch50kMs = Math.round((performance.now() - t0) * 10) / 10;
+
+      const grid = tableApi.getGrid();
+      const yTimes: number[] = [];
+      for (let i = 1; i <= 25; i++) {
+        const f0 = performance.now();
+        grid?.setScrollPosition({ scrollTop: i * 9500 });
+        await nextFrame();
+        yTimes.push(performance.now() - f0);
+      }
+      const xTimes: number[] = [];
+      for (let i = 1; i <= 20; i++) {
+        const f0 = performance.now();
+        grid?.setScrollPosition({ scrollLeft: i * 2400 });
+        await nextFrame();
+        xTimes.push(performance.now() - f0);
+      }
+      grid?.setScrollPosition({ scrollTop: 0, scrollLeft: 0 });
+      await nextFrame();
+
+      const avg = (arr: number[]) =>
+        arr.reduce((acc, v) => acc + v, 0) / Math.max(1, arr.length);
+      const scrollYAvgMs = Math.round(avg(yTimes) * 100) / 100;
+      const scrollXAvgMs = Math.round(avg(xTimes) * 100) / 100;
+      const domNodes = document.querySelectorAll(".ut-root *").length;
+
+      const report: VuePerfReport = {
+        mountMs: mountElapsed,
+        switch50kMs,
+        scrollYAvgMs,
+        scrollYFps: Math.min(120, Math.round(1000 / Math.max(1, scrollYAvgMs))),
+        scrollXAvgMs,
+        scrollXFps: Math.min(120, Math.round(1000 / Math.max(1, scrollXAvgMs))),
+        domNodes,
+        rowCount: 50000,
+        colCount: 500,
+      };
+      window.__vuePerfReport = report;
+      perfText.value =
+        `Vue 50k×500 压测完成：首挂 ${report.mountMs}ms | 切 50k×500 ${report.switch50kMs}ms | ` +
+        `纵滚均帧 ${report.scrollYAvgMs}ms (~${report.scrollYFps}fps) | ` +
+        `横滚均帧 ${report.scrollXAvgMs}ms (~${report.scrollXFps}fps) | 常驻 DOM ${report.domNodes}`;
+    };
+
+    const toggleTheme = (): void => {
+      theme.value = theme.value === "light" ? "dark" : "light";
+      document.documentElement.dataset.theme = theme.value;
+      tableApi.setTheme(theme.value);
+    };
+
+    const toggleAttached = (): void => {
+      showAttached.value = !showAttached.value;
+      tableApi.refreshRows();
+      logText.value = `附属备注行：${showAttached.value ? "开启（每 10 行下附一行）" : "关闭"}`;
+    };
+
+    return () =>
+      h("div", { class: "vue-demo-shell" }, [
+        h("div", { class: "vue-demo-bar" }, [
+          h("div", [
+            h("strong", { style: "font-size:15px;" }, "UTable Vue 3 useTable / UseTable 演示工作台"),
+            h("div", { style: "font-size:12px;opacity:.75;margin-top:2px;" }, logText.value),
+          ]),
+          h("div", { class: "vue-demo-actions" }, [
+            h("a", { class: "vue-btn", href: "/" }, "← 返回原生工作台"),
+            h(
+              "button",
+              {
+                id: "btn-scale-1k",
+                type: "button",
+                class: `vue-btn${currentScale.value === "1000x20" ? " is-primary" : ""}`,
+                onClick: () => void applyScale(1000, 20, "1000x20"),
+              },
+              "1,000 × 20",
+            ),
+            h(
+              "button",
+              {
+                id: "btn-scale-50k",
+                type: "button",
+                class: `vue-btn${currentScale.value === "50000x500" ? " is-primary" : ""}`,
+                onClick: () => void applyScale(50000, 500, "50000x500"),
+              },
+              "50,000 × 500",
+            ),
+            h(
+              "button",
+              {
+                id: "btn-vue-perf",
+                type: "button",
+                class: "vue-btn is-primary",
+                onClick: () => void runPerfBenchmark(),
+              },
+              "运行 Vue 50k×500 性能压测",
+            ),
+            h(
+              "button",
+              {
+                id: "btn-vue-reload",
+                type: "button",
+                class: "vue-btn",
+                onClick: () => void tableApi.reload({ rowCount: 1000, extraCols: 11 }),
+              },
+              "api.reload()",
+            ),
+            h(
+              "button",
+              {
+                id: "btn-vue-validate",
+                type: "button",
+                class: "vue-btn",
+                onClick: () => void tableApi.validate(undefined, { scrollToError: true }),
+              },
+              "校验全表",
+            ),
+            h(
+              "button",
+              {
+                id: "btn-vue-attached",
+                type: "button",
+                class: "vue-btn",
+                onClick: toggleAttached,
+              },
+              showAttached.value ? "关闭附属行" : "显示附属行",
+            ),
+            h(
+              "button",
+              {
+                id: "btn-vue-theme",
+                type: "button",
+                class: "vue-btn",
+                onClick: toggleTheme,
+              },
+              theme.value === "light" ? "暗黑模式" : "浅色模式",
+            ),
+          ]),
+        ]),
+        h("div", { id: "vue-perf-output", class: "vue-perf-banner" }, perfText.value),
+        h("div", { class: "vue-table-stage" }, [
+          h(
+            Table,
+            {
+              onRowClick: ({ row }) => {
+                logText.value = `点击行：${row.empNo} (${row.name})`;
+              },
+            },
+            {
+              ops: ({ row }: { row: VueEmployeeRow }) =>
+                h("div", { style: "display:flex;gap:4px;" }, [
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      class: "vue-btn",
+                      style: "height:22px;padding:0 6px;font-size:11px;",
+                      onClick: () => {
+                        tableApi.updateRow(row.id, { status: "晋升中" });
+                        logText.value = `已晋升 ${row.empNo} (${row.name})`;
+                      },
+                    },
+                    "晋升",
+                  ),
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      class: "vue-btn",
+                      style: "height:22px;padding:0 6px;font-size:11px;",
+                      onClick: () => tableApi.toggleRowExpand(row.id),
+                    },
+                    "详情",
+                  ),
+                ]),
+              "expand-content": ({ row }: { row: VueEmployeeRow }) =>
+                h(
+                  "div",
+                  { style: "padding:10px 14px;font-size:12px;" },
+                  `Vue <Teleport> 展开详情 · 工号 ${row.empNo} | ${row.department} | 月薪 ¥${row.monthlySalary} | ${row.note}`,
+                ),
+              "row-after": ({ row }: { row: VueEmployeeRow }) =>
+                h(
+                  "div",
+                  { style: "padding:4px 14px;font-size:11.5px;opacity:.78;" },
+                  `Vue 附属提示行：${row.empNo} 当前绩效档位已核验`,
+                ),
+            },
+          ),
+        ]),
+      ]);
+  },
+});
+
+createApp(VueDemoApp).mount("#vue-app");

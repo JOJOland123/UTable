@@ -285,6 +285,7 @@ export class ContextMenuController<Row = Record<string, unknown>> {
 
     this.currentCtx = ctx;
     this.currentItems = items;
+    this.menuEl.dataset.theme = this.opts.rootEl.dataset.theme ?? "light";
     this.menuEl.textContent = "";
 
     for (let i = 0; i < items.length; i++) {

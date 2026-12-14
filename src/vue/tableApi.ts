@@ -1,0 +1,423 @@
+import { ref, shallowRef, toValue, type ShallowRef } from "vue";
+import type {
+  ColumnFilterMap,
+  ColumnFilterValue,
+  ColumnStateSnapshot,
+  ExportMatrix,
+  GridInstance,
+  GridTheme,
+  RowChangeSource,
+  RowKey,
+  SelectionState,
+  ValidationErrorMap,
+} from "../core";
+import { getValueByPath } from "../core/utils";
+import type {
+  UTableApiCallbacks,
+  UTableFetchParams,
+  UTableProps,
+  VueColumnDef,
+} from "./types";
+
+function extractFetchedRows<Row>(res: unknown, fetchField?: string): Row[] {
+  if (Array.isArray(res)) return res as Row[];
+  if (res === null || res === undefined || typeof res !== "object") return [];
+  if (fetchField) {
+    const custom = getValueByPath(res, fetchField);
+    if (Array.isArray(custom)) return custom as Row[];
+  }
+  const obj = res as Record<string, unknown>;
+  const candidates = [obj.records, obj.list, obj.rows, obj.items, obj.data];
+  for (let i = 0; i < candidates.length; i++) {
+    const item = candidates[i];
+    if (Array.isArray(item)) return item as Row[];
+    if (item && typeof item === "object") {
+      const nested = item as Record<string, unknown>;
+      if (Array.isArray(nested.records)) return nested.records as Row[];
+      if (Array.isArray(nested.list)) return nested.list as Row[];
+      if (Array.isArray(nested.rows)) return nested.rows as Row[];
+      if (Array.isArray(nested.items)) return nested.items as Row[];
+    }
+  }
+  return [];
+}
+
+/**
+ * UTable Vue 控制器实例（TableApi 别名同步导出）。
+ * 由 `useTable(options)` / `UseTable(options)` 返回，可在挂载前或组件任意生命周期中调用。
+ */
+export class UTableApi<Row = Record<string, unknown>> {
+  /** 表格配置响应式状态源 */
+  public readonly state: ShallowRef<UTableProps<Row>>;
+  /** 当前是否处于加载中 */
+  public readonly loading = ref(false);
+  /** 当前已勾选行主键镜像 */
+  public readonly selectedKeys = shallowRef<RowKey[]>([]);
+  /** 当前已勾选行数据镜像 */
+  public readonly selectedRows = shallowRef<Row[]>([]);
+
+  private grid: GridInstance<Row> | null = null;
+  private callbacks: UTableApiCallbacks<Row> | null = null;
+
+  constructor(options: UTableProps<Row> = {}) {
+    this.state = shallowRef<UTableProps<Row>>({ ...options });
+    this.loading.value = Boolean(options.loading);
+  }
+
+  /** 组件挂载时注入底层 GridInstance 与桥接回调 */
+  mount(grid: GridInstance<Row>, callbacks?: UTableApiCallbacks<Row>): void {
+    this.grid = grid;
+    this.callbacks = callbacks ?? null;
+    this.syncSelectionFromGrid();
+  }
+
+  /** 组件卸载时释放底层引用 */
+  unmount(): void {
+    this.grid = null;
+    this.callbacks = null;
+  }
+
+  /** 获取底层原生 GridInstance */
+  getGrid(): GridInstance<Row> | null {
+    return this.grid;
+  }
+
+  /** 获取底层表格实例（兼容 TableApi.getTableInstance 命名） */
+  getTableInstance(): GridInstance<Row> | null {
+    return this.grid;
+  }
+
+  /** 更新内部配置状态 */
+  setState(
+    stateOrFn:
+      | Partial<UTableProps<Row>>
+      | ((prev: UTableProps<Row>) => Partial<UTableProps<Row>>),
+  ): void {
+    const prev = this.state.value;
+    const patch = typeof stateOrFn === "function" ? stateOrFn(prev) : stateOrFn;
+    this.state.value = { ...prev, ...patch };
+  }
+
+  /** 更新表格 props 并同步已挂载实例 */
+  setProps(props: Partial<UTableProps<Row>>): void {
+    this.setState(props);
+    if (props.loading !== undefined) {
+      this.loading.value = props.loading;
+    }
+    this.callbacks?.applyProps(props);
+  }
+
+  /** 设置加载状态 */
+  setLoading(loading: boolean): void {
+    this.loading.value = loading;
+    this.setState({ loading });
+  }
+
+  /** 重新请求数据或刷新当前行视图 */
+  async reload(params?: UTableFetchParams): Promise<Row[]> {
+    const cfg = this.state.value;
+    if (!cfg.api) {
+      this.refreshRows();
+      return this.getDataSource();
+    }
+
+    this.loading.value = true;
+    try {
+      let requestParams: UTableFetchParams = {
+        ...(cfg.searchInfo ?? {}),
+        ...(params ?? {}),
+      };
+      if (cfg.beforeFetch) {
+        requestParams = await cfg.beforeFetch(requestParams);
+      }
+      const rawRes = await cfg.api(requestParams);
+      const rows = cfg.afterFetch
+        ? await cfg.afterFetch(rawRes)
+        : extractFetchedRows<Row>(rawRes, cfg.fetchField);
+      this.setState({ data: rows });
+      this.grid?.setData(rows);
+      this.syncSelectionFromGrid();
+      return rows;
+    } finally {
+      this.loading.value = false;
+    }
+  }
+
+  /** 同步选中态镜像（由 UTable 在 selection-change / radio-change 时触发） */
+  syncSelectionFromGrid(): void {
+    if (!this.grid) return;
+    const state = this.grid.getSelectionState();
+    if (state.selectAllMode) {
+      const rows = this.grid.getSelectedRows();
+      const stateVal = this.state.value;
+      const getRowKey = stateVal.getRowKey;
+      const rowKeyField = stateVal.rowKey;
+      this.selectedRows.value = rows;
+      this.selectedKeys.value = rows.map((row, idx) => {
+        if (getRowKey) return getRowKey(row, idx);
+        if (rowKeyField) {
+          const val = getValueByPath(row, rowKeyField);
+          if (typeof val === "string" || typeof val === "number") return val;
+        }
+        return idx;
+      });
+      return;
+    }
+    this.selectedKeys.value = state.selectedKeys.slice();
+    this.selectedRows.value = this.grid.getSelectedRows();
+  }
+
+  /** 获取当前全量行数据 */
+  getDataSource(): Row[] {
+    if (this.grid) return this.grid.getData();
+    const raw = this.state.value.modelValue ?? (this.state.value.data ? toValue(this.state.value.data) : undefined);
+    return raw ? raw.slice() : [];
+  }
+
+  /** 整体替换表格数据 */
+  setData(rows: Row[]): void {
+    this.setState({ data: rows });
+    this.grid?.setData(rows);
+  }
+
+  /** 增量新增行 */
+  insert(records: Row | Row[]): void {
+    const list = Array.isArray(records) ? records : [records];
+    this.grid?.applyTransaction({ add: list });
+  }
+
+  /** 删除指定行（按当前行主键） */
+  remove(rowKeys: RowKey | RowKey[]): void {
+    const keys = Array.isArray(rowKeys) ? rowKeys : [rowKeys];
+    this.grid?.applyTransaction({ remove: keys });
+  }
+
+  /** 按行主键增量更新字段 */
+  updateRow(rowKey: RowKey, patch: Partial<Row>, source?: RowChangeSource): void {
+    this.grid?.updateRow(rowKey, patch, source);
+  }
+
+  /** 应用增量事务变更 */
+  applyTransaction(tx: { add?: Row[]; update?: Row[]; remove?: RowKey[] }): void {
+    this.grid?.applyTransaction(tx);
+  }
+
+  /** 获取 CRUD 差量记录集 */
+  getRecordset(): { insertRecords: Row[]; updateRecords: Row[]; removeRecords: Row[] } {
+    return (
+      this.grid?.getRecordset() ?? {
+        insertRecords: [],
+        updateRecords: [],
+        removeRecords: [],
+      }
+    );
+  }
+
+  /** 回滚指定行或整表未保存修改 */
+  revertData(rowKeys?: RowKey[]): void {
+    this.grid?.revertData(rowKeys);
+  }
+
+  /** 主动刷新可见行视图 */
+  refreshRows(rowKeys?: RowKey[]): void {
+    this.grid?.refreshRows(rowKeys);
+  }
+
+  /** 设置表格列定义（支持 Vue 列插槽配置） */
+  setTableColumns(columns: VueColumnDef<Row>[]): void {
+    this.setState({ columns });
+    this.callbacks?.setColumns(columns);
+  }
+
+  /** 获取当前列状态快照 */
+  getColumnState(): ColumnStateSnapshot[] {
+    return this.grid?.getColumnState() ?? [];
+  }
+
+  /** 恢复列状态快照 */
+  applyColumnState(state: ColumnStateSnapshot[]): void {
+    this.grid?.applyColumnState(state);
+  }
+
+  /** 获取已勾选行主键列表 */
+  getSelectRowKeys(): RowKey[] {
+    return this.selectedKeys.value;
+  }
+
+  /** 获取已勾选行数据列表 */
+  getSelectRows(): Row[] {
+    return this.grid?.getSelectedRows() ?? [];
+  }
+
+  /** 获取多选状态快照 */
+  getSelectionState(): SelectionState | null {
+    return this.grid?.getSelectionState() ?? null;
+  }
+
+  /** 设置指定行勾选状态 */
+  setSelectedRowKeys(keys: RowKey[], checked = true): void {
+    if (!this.grid) return;
+    for (let i = 0; i < keys.length; i++) {
+      this.grid.toggleRowSelection(keys[i]!, checked);
+    }
+    this.syncSelectionFromGrid();
+  }
+
+  /** 清空全部勾选状态 */
+  clearSelectedRowKeys(): void {
+    this.grid?.clearSelection();
+    this.syncSelectionFromGrid();
+  }
+
+  /** 全选 / 取消全选 */
+  toggleAllSelection(checked?: boolean): void {
+    this.grid?.toggleAllSelection(checked);
+    this.syncSelectionFromGrid();
+  }
+
+  /** 获取单选选中行主键 */
+  getRadioRowKey(): RowKey | null {
+    return this.grid?.getRadioRowKey() ?? null;
+  }
+
+  /** 获取单选选中行数据 */
+  getRadioRow(): Row | null {
+    return this.grid?.getRadioRow() ?? null;
+  }
+
+  /** 设置单选选中行 */
+  setRadioRowKey(rowKey: RowKey | null): void {
+    this.grid?.setRadioRowKey(rowKey);
+    this.syncSelectionFromGrid();
+  }
+
+  /** 设置指定列筛选条件 */
+  setFilter(colId: string, value: ColumnFilterValue | null): void {
+    this.grid?.setFilter(colId, value);
+  }
+
+  /** 整体替换全部列筛选条件 */
+  setFilters(filters: ColumnFilterMap): void {
+    this.grid?.setFilters(filters);
+  }
+
+  /** 清除列筛选条件 */
+  clearFilters(colId?: string): void {
+    this.grid?.clearFilters(colId);
+  }
+
+  /** 读取当前激活筛选条件快照 */
+  getFilters(): ColumnFilterMap {
+    return this.grid?.getFilters() ?? {};
+  }
+
+  /** 触发全表或指定行字段校验 */
+  async validate(
+    rowKeys?: RowKey[],
+    options?: { scrollToError?: boolean },
+  ): Promise<ValidationErrorMap | null> {
+    if (!this.grid) return null;
+    return this.grid.validate(rowKeys, options);
+  }
+
+  /** 清除校验错误 */
+  clearValidation(rowKeys?: RowKey[]): void {
+    this.grid?.clearValidation(rowKeys);
+  }
+
+  /** 读取当前校验错误映射 */
+  getValidationErrors(): ValidationErrorMap {
+    return this.grid?.getValidationErrors() ?? new Map<RowKey, Record<string, string>>();
+  }
+
+  /** 切换浅色 / 暗黑主题 */
+  setTheme(theme: GridTheme): void {
+    this.setState({ theme });
+    this.grid?.setTheme(theme);
+  }
+
+  /** 获取当前主题 */
+  getTheme(): GridTheme {
+    const stateTheme = this.state.value.theme;
+    return this.grid?.getTheme() ?? stateTheme ?? "light";
+  }
+
+  /** 撤销最近修改 */
+  undo(): boolean {
+    return this.grid?.undo() ?? false;
+  }
+
+  /** 重做最近被撤销修改 */
+  redo(): boolean {
+    return this.grid?.redo() ?? false;
+  }
+
+  /** 打开查找面板 */
+  openSearch(initialQuery?: string): void {
+    this.grid?.openSearch(initialQuery);
+  }
+
+  /** 关闭查找面板 */
+  closeSearch(): void {
+    this.grid?.closeSearch();
+  }
+
+  /** 滚动定位至目标单元格 */
+  scrollToCell(rowKey?: RowKey | null, colId?: string): void {
+    this.grid?.scrollToCell(rowKey, colId);
+  }
+
+  /** 切换全屏模式 */
+  toggleMaximize(force?: boolean): void {
+    this.grid?.toggleMaximize(force);
+  }
+
+  /** 获取导出数据矩阵 */
+  getExportData(): ExportMatrix | null {
+    return this.grid?.getExportData() ?? null;
+  }
+
+  /** 切换行展开 */
+  toggleRowExpand(rowKey: RowKey, expanded?: boolean): void {
+    this.grid?.toggleRowExpand(rowKey, expanded);
+  }
+
+  /** 展开全部可展开行 */
+  expandAllRows(): void {
+    this.grid?.expandAllRows();
+  }
+
+  /** 收起全部展开行 */
+  collapseAllRows(): void {
+    this.grid?.collapseAllRows();
+  }
+
+  /** 切换树节点展开状态 */
+  toggleTreeNode(rowKey: RowKey, expanded?: boolean): void {
+    this.grid?.toggleTreeNode(rowKey, expanded);
+  }
+
+  /** 展开全部树节点 */
+  expandAllTreeNodes(): void {
+    this.grid?.expandAllTreeNodes();
+  }
+
+  /** 收起全部树节点 */
+  collapseAllTreeNodes(): void {
+    this.grid?.collapseAllTreeNodes();
+  }
+
+  /** 动态更新置顶行 */
+  setPinnedTopRows(rows: Row[]): void {
+    this.setState({ pinnedTopRows: rows });
+    this.grid?.setPinnedTopRows(rows);
+  }
+
+  /** 动态更新置底行 */
+  setPinnedBottomRows(rows: Row[]): void {
+    this.setState({ pinnedBottomRows: rows });
+    this.grid?.setPinnedBottomRows(rows);
+  }
+}
+
+export { UTableApi as TableApi };

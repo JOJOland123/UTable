@@ -1072,6 +1072,115 @@
         overflow: hidden;
         text-overflow: ellipsis;
       }
+
+      html[data-theme="dark"] {
+        color-scheme: dark;
+      }
+      html[data-theme="dark"] body {
+        background: #0b0f14;
+        color: #e2e8f0;
+      }
+      html[data-theme="dark"] .bench-header,
+      html[data-theme="dark"] .bench-controls,
+      html[data-theme="dark"] .bench-event-bar,
+      html[data-theme="dark"] .ut-popover-panel,
+      html[data-theme="dark"] .ut-modal-card {
+        background: #141a22;
+        border-color: rgba(148, 163, 184, 0.2);
+        color: #e2e8f0;
+      }
+      html[data-theme="dark"] .bench-title h1,
+      html[data-theme="dark"] .metric-pill strong,
+      html[data-theme="dark"] .rec-badge strong,
+      html[data-theme="dark"] .ut-pop-title,
+      html[data-theme="dark"] .ut-pop-check,
+      html[data-theme="dark"] .ut-col-item-left span {
+        color: #f1f5f9;
+      }
+      html[data-theme="dark"] .bench-title p,
+      html[data-theme="dark"] .metric-pill,
+      html[data-theme="dark"] .rec-badge,
+      html[data-theme="dark"] .event-text,
+      html[data-theme="dark"] .ut-pop-label,
+      html[data-theme="dark"] .copy-headers-toggle {
+        color: #94a3b8;
+      }
+      html[data-theme="dark"] .metric-pill,
+      html[data-theme="dark"] .rec-badge,
+      html[data-theme="dark"] .bench-controls button,
+      html[data-theme="dark"] .bench-header-btn,
+      html[data-theme="dark"] .ut-biz-op-btn,
+      html[data-theme="dark"] .bench-search-input,
+      html[data-theme="dark"] .ut-pop-select,
+      html[data-theme="dark"] .bench-controls select.copy-select,
+      html[data-theme="dark"] .ut-col-item {
+        background: #1b2430;
+        border-color: rgba(148, 163, 184, 0.22);
+        color: #e2e8f0;
+      }
+      html[data-theme="dark"] .bench-controls .scene-tab.is-active {
+        background: rgba(56, 189, 248, 0.16);
+        border-color: rgba(56, 189, 248, 0.45);
+        color: #38bdf8;
+      }
+      html[data-theme="dark"] .ut-biz-strong,
+      html[data-theme="dark"] .ut-biz-hd-main,
+      html[data-theme="dark"] .ut-biz-seg-strong,
+      html[data-theme="dark"] .ut-biz-seg-code,
+      html[data-theme="dark"] .ut-demo-amount {
+        color: #f1f5f9;
+      }
+      html[data-theme="dark"] .ut-biz-sub,
+      html[data-theme="dark"] .ut-biz-hd-sub,
+      html[data-theme="dark"] .ut-biz-order-type,
+      html[data-theme="dark"] .ut-biz-cabin-item,
+      html[data-theme="dark"] .ut-biz-cost-label,
+      html[data-theme="dark"] .ut-row-after-strip {
+        color: #94a3b8;
+      }
+      html[data-theme="dark"] .ut-biz-seg-date,
+      html[data-theme="dark"] .ut-biz-seg-code,
+      html[data-theme="dark"] .ut-biz-seg-cabin {
+        border-left-color: rgba(148, 163, 184, 0.2);
+      }
+      html[data-theme="dark"] .ut-biz-seg-cabin {
+        color: #38bdf8;
+      }
+      html[data-theme="dark"] .ut-biz-fake-input,
+      html[data-theme="dark"] .ut-biz-fake-select,
+      html[data-theme="dark"] .ut-biz-input,
+      html[data-theme="dark"] .ut-biz-select,
+      html[data-theme="dark"] .ut-biz-copy-btn {
+        background: #0f141b;
+        border-color: rgba(148, 163, 184, 0.25);
+        color: #e2e8f0;
+      }
+      html[data-theme="dark"] .ut-demo-badge[data-tone="blue"] {
+        background: rgba(56, 189, 248, 0.14);
+        color: #7dd3fc;
+      }
+      html[data-theme="dark"] .ut-demo-badge[data-tone="amber"] {
+        background: rgba(245, 158, 11, 0.15);
+        color: #fcd34d;
+      }
+      html[data-theme="dark"] .ut-demo-badge[data-tone="purple"] {
+        background: rgba(168, 85, 247, 0.15);
+        color: #d8b4fe;
+      }
+      html[data-theme="dark"] .ut-demo-badge[data-tone="red"] {
+        background: rgba(239, 68, 68, 0.16);
+        color: #fca5a5;
+      }
+      html[data-theme="dark"] .ut-demo-badge[data-tone="green"] {
+        background: rgba(16, 185, 129, 0.16);
+        color: #6ee7b7;
+      }
+      html[data-theme="dark"] .ut-expand-card {
+        color: #e2e8f0;
+      }
+      html[data-theme="dark"] .ut-expand-grid {
+        color: #cbd5e1;
+      }
     </style>
   </head>
   <body>
@@ -1099,6 +1208,14 @@
             />
             <button id="btn-clear-search" type="button" class="bench-search-clear" title="清空搜索">×</button>
           </div>
+          <a
+            href="/vue-demo.html"
+            class="bench-header-btn"
+            style="text-decoration: none; display: inline-flex; align-items: center;"
+          >
+            Vue useTable 演示
+          </a>
+          <button id="btn-theme-toggle" type="button" class="bench-header-btn">暗黑模式</button>
           <button id="btn-export-csv" type="button" class="bench-header-btn">导出 CSV</button>
           <button id="btn-maximize" type="button" class="bench-header-btn">全屏</button>
         </div>
@@ -1214,7 +1331,9 @@
                   <label class="ut-pop-check"><input id="opt-row-gap" type="checkbox" />卡片行距</label>
                   <label class="ut-pop-check"><input id="opt-select-on-row" type="checkbox" />点击行勾选</label>
                   <label class="ut-pop-check"><input id="opt-pinned-top" type="checkbox" />置顶公告行</label>
-                  <label class="ut-pop-check"><input id="opt-row-after" type="checkbox" />每行附属条</label>
+                  <label class="ut-pop-check"><input id="opt-pinned-bottom" type="checkbox" />置底固定行</label>
+                  <label class="ut-pop-check"><input id="opt-row-before" type="checkbox" />行前附加条</label>
+                  <label class="ut-pop-check"><input id="opt-row-after" type="checkbox" />行后附属条</label>
                   <label class="ut-pop-check"><input id="opt-crosshair" type="checkbox" checked />十字高亮</label>
                 </div>
               </div>

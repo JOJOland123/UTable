@@ -34,6 +34,8 @@ export interface ScrollbarMetrics {
   position?: "bottom" | "top";
   /** 横向滚动条 top 模式下的 Y 偏移（bottom 模式下为底部额外偏移，默认 0） */
   crossAxisOffset?: number;
+  /** 是否处于外层滚动容器底部吸底停靠态 */
+  sticky?: boolean;
 }
 
 /**
@@ -75,6 +77,7 @@ export class OverlayScrollbar {
   private lastThumbTransform = "";
   private lastXPosMode: "bottom" | "top" = "bottom";
   private lastXCrossOffset = "";
+  private lastSticky = false;
 
   constructor(options: OverlayScrollbarOptions) {
     this.axis = options.axis;
@@ -177,8 +180,17 @@ export class OverlayScrollbar {
         this.lastThumbSizePx = thumbSizePx;
       }
       const nextPos = metrics.position ?? "bottom";
+      const nextSticky = nextPos === "bottom" && Boolean(metrics.sticky);
       const nextCross = `${Math.round(metrics.crossAxisOffset ?? 0)}px`;
-      if (this.lastXPosMode !== nextPos || this.lastXCrossOffset !== nextCross) {
+      if (this.lastSticky !== nextSticky) {
+        this.lastSticky = nextSticky;
+        this.trackEl.classList.toggle("is-sticky", nextSticky);
+      }
+      if (
+        this.lastXPosMode !== nextPos ||
+        this.lastXCrossOffset !== nextCross ||
+        nextPos === "bottom"
+      ) {
         this.lastXPosMode = nextPos;
         this.lastXCrossOffset = nextCross;
         this.trackEl.classList.toggle("is-top", nextPos === "top");
@@ -187,7 +199,10 @@ export class OverlayScrollbar {
           this.trackEl.style.bottom = "";
         } else {
           this.trackEl.style.top = "";
-          this.trackEl.style.bottom = `${2 + Math.round(metrics.crossAxisOffset ?? 0)}px`;
+          const nextBottom = `${(nextSticky ? 0 : 2) + Math.round(metrics.crossAxisOffset ?? 0)}px`;
+          if (this.trackEl.style.bottom !== nextBottom) {
+            this.trackEl.style.bottom = nextBottom;
+          }
         }
       }
     }

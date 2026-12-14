@@ -97,6 +97,11 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
     leftCols: readonly ResolvedColumn<Row>[];
     centerCols: readonly ResolvedColumn<Row>[];
     rightCols: readonly ResolvedColumn<Row>[];
+    summaryCols?: {
+      left: readonly ResolvedColumn<Row>[];
+      center: readonly ResolvedColumn<Row>[];
+      right: readonly ResolvedColumn<Row>[];
+    };
     startCol: number;
     endCol: number;
     leftSpacerWidth: number;
@@ -112,6 +117,7 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
       leftCols,
       centerCols,
       rightCols,
+      summaryCols,
       startCol,
       endCol,
       leftSpacerWidth,
@@ -147,13 +153,14 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
       if (slot.el.className !== item.className) {
         slot.el.className = item.className;
       }
+      const useSummaryCols = Boolean(item.isSummary && summaryCols);
       slot.cells.render(
         item.row,
         item.rowKey,
         -1 - i,
-        leftCols,
-        centerCols,
-        rightCols,
+        useSummaryCols ? summaryCols!.left : leftCols,
+        useSummaryCols ? summaryCols!.center : centerCols,
+        useSummaryCols ? summaryCols!.right : rightCols,
         startCol,
         endCol,
         leftSpacerWidth,
@@ -251,9 +258,11 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
 
       this.renderZone({
         ...params,
-        leftCols: this.cachedSummaryLeft,
-        centerCols: this.cachedSummaryCenter,
-        rightCols: this.cachedSummaryRight,
+        summaryCols: {
+          left: this.cachedSummaryLeft,
+          center: this.cachedSummaryCenter,
+          right: this.cachedSummaryRight,
+        },
         slots: this.bottomSlots,
         containerEl: this.bottomContainerEl,
         rows: [

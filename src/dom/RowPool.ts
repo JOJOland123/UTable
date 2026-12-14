@@ -286,7 +286,7 @@ export class RowPool<Row = Record<string, unknown>> {
       const y = getRowY(slot.boundRowIndex);
       if (slot.lastY !== y) {
         slot.lastY = y;
-        if (this.positionMode === "transform") {
+        if (this.positionMode === "transform" && slot.el.dataset.utFocusExpanding !== "1") {
           slot.el.style.transform = `translate3d(0, ${y}px, 0)`;
         } else {
           slot.el.style.top = `${y}px`;
@@ -470,7 +470,7 @@ export class RowPool<Row = Record<string, unknown>> {
       const y = getRowY(rowIndex);
       if (slot.lastY !== y) {
         slot.lastY = y;
-        if (this.positionMode === "transform") {
+        if (this.positionMode === "transform" && slot.el.dataset.utFocusExpanding !== "1") {
           slot.el.style.transform = `translate3d(0, ${y}px, 0)`;
         } else {
           slot.el.style.top = `${y}px`;

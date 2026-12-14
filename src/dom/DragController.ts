@@ -99,7 +99,7 @@ export class DragController<Row = Record<string, unknown>> {
   private readonly handleHeaderPointerDown = (event: PointerEvent): void => {
     if (this.destroyed || event.button !== 0 || !this.opts.getColumnDraggable()) return;
     const target = event.target as HTMLElement | null;
-    if (!target || target.closest("[data-ut-resizer], [data-grid-interactive], input, button")) {
+    if (!target || target.closest("[data-ut-resizer], [data-ut-sort], [data-ut-filter], [data-grid-interactive], input, button")) {
       return;
     }
 

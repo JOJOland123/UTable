@@ -575,6 +575,51 @@ export interface FlashConfig {
   durationMs?: number;
 }
 
+/** 表格颜色主题模式 */
+export type GridTheme = "light" | "dark";
+
+/** 表头列筛选类型 */
+export type ColumnFilterType = "text" | "select" | "number";
+
+/** 列筛选下拉候选项 */
+export interface ColumnFilterOption {
+  /** 选项显示文案 */
+  label: string;
+  /** 选项匹配值 */
+  value: string | number | boolean;
+}
+
+/** 单列筛选激活值快照 */
+export interface ColumnFilterValue {
+  /** 筛选类型 */
+  type: ColumnFilterType;
+  /** 文本搜索关键词（type="text"） */
+  text?: string;
+  /** 文本匹配模式（默认 contains） */
+  textMode?: "contains" | "equals" | "startsWith";
+  /** 多选枚举勾选值（type="select"） */
+  selectedValues?: Array<string | number | boolean>;
+  /** 数值区间下限（type="number"，闭区间） */
+  min?: number | null;
+  /** 数值区间上限（type="number"，闭区间） */
+  max?: number | null;
+}
+
+/** 按 colId 索引的表头筛选状态集合 */
+export type ColumnFilterMap = Record<string, ColumnFilterValue>;
+
+/** 列定义上的表头筛选配置 */
+export interface ColumnFilterConfig<Row = Record<string, unknown>> {
+  /** 筛选面板类型（默认按 field 推断或为 'text'） */
+  type?: ColumnFilterType;
+  /** 输入框占位提示 */
+  placeholder?: string;
+  /** type='select' 时的固定选项；不传时自动从当前数据去重采集 */
+  options?: ColumnFilterOption[];
+  /** 自定义行级过滤谓词（优先于内置文本/枚举/区间比对） */
+  predicate?: (row: Row, value: ColumnFilterValue, col: ColumnDef<Row>) => boolean;
+}
+
 /** 列定义 */
 export interface ColumnDef<Row = Record<string, unknown>> {
   /** 列唯一标识 */
@@ -603,6 +648,8 @@ export interface ColumnDef<Row = Record<string, unknown>> {
   wrap?: boolean;
   /** 是否允许排序 */
   sortable?: boolean;
+  /** 表头列筛选配置（true 使用默认文本筛选，或传入详细配置对象） */
+  filter?: boolean | ColumnFilterConfig<Row>;
   /** 是否允许拖拽调节列宽 */
   resizable?: boolean;
   /** 是否允许拖拽调整列顺序 */
@@ -736,6 +783,12 @@ export interface GridEventMap<Row = Record<string, unknown>> {
     sorts: SortItem[];
     triggerColId: string;
     order: "asc" | "desc" | null;
+  }) => void;
+  /** 表头列筛选条件变化时触发 */
+  "filter-change": (payload: {
+    filters: ColumnFilterMap;
+    activeCount: number;
+    triggerColId: string | null;
   }) => void;
   /** 横向或纵向滚动位置变化触发 */
   "scroll": (payload: { scrollTop: number; scrollLeft: number }) => void;
@@ -873,6 +926,12 @@ export interface GridOptions<Row = Record<string, unknown>> {
   search?: boolean | SearchConfig;
   /** 单元格值更新/粘贴/撤销时短暂高亮闪烁提示 */
   flashChanges?: boolean | FlashConfig;
+  /** 颜色主题模式（'light' | 'dark'，默认 'light'） */
+  theme?: GridTheme;
+  /** 是否将表头筛选交由服务端处理（true 时仅派发 filter-change 不在本地过滤行） */
+  remoteFilter?: boolean;
+  /** 初始默认生效的表头筛选条件 */
+  defaultFilters?: ColumnFilterMap;
   /** 国际化文案覆盖 */
   locale?: Partial<GridLocale>;
 }
@@ -1122,6 +1181,18 @@ export interface GridInstance<Row = Record<string, unknown>> {
   setHighlightCrosshair(enabled: boolean): void;
   /** 读取当前底部状态栏统计快照 */
   getStatusBarSummary(): StatusBarSummary;
+  /** 动态切换浅色 / 暗黑主题 */
+  setTheme(theme: GridTheme): void;
+  /** 获取当前表格主题 */
+  getTheme(): GridTheme;
+  /** 设置或清除指定列的筛选条件（传 null 清除该列筛选） */
+  setFilter(colId: string, value: ColumnFilterValue | null): void;
+  /** 整体替换当前全部表头筛选条件 */
+  setFilters(filters: ColumnFilterMap): void;
+  /** 清除指定列或全部列的表头筛选条件 */
+  clearFilters(colId?: string): void;
+  /** 读取当前全部激活的表头筛选条件快照 */
+  getFilters(): ColumnFilterMap;
   /** 销毁表格实例并释放所有监听器、Observer、定时器与插件资源 */
   destroy(): void;
 }

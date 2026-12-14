@@ -24,7 +24,8 @@ interface PooledHeaderCell<Row> {
   checkboxHitEl: HTMLLabelElement | null;
   checkboxEl: HTMLInputElement | null;
   helpEl: HTMLSpanElement | null;
-  sortEl: HTMLSpanElement | null;
+  sortEl: HTMLButtonElement | null;
+  filterBtnEl: HTMLButtonElement | null;
   resizerEl: HTMLDivElement | null;
   customHost: HTMLDivElement | null;
   mountedKey: string | null;
@@ -40,6 +41,7 @@ export interface HeaderRendererOptions<Row> {
   grid: GridInstance<Row>;
   headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
   onSortClick?: (colId: string, shiftKey: boolean) => void;
+  onFilterClick?: (colId: string, anchorEl: HTMLElement) => void;
   onColumnResize?: (colId: string, nextWidth: number) => number | void;
   onToggleAllSelection?: () => void;
 }
@@ -48,6 +50,11 @@ const SORT_SVG_PATH =
   '<svg class="ut-sort-svg" viewBox="0 0 10 14" width="10" height="14" aria-hidden="true">' +
   '<path class="ut-sort-up" d="M5 2L8.5 5.5L7.55 6.45L5 3.9L2.45 6.45L1.5 5.5L5 2Z"/>' +
   '<path class="ut-sort-down" d="M5 12L1.5 8.5L2.45 7.55L5 10.1L7.55 7.55L8.5 8.5L5 12Z"/>' +
+  "</svg>";
+
+const FILTER_SVG_PATH =
+  '<svg class="ut-filter-svg" viewBox="0 0 14 14" width="12" height="12" aria-hidden="true">' +
+  '<path d="M2 3h10L8.2 7.5v3.2L5.8 12V7.5L2 3z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>' +
   "</svg>";
 
 function nextVisibleSibling(node: Node): Node | null {
@@ -68,6 +75,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
   private readonly grid: GridInstance<Row>;
   private readonly headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
   private readonly onSortClick?: (colId: string, shiftKey: boolean) => void;
+  private readonly onFilterClick?: (colId: string, anchorEl: HTMLElement) => void;
   private readonly onColumnResize?: (colId: string, nextWidth: number) => number | void;
   private readonly onToggleAllSelection?: () => void;
 
@@ -105,6 +113,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     this.grid = options.grid;
     this.headerCellClassName = options.headerCellClassName;
     this.onSortClick = options.onSortClick;
+    this.onFilterClick = options.onFilterClick;
     this.onColumnResize = options.onColumnResize;
     this.onToggleAllSelection = options.onToggleAllSelection;
 
@@ -158,6 +167,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       checkboxEl: null,
       helpEl: null,
       sortEl: null,
+      filterBtnEl: null,
       resizerEl: null,
       customHost: null,
       mountedKey: null,
@@ -206,6 +216,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     slot: PooledHeaderCell<Row>,
     col: ResolvedColumn<Row>,
     sortOrder: "asc" | "desc" | null,
+    isFiltered: boolean,
     selectionHeaderState: "none" | "indeterminate" | "all",
     isLastLeftFixed: boolean,
     isFirstRightFixed: boolean,
@@ -230,6 +241,8 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     }
 
     if (col.def.sortable) cls += " is-sortable";
+    if (col.def.filter) cls += " is-filterable";
+    if (isFiltered) cls += " is-filtered";
     if (col.def.type === "checkbox" || col.def.type === "radio") cls += " ut-header-cell--selector";
     if (sortOrder === "asc") cls += " is-sort-asc";
     else if (sortOrder === "desc") cls += " is-sort-desc";
@@ -326,14 +339,48 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
 
     if (col.def.sortable) {
       if (!slot.sortEl) {
-        slot.sortEl = document.createElement("span");
-        slot.sortEl.className = "ut-header-sort";
-        slot.sortEl.innerHTML = SORT_SVG_PATH;
-        el.appendChild(slot.sortEl);
+        const sortBtn = document.createElement("button");
+        sortBtn.type = "button";
+        sortBtn.className = "ut-header-sort";
+        sortBtn.dataset.utSort = "1";
+        sortBtn.dataset.gridInteractive = "1";
+        sortBtn.title = "排序（按住 Shift 支持多列排序）";
+        sortBtn.setAttribute("aria-label", "排序");
+        sortBtn.innerHTML = SORT_SVG_PATH;
+        slot.sortEl = sortBtn;
+        const anchor = slot.filterBtnEl ?? slot.resizerEl;
+        if (anchor) {
+          el.insertBefore(sortBtn, anchor);
+        } else {
+          el.appendChild(sortBtn);
+        }
       }
       slot.sortEl.style.display = "";
     } else if (slot.sortEl) {
       slot.sortEl.style.display = "none";
+    }
+
+    if (col.def.filter) {
+      if (!slot.filterBtnEl) {
+        const filterBtn = document.createElement("button");
+        filterBtn.type = "button";
+        filterBtn.className = "ut-header-filter-btn";
+        filterBtn.dataset.utFilter = "1";
+        filterBtn.dataset.gridInteractive = "1";
+        filterBtn.title = "列筛选";
+        filterBtn.setAttribute("aria-label", "列筛选");
+        filterBtn.innerHTML = FILTER_SVG_PATH;
+        slot.filterBtnEl = filterBtn;
+        if (slot.resizerEl) {
+          el.insertBefore(filterBtn, slot.resizerEl);
+        } else {
+          el.appendChild(filterBtn);
+        }
+      }
+      slot.filterBtnEl.style.display = "";
+      slot.filterBtnEl.classList.toggle("is-active", isFiltered);
+    } else if (slot.filterBtnEl) {
+      slot.filterBtnEl.style.display = "none";
     }
 
     if (col.def.resizable !== false) {
@@ -459,6 +506,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     leftSpacerWidth: number;
     rightSpacerWidth: number;
     sorts: readonly SortItem[];
+    activeFilterColIds?: ReadonlySet<string>;
     selectionHeaderState: "none" | "indeterminate" | "all";
     maxHeaderDepth?: number;
     leftGroups?: readonly HeaderGroupCell<Row>[];
@@ -475,6 +523,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       leftSpacerWidth,
       rightSpacerWidth,
       sorts,
+      activeFilterColIds,
       selectionHeaderState,
       maxHeaderDepth = 1,
       leftGroups = [],
@@ -549,6 +598,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         slot,
         col,
         sortMap.get(col.colId) ?? null,
+        Boolean(activeFilterColIds?.has(col.colId)),
         selectionHeaderState,
         i === leftCols.length - 1,
         false,
@@ -593,7 +643,15 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         this.centerByColId.set(col.colId, slot);
       }
       orderedCenterSlots[i] = slot;
-      this.bindSlot(slot, col, sortMap.get(col.colId) ?? null, selectionHeaderState, false, false);
+      this.bindSlot(
+        slot,
+        col,
+        sortMap.get(col.colId) ?? null,
+        Boolean(activeFilterColIds?.has(col.colId)),
+        selectionHeaderState,
+        false,
+        false,
+      );
     }
 
     let anchor: Node = this.rightSpacer;
@@ -708,6 +766,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         slot,
         col,
         sortMap.get(col.colId) ?? null,
+        Boolean(activeFilterColIds?.has(col.colId)),
         selectionHeaderState,
         false,
         i === 0,
@@ -724,9 +783,18 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     const target = event.target as HTMLElement | null;
     if (!target) return;
     if (target.closest("[data-ut-resizer]")) return;
+    const filterBtn = target.closest<HTMLElement>("[data-ut-filter]");
+    const sortBtn = target.closest<HTMLElement>("[data-ut-sort]");
     const cellEl = target.closest<HTMLElement>(".ut-header-cell");
     const colId = cellEl?.dataset.colId;
-    if (colId && this.onSortClick) {
+    if (!colId) return;
+    if (filterBtn) {
+      event.stopPropagation();
+      this.onFilterClick?.(colId, filterBtn);
+      return;
+    }
+    if (sortBtn && this.onSortClick) {
+      event.stopPropagation();
       this.onSortClick(colId, event.shiftKey);
     }
   };

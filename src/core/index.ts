@@ -8,6 +8,7 @@ export type {
   VisibleCenterRange,
 } from "./ColumnModel";
 export { FenwickTree } from "./FenwickTree";
+export { FilterModel } from "./FilterModel";
 export { GroupModel } from "./GroupModel";
 export { HistoryModel } from "./HistoryModel";
 export type {
@@ -32,6 +33,11 @@ export type {
   ClipboardCopyMode,
   ClipboardCopyParams,
   ColumnDef,
+  ColumnFilterConfig,
+  ColumnFilterMap,
+  ColumnFilterOption,
+  ColumnFilterType,
+  ColumnFilterValue,
   ColumnStateSnapshot,
   ContextMenuConfig,
   ContextMenuContext,
@@ -54,6 +60,7 @@ export type {
   GridOptions,
   GridPlugin,
   GridPluginContext,
+  GridTheme,
   GroupAggregator,
   GroupConfig,
   GroupRenderRow,

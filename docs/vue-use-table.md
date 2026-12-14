@@ -1,0 +1,112 @@
+# Vue 3 胶水层接入指南 (`useTable` / `UseTable`)
+
+UTable 提供轻量化、零额外三方 UI 依赖的 Vue 3.3+ 适配层（入口 `utable/vue`），遵循 `[Table, tableApi] = useTable(options)`（同时导出大写别名 `UseTable`）与 `<UTable />` 组件两种使用风格，通过 **池化 `<Teleport>` Portal** 将 Vue 插槽渲染进底层原生 DOM 行/列对象池中，实现「原生性能 + Vue 模板体验」。
+
+## 1. 安装与按需引入
+
+```ts
+import { UseTable, useTable, UTable } from "utable/vue";
+import type { VueColumnDef, UTableApi } from "utable/vue";
+import "utable/style.css";
+```
+
+## 2. 推荐用法：`const [Table, tableApi] = useTable(options)`（或 `UseTable`）
+
+支持完整 `Row` 泛型推导（内部已用 `NoInfer` 包裹 `options`，避免列回调引用 `tableApi` 时产生 TS 循环推断）：
+
+```vue
+<script setup lang="ts">
+import { useTable, type VueColumnDef } from "utable/vue";
+import "utable/style.css";
+
+interface EmployeeRow {
+  id: number;
+  empNo: string;
+  name: string;
+  department: string;
+  monthlySalary: number;
+}
+
+const columns: VueColumnDef<EmployeeRow>[] = [
+  { id: "select", type: "checkbox", title: "", width: 42, fixed: "left" },
+  { id: "expand", type: "expand", title: "详情", width: 54, fixed: "left" },
+  { id: "empNo", field: "empNo", title: "工号", width: 130, fixed: "left", sortable: true, filter: true },
+  {
+    id: "name",
+    field: "name",
+    title: "姓名（JSX/h 函数插槽）",
+    width: 150,
+    slots: {
+      default: ({ row, setValue, errors }) =>
+        h("input", {
+          value: row.name,
+          class: errors.name ? "is-err" : "",
+          onInput: (e: Event) => setValue("name", (e.target as HTMLInputElement).value),
+        }),
+    },
+  },
+  { id: "monthlySalary", field: "monthlySalary", title: "月薪", width: 130, sortable: true },
+  { id: "ops", field: "id", title: "操作", width: 120, fixed: "right", slots: { default: "ops" } },
+];
+
+const [Table, tableApi] = useTable<EmployeeRow>({
+  rowKey: "id",
+  rowHeight: 46,
+  api: async (params) => fetchEmployeePage(params),
+  beforeFetch: (params) => ({ ...params, pageSize: 50 }),
+  afterFetch: (res) => res.records,
+  columns,
+});
+</script>
+
+<template>
+  <button @click="() => tableApi.reload({ dept: 'arch' })">刷新</button>
+  <button @click="() => tableApi.setTheme('dark')">切换暗黑</button>
+
+  <Table @row-click="({ row }) => console.log(row.empNo)">
+    <template #ops="{ row }">
+      <button @click="tableApi.toggleRowExpand(row.id)">详情</button>
+    </template>
+    <template #expand-content="{ row }">
+      <div>档案备注：{{ row.name }} - ¥{{ row.monthlySalary }}</div>
+    </template>
+  </Table>
+</template>
+```
+
+## 3. 组件直接用法（`<UTable v-model="rows" />`）
+
+也可直接将 `<UTable />` 当标准受控组件使用，支持 `v-model` 双向同步（内部带回写防回弹与 `deep: 1` 浅层追踪，避免深字段 diff 开销）：
+
+```vue
+<UTable
+  ref="tableRef"
+  v-model="rows"
+  row-key="id"
+  :columns="columns"
+  :theme="theme"
+  @selection-change="handleSelect"
+>
+  <template #ops="{ row }">...</template>
+  <template #expand="{ row }">...</template>
+  <template #row-before="{ row }">...</template>
+  <template #row-after="{ row }">...</template>
+</UTable>
+```
+
+## 4. `UTableApi`（别名 `TableApi`）核心方法清单
+
+| 分类 | 方法 / 响应式属性 |
+| :--- | :--- |
+| 响应式状态 | `state`、`loading`、`selectedKeys`、`selectedRows` |
+| 配置与生命周期 | `setState()`、`setProps()`、`reload(params?)`、`setLoading(bool)`、`getGrid()` / `getTableInstance()` |
+| 数据与差量 | `getDataSource()`、`setData(rows)`、`insert()`、`remove()`、`updateRow()`、`applyTransaction()`、`getRecordset()`、`revertData()`、`refreshRows()` |
+| 列配置 | `setTableColumns(cols)`、`getColumnState()`、`applyColumnState()` |
+| 选择态 | `getSelectRowKeys()`、`getSelectRows()`、`getSelectionState()`、`setSelectedRowKeys()`、`clearSelectedRowKeys()`、`toggleAllSelection()`、`getRadioRowKey()`、`getRadioRow()`、`setRadioRowKey()` |
+| 筛选 / 校验 / 交互 | `setFilter()`、`setFilters()`、`clearFilters()`、`getFilters()`、`validate()`、`clearValidation()`、`getValidationErrors()`、`undo()`、`redo()`、`openSearch()`、`closeSearch()`、`scrollToCell()`、`toggleMaximize()`、`getExportData()`、`toggleRowExpand()`、`expandAllRows()`、`collapseAllRows()`、`toggleTreeNode()`、`expandAllTreeNodes()`、`collapseAllTreeNodes()`、`setPinnedTopRows()`、`setPinnedBottomRows()`、`setTheme()`、`getTheme()` |
+
+## 5. 插槽池化与性能优化机制 (`createVuePortalPool`)
+
+- 当某列配置了 Vue 插槽（`slots.default` / `slots.header` 或 `#<colId>` / `#<field>`），底层通过 `reuseOnRecycle: true` 复用单元格容器对应的 `<Teleport>`：纵向/横向虚拟滚动切换绑定行时**仅更新该格自己的 `ShallowRef` 参数**，不会卸载重建 `<Teleport>`，其余单元格保持零重绘。
+- 任意 Vue 自定义单元格子组件内部还可调用 `useTableContext<Row>()` 直接获取所属 `UTableApi`。
+- 本地可运行 [playground/vue-demo.html](file:///E:/owner/UTable/playground/vue-demo.html) 体验 `UseTable` 交互与实时 **50,000 × 500** 性能压测。

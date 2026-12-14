@@ -50,59 +50,89 @@ export class SearchModel<Row = Record<string, unknown>> {
     const cols = params.columns;
     const allowFormatterOnNoField = cols.length <= 60;
 
-    // 预筛参与检索的列，避免 500 列纯派生派生格在 5 万行上触发千万次 formatter 调用
-    const searchableCols: ResolvedColumn<Row>[] = [];
+    // 预筛并展平列存取描述符，避免 5 万×500 列内层循环重复解引用与点路径检测
+    interface SearchableColMeta<R> {
+      colId: string;
+      field?: string;
+      directKey: string | null;
+      extraDirectKeys: Array<{ field: string; directKey: string | null }> | null;
+      formatter?: ResolvedColumn<R>["def"]["formatter"];
+    }
+    const searchableCols: SearchableColMeta<Row>[] = [];
     for (let c = 0; c < cols.length; c++) {
       const col = cols[c]!;
-      if (col.def.type) continue;
-      if (col.def.field || (col.def.fields && col.def.fields.length > 0)) {
-        searchableCols.push(col);
-      } else if (allowFormatterOnNoField && col.def.formatter) {
-        searchableCols.push(col);
+      const def = col.def;
+      if (def.type) continue;
+      const field = def.field;
+      const hasFields = Boolean(def.fields && def.fields.length > 0);
+      if (!field && !hasFields && !(allowFormatterOnNoField && def.formatter)) {
+        continue;
       }
+      let extraDirectKeys: Array<{ field: string; directKey: string | null }> | null = null;
+      if (def.fields && def.fields.length > 0) {
+        extraDirectKeys = [];
+        for (let f = 0; f < def.fields.length; f++) {
+          const ef = def.fields[f]!;
+          if (ef !== field) {
+            extraDirectKeys.push({ field: ef, directKey: ef.includes(".") ? null : ef });
+          }
+        }
+        if (extraDirectKeys.length === 0) extraDirectKeys = null;
+      }
+      searchableCols.push({
+        colId: col.colId,
+        field,
+        directKey: field ? (field.includes(".") ? null : field) : null,
+        extraDirectKeys,
+        formatter: def.formatter,
+      });
     }
 
     const totalRows = params.getRowCount();
+    const colLen = searchableCols.length;
     outer: for (let r = 0; r < totalRows; r++) {
       const item = params.getItemAtRenderIndex(r);
       if (!item) continue;
       const { row, rowKey, dataIndex } = item;
+      const record = row as Record<string, unknown>;
 
-      for (let c = 0; c < searchableCols.length; c++) {
-        const col = searchableCols[c]!;
-        let matchedField = col.def.field;
+      for (let c = 0; c < colLen; c++) {
+        const meta = searchableCols[c]!;
+        let matchedField = meta.field;
         let hit = false;
 
-        if (col.def.field) {
-          const rawVal = getValueByPath(row, col.def.field);
-          const text = col.def.formatter
-            ? col.def.formatter({ value: rawVal, row, rowIndex: dataIndex })
-            : rawVal !== undefined && rawVal !== null
-              ? String(rawVal)
-              : "";
-          if (text) {
+        if (meta.field) {
+          const rawVal = meta.directKey !== null ? record[meta.directKey] : getValueByPath(row, meta.field);
+          if (meta.formatter) {
+            const text = meta.formatter({ value: rawVal, row, rowIndex: dataIndex });
+            if (text) {
+              const hay = caseSensitive ? text : text.toLowerCase();
+              if (hay.includes(needle)) hit = true;
+            }
+          } else if (rawVal !== undefined && rawVal !== null) {
+            const text = String(rawVal);
             const hay = caseSensitive ? text : text.toLowerCase();
             if (hay.includes(needle)) hit = true;
           }
-        } else if (col.def.formatter) {
-          const text = col.def.formatter({ value: undefined, row, rowIndex: dataIndex });
+        } else if (meta.formatter) {
+          const text = meta.formatter({ value: undefined, row, rowIndex: dataIndex });
           if (text) {
             const hay = caseSensitive ? text : text.toLowerCase();
             if (hay.includes(needle)) hit = true;
           }
         }
 
-        if (!hit && col.def.fields) {
-          for (let f = 0; f < col.def.fields.length; f++) {
-            const extraField = col.def.fields[f]!;
-            if (extraField === col.def.field) continue;
-            const extraVal = getValueByPath(row, extraField);
+        if (!hit && meta.extraDirectKeys) {
+          const extras = meta.extraDirectKeys;
+          for (let f = 0; f < extras.length; f++) {
+            const ex = extras[f]!;
+            const extraVal = ex.directKey !== null ? record[ex.directKey] : getValueByPath(row, ex.field);
             if (extraVal === undefined || extraVal === null) continue;
             const str = String(extraVal);
             const hay = caseSensitive ? str : str.toLowerCase();
             if (hay.includes(needle)) {
               hit = true;
-              matchedField = extraField;
+              matchedField = ex.field;
               break;
             }
           }
@@ -112,10 +142,10 @@ export class SearchModel<Row = Record<string, unknown>> {
           this.matches.push({
             rowKey,
             renderIndex: r,
-            colId: col.colId,
+            colId: meta.colId,
             field: matchedField,
           });
-          this.matchSet.add(makeMatchKey(rowKey, col.colId));
+          this.matchSet.add(makeMatchKey(rowKey, meta.colId));
           if (this.matches.length >= maxMatches) {
             this.truncated = true;
             break outer;

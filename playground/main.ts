@@ -6,6 +6,7 @@ import type {
   ColumnDef,
   ColumnStateSnapshot,
   GridInstance,
+  GridTheme,
   HistorySnapshot,
   RowKey,
 } from "../src";
@@ -76,10 +77,13 @@ const optStripe = document.getElementById("opt-stripe") as HTMLInputElement | nu
 const optRowGap = document.getElementById("opt-row-gap") as HTMLInputElement | null;
 const optSelectOnRow = document.getElementById("opt-select-on-row") as HTMLInputElement | null;
 const optPinnedTop = document.getElementById("opt-pinned-top") as HTMLInputElement | null;
+const optPinnedBottom = document.getElementById("opt-pinned-bottom") as HTMLInputElement | null;
+const optRowBefore = document.getElementById("opt-row-before") as HTMLInputElement | null;
 const optRowAfter = document.getElementById("opt-row-after") as HTMLInputElement | null;
 const optScrollbarXPos = document.getElementById("opt-scrollbar-x-pos") as HTMLSelectElement | null;
 const optPeopleGrouping = document.getElementById("opt-people-grouping") as HTMLSelectElement | null;
 const optCrosshair = document.getElementById("opt-crosshair") as HTMLInputElement | null;
+const btnThemeToggle = document.getElementById("btn-theme-toggle") as HTMLButtonElement | null;
 const btnValidate = document.getElementById("btn-validate");
 const btnUndo = document.getElementById("btn-undo") as HTMLButtonElement | null;
 const btnRedo = document.getElementById("btn-redo") as HTMLButtonElement | null;
@@ -115,8 +119,11 @@ let stripeEnabled = true;
 let rowGapEnabled = false;
 let selectOnRowClick = false;
 let pinnedTopEnabled = false;
+let pinnedBottomEnabled = false;
+let rowBeforeEnabled = false;
 let rowAfterEnabled = false;
 let crosshairEnabled = true;
+let currentTheme: GridTheme = "light";
 let nextManualId = 100000;
 let savedColState: ColumnStateSnapshot[] | null = null;
 
@@ -264,9 +271,14 @@ function buildColumns(colCount: number): ColumnDef<PersonProfileRow>[] {
         {
           id: "employeeNo",
           field: "employeeNo",
+          fields: ["employeeNo", "department", "jobTitle"],
           title: "工号 / 部门 / 岗位性质",
           width: 204,
           sortable: true,
+          filter: {
+            type: "text",
+            placeholder: "工号 / 部门 / 岗位...",
+          },
           headerRenderer: createStackedHeaderRenderer(["员工工号", "岗位 / 所属部门", "用工性质"]),
           cellRenderer: personCardRenderer,
         },
@@ -285,6 +297,16 @@ function buildColumns(colCount: number): ColumnDef<PersonProfileRow>[] {
           title: "档案号 / 办公模式",
           width: 132,
           sortable: true,
+          filter: {
+            type: "select",
+            options: [
+              { label: "现场办公", value: "现场办公" },
+              { label: "混合协作", value: "混合协作" },
+              { label: "每周远程两天", value: "每周远程两天" },
+              { label: "跨城支持", value: "跨城支持" },
+            ],
+            predicate: (row, val) => Boolean(val.selectedValues?.includes(row.workMode)),
+          },
           headerRenderer: createStackedHeaderRenderer(["档案编号", "办公协作模式"]),
           cellRenderer: archiveWorkModeRenderer,
         },
@@ -337,6 +359,7 @@ function buildColumns(colCount: number): ColumnDef<PersonProfileRow>[] {
           fields: ["monthlySalary", "currency", "baseSalary"],
           title: "月薪 / 币种 / 基本薪资",
           width: 186,
+          filter: { type: "number" },
           titleHelp: "修改月薪或基本薪资会实时触发同行浮动占比列与右侧汇总列联动重算",
           headerRenderer: createStackedHeaderRenderer(["月度总包 / 币种", "基本薪资（联动浮动）"]),
           cellRenderer: inlineCompensationRenderer,
@@ -417,6 +440,18 @@ function buildColumns(colCount: number): ColumnDef<PersonProfileRow>[] {
       width: 168,
       fixed: "right",
       sortable: true,
+      filter: {
+        type: "select",
+        options: [
+          { label: "正式在职", value: "ACTIVE" },
+          { label: "试用期中", value: "PROBATION" },
+          { label: "晋升评审", value: "REVIEWING" },
+          { label: "活水转岗", value: "TRANSFERRING" },
+          { label: "重点关注", value: "URGENT_CARE" },
+          { label: "已办理离任", value: "ALUMNI" },
+        ],
+        predicate: (row, val) => Boolean(val.selectedValues?.includes(row.memberStatus)),
+      },
       cellRenderer: statusSalaryRenderer,
       summary: (rows) => {
         let total = 0;
@@ -775,6 +810,14 @@ function bindRangeClipboardEvents<Row>(instance: GridInstance<Row>): void {
       setLog(`search-change -> "${res.query}" 命中 ${idx} / ${res.total}${suffix}`);
     }
   });
+
+  instance.on("filter-change", ({ activeCount, triggerColId }) => {
+    setLog(
+      activeCount > 0
+        ? `filter-change -> 列 ${triggerColId ?? "all"} 更新，当前生效 ${activeCount} 个列筛选（匹配 ${instance.getData().length.toLocaleString()} 行）`
+        : "filter-change -> 已清除全部列筛选，恢复全量数据",
+    );
+  });
 }
 
 function mountBenchmark(rowCount: number, colCount: number, regenerateData = true): void {
@@ -828,6 +871,23 @@ function mountBenchmark(rowCount: number, colCount: number, regenerateData = tru
         },
       ]
     : [];
+  const pinnedBottomNoticeRows: PersonProfileRow[] = pinnedBottomEnabled
+    ? [
+        {
+          ...createManualPersonRow(990002),
+          employeeNo: "BENCH-置底基线",
+          department: "预算核算基准线",
+          employmentType: "置底对照",
+          archiveCode: "PIN-BOT-01",
+          workMode: "置底固定",
+          fullName: "年度目标基准",
+          monthlySalary: 25000,
+          baseSalary: 20000,
+          bio: "永久置底固定行（pinnedBottomRows）：位于滚动表体下方与自动汇总行上方。",
+          memberStatus: "ACTIVE",
+        },
+      ]
+    : [];
 
   updateValidateButtonState(0);
 
@@ -843,13 +903,28 @@ function mountBenchmark(rowCount: number, colCount: number, regenerateData = tru
       stripe: stripeEnabled,
       highlightCurrentRow: true,
       border: borderMode,
+      theme: currentTheme,
       pinnedTopRows: pinnedNoticeRows,
+      pinnedBottomRows: pinnedBottomNoticeRows,
       showSummary: true,
       summaryLabel: "全员汇总",
       expandable: {
         height: "auto",
         renderer: expandRenderer,
       },
+      getRowBefore: rowBeforeEnabled
+        ? (row) => ({
+            height: 24,
+            renderer: {
+              mount(el) {
+                const div = document.createElement("div");
+                div.className = "ut-row-after-strip";
+                div.textContent = `行前提示（getRowBefore）：#${row.id} ${row.department} · ${row.employmentType}`;
+                el.replaceChildren(div);
+              },
+            },
+          })
+        : undefined,
       getRowAfter: rowAfterEnabled
         ? () => ({
             height: 28,
@@ -993,6 +1068,7 @@ function mountTreeScene(regenerateData = false): void {
       stripe: stripeEnabled,
       highlightCurrentRow: true,
       border: borderMode,
+      theme: currentTheme,
       showSummary: true,
       summaryLabel: "组织汇总",
       selection: {
@@ -1207,6 +1283,7 @@ function mountShowcaseScene(): void {
     rowHeight: 58,
     stripe: stripeEnabled,
     border: borderMode,
+    theme: currentTheme,
     showSummary: true,
     summaryLabel: "本页汇总",
     scrollbarXPosition: scrollbarXPosOption,
@@ -1756,11 +1833,30 @@ if (container) {
       mountBenchmark(currentRows, currentCols, false);
     }
   });
+  optPinnedBottom?.addEventListener("change", () => {
+    pinnedBottomEnabled = optPinnedBottom.checked;
+    if (currentScene === "people") {
+      mountBenchmark(currentRows, currentCols, false);
+    }
+  });
+  optRowBefore?.addEventListener("change", () => {
+    rowBeforeEnabled = optRowBefore.checked;
+    if (currentScene === "people") {
+      mountBenchmark(currentRows, currentCols, false);
+    }
+  });
   optRowAfter?.addEventListener("change", () => {
     rowAfterEnabled = optRowAfter.checked;
     if (currentScene === "people") {
       mountBenchmark(currentRows, currentCols, false);
     }
+  });
+  btnThemeToggle?.addEventListener("click", () => {
+    currentTheme = currentTheme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = currentTheme;
+    btnThemeToggle.textContent = currentTheme === "dark" ? "浅色模式" : "暗黑模式";
+    getActiveGrid()?.setTheme(currentTheme);
+    setLog(`setTheme -> 已切换至${currentTheme === "dark" ? "暗黑" : "浅色"}主题`);
   });
   optScrollbarXPos?.addEventListener("change", () => {
     scrollbarXPosOption = optScrollbarXPos.value === "top" ? "top" : "bottom";

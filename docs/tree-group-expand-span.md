@@ -1,0 +1,90 @@
+# 树形结构、多级分组聚合、展开行与三区跨行合并
+
+## 1. 树形表格 (`tree`)
+
+支持嵌套 `children` 树状结构展平虚拟化，折叠/展开仅局部重组展平索引，依然享受双向虚拟滚动，同时支持多选父子联动（`cascadeSelection`）与节点跨级拖拽放置。
+
+```ts
+{
+  columns: [
+    { id: "check", type: "checkbox", title: "", width: 42, fixed: "left" },
+    { id: "orgName", field: "orgName", title: "组织/成员", width: 220 },
+  ],
+  data: treeData,
+  getRowKey: (row) => row.id,
+  tree: {
+    childrenField: "children",
+    treeColId: "orgName",
+    indentSize: 18,
+    defaultExpandAll: false,
+    defaultExpandedKeys: ["root-1"],
+    cascadeSelection: true,
+    hasChildren: (row) => Boolean(row.hasChild || row.children?.length),
+  },
+}
+```
+
+- 常用 API：`toggleTreeNode(rowKey, expanded?)`、`expandAllTreeNodes()`、`collapseAllTreeNodes()`、`getExpandedTreeKeys()`
+- 事件监听：`tree-expand-change`
+
+## 2. 多级分组聚合与吸顶组头 (`grouping`)
+
+基于 `GroupModel` 实现多字段层层分组、小计聚合与纵向滚动时 $O(\log G)$ 二分查找当前所属组头并自动吸顶展示。
+
+```ts
+grouping: {
+  fields: ["department", "memberStatus"],
+  defaultExpandAll: true,
+  stickyGroupHeader: true,
+  aggregators: {
+    monthlySalary: "sum", // 内置支持 "sum" | "avg" | "count" | "min" | "max"
+    avgTenure: (rows) => Math.round(rows.reduce((a, r) => a + r.tenureYears, 0) / rows.length),
+  },
+}
+```
+
+- 常用 API：`setGrouping(config | null)`、`toggleGroup(groupKey, expanded?)`、`expandAllGroups()`、`collapseAllGroups()`
+- 事件监听：`group-expand-change`
+
+## 3. 行展开详情 (`expandable`)
+
+展开行在虚拟列表层中作为独立通道插入，默认采用自适应高度，展开/收起原地向下方顺延，不影响目标数据行自身位置与固定列高度隔离。
+
+```ts
+{
+  columns: [
+    { id: "exp", type: "expand", title: "详情", width: 52, fixed: "left" },
+    // ...
+  ],
+  expandable: {
+    height: "auto",
+    accordion: false,
+    rowExpandable: (row) => !row.archived,
+    renderer: {
+      mount(container, { row }) {
+        container.textContent = `档案详情：${row.fullName}（${row.bio}）`;
+      },
+    },
+  },
+}
+```
+
+- 常用 API：`toggleRowExpand(rowKey, expanded?)`、`expandAllRows()`、`collapseAllRows()`、`getExpandedRowKeys()`
+- Vue 3 中只需使用 `#expand-content="{ row }"` 模板插槽即可自动挂载。
+
+## 4. 左/中/右三区独立跨行合并层 (`spanMethod`)
+
+`SpanLayerRenderer` 为左固定区、中间滚动区与右固定区分别建立独立挂载层，避免固定列合并格与中间区域横向滚动互相错位或穿透覆盖。
+
+```ts
+spanMethod: ({ rowIndex, colId }) => {
+  if (colId === "department" && rowIndex % 2 === 0) {
+    return { rowspan: 2, colspan: 2 };
+  }
+  if (colId === "archiveCode") {
+    return { rowspan: 0, colspan: 0 }; // 被前面合并覆盖的格子返回 0
+  }
+}
+```
+
+> 底层约束：跨区域（例如从左固定区跨越到中间滚动区）不建议强行合并，保证三区独立视觉一致性。

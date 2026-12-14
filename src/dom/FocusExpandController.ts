@@ -34,6 +34,8 @@ interface ActiveZoomState {
   prevCellTransform: string;
   prevRowHeight: string;
   prevRowOverflow: string;
+  prevRowTransform: string;
+  prevRowTop: string;
 }
 
 /**
@@ -330,6 +332,8 @@ export class FocusExpandController<Row = Record<string, unknown>> {
       prevCellTransform: cell.style.transform,
       prevRowHeight: row ? row.style.height : "",
       prevRowOverflow: row ? row.style.overflow : "",
+      prevRowTransform: row ? row.style.transform : "",
+      prevRowTop: row ? row.style.top : "",
     };
 
     if (row) {
@@ -338,6 +342,14 @@ export class FocusExpandController<Row = Record<string, unknown>> {
       // 锁死所属数据行当前像素高度，防止单格增高撑动同行或挤压下一行
       row.style.height = `${origRowH}px`;
       row.style.overflow = "visible";
+      // 临时剥离行的 transform 合成层上下文，避免同行非固定单元格层级压过固定列与 Span 合并层
+      const tfMatch = /^translate3d\(\s*0(?:px)?,\s*([-\d.]+)px,\s*0(?:px)?\)$/.exec(
+        row.style.transform.trim(),
+      );
+      if (tfMatch) {
+        row.style.transform = "none";
+        row.style.top = `${tfMatch[1]!}px`;
+      }
     }
     if (zone) {
       zone.dataset.utFocusZone = "1";
@@ -439,6 +451,15 @@ export class FocusExpandController<Row = Record<string, unknown>> {
       row.classList.remove("is-focus-expanding");
       row.style.height = state.prevRowHeight;
       row.style.overflow = state.prevRowOverflow;
+      if (state.prevRowTransform.startsWith("translate3d(")) {
+        const liveTop = Number.parseFloat(row.style.top);
+        row.style.transform = Number.isNaN(liveTop)
+          ? state.prevRowTransform
+          : `translate3d(0, ${liveTop}px, 0)`;
+      } else {
+        row.style.transform = state.prevRowTransform;
+      }
+      row.style.top = state.prevRowTop;
     }
     if (zone) {
       delete zone.dataset.utFocusZone;
