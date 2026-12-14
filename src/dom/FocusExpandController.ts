@@ -14,7 +14,11 @@ interface NormalizedFocusConfig {
   readonly: boolean;
   editable: boolean;
   onlyWhenOverflow: boolean;
+  ignoreOutsideSelector?: string;
 }
+
+const DEFAULT_EXTERNAL_POPOVER_SELECTOR =
+  "[data-ut-focus-keep], .el-popper, .el-select-dropdown, .el-picker-panel, .el-cascader__dropdown, .ant-select-dropdown, .ant-picker-dropdown, [data-floating-ui-portal], [role='listbox'], [role='dialog']";
 
 interface ActiveZoomState {
   cell: HTMLElement;
@@ -88,6 +92,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
       readonly: cObj?.readonly ?? gObj?.readonly ?? true,
       editable: cObj?.editable ?? gObj?.editable ?? true,
       onlyWhenOverflow: cObj?.onlyWhenOverflow ?? gObj?.onlyWhenOverflow ?? true,
+      ignoreOutsideSelector: cObj?.ignoreOutsideSelector ?? gObj?.ignoreOutsideSelector,
     };
   }
 
@@ -125,10 +130,20 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     this.expandCell(cell, cfg, "focus", target);
   };
 
+  private isTargetProtected(target: EventTarget | null): boolean {
+    if (!this.activeZoom || !(target instanceof Node)) return false;
+    if (this.activeZoom.cell.contains(target)) return true;
+    const el = target instanceof Element ? target : target.parentElement;
+    if (!el) return false;
+    const cfg = this.resolveConfig(this.activeZoom.cell.dataset.colId);
+    const customSel = cfg?.ignoreOutsideSelector;
+    if (el.closest(DEFAULT_EXTERNAL_POPOVER_SELECTOR)) return true;
+    return Boolean(customSel && el.closest(customSel));
+  }
+
   private readonly handleFocusOut = (event: FocusEvent): void => {
     if (!this.activeZoom || this.activeZoom.trigger !== "focus") return;
-    const next = event.relatedTarget as Node | null;
-    if (next && this.activeZoom.cell.contains(next)) return;
+    if (this.isTargetProtected(event.relatedTarget)) return;
     this.restoreExpand();
   };
 
@@ -405,8 +420,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
 
   private readonly handleDocumentPointerDown = (event: PointerEvent): void => {
     if (!this.activeZoom) return;
-    const target = event.target as Node | null;
-    if (target && this.activeZoom.cell.contains(target)) return;
+    if (this.isTargetProtected(event.target)) return;
     this.restoreExpand();
   };
 

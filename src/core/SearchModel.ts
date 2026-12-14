@@ -110,7 +110,7 @@ export class SearchModel<Row = Record<string, unknown>> {
               if (hay.includes(needle)) hit = true;
             }
           } else if (rawVal !== undefined && rawVal !== null) {
-            const text = String(rawVal);
+            const text = typeof rawVal === "string" ? rawVal : String(rawVal);
             const hay = caseSensitive ? text : text.toLowerCase();
             if (hay.includes(needle)) hit = true;
           }

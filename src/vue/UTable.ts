@@ -14,15 +14,18 @@ import {
   type Slots,
   type VNodeChild,
 } from "vue";
-import type {
-  ColumnDef,
-  ExpandConfig,
-  FullWidthRenderParams,
-  FullWidthRowConfig,
-  GridEventMap,
-  GridInstance,
-  GridOptions,
-  RowKey,
+import {
+  mergeLocale,
+  type ColumnDef,
+  type ExpandConfig,
+  type FullWidthRenderParams,
+  type FullWidthRowConfig,
+  type GridEventMap,
+  type GridInstance,
+  type GridLocale,
+  type GridOptions,
+  type GroupConfig,
+  type RowKey,
 } from "../core";
 import { getValueByPath } from "../core/utils";
 import { createGrid } from "../dom";
@@ -126,10 +129,6 @@ export const UTable = defineComponent({
       type: Object as PropType<UTableApi<Record<string, unknown>>>,
       default: undefined,
     },
-    modelValue: {
-      type: Array as PropType<Record<string, unknown>[]>,
-      default: undefined,
-    },
     data: {
       type: [Array, Object, Function] as PropType<UTableProps<Record<string, unknown>>["data"]>,
       default: undefined,
@@ -145,6 +144,21 @@ export const UTable = defineComponent({
     },
     height: { type: [Number, String] as PropType<number | "auto">, default: undefined },
     theme: { type: String as PropType<"light" | "dark">, default: undefined },
+    stripe: { type: Boolean, default: undefined },
+    border: {
+      type: String as PropType<"full" | "inner" | "outer" | "none">,
+      default: undefined,
+    },
+    highlightCrosshair: { type: Boolean, default: undefined },
+    scrollbarXPosition: { type: String as PropType<"bottom" | "top">, default: undefined },
+    grouping: {
+      type: Object as PropType<GroupConfig<Record<string, unknown>>>,
+      default: undefined,
+    },
+    locale: {
+      type: Object as PropType<Partial<GridLocale>>,
+      default: undefined,
+    },
     loading: { type: Boolean, default: undefined },
     pinnedTopRows: {
       type: Array as PropType<Record<string, unknown>[]>,
@@ -156,7 +170,6 @@ export const UTable = defineComponent({
     },
   },
   emits: [
-    "update:modelValue",
     "row-click",
     "cell-click",
     "selection-change",
@@ -187,7 +200,6 @@ export const UTable = defineComponent({
 
     let grid: GridInstance<Record<string, unknown>> | null = null;
     const eventCleanups: Array<() => void> = [];
-    let internalEchoData: Record<string, unknown>[] | null = null;
 
     const getMergedOptions = (): UTableProps<Record<string, unknown>> => {
       const apiState = activeApi.state.value;
@@ -196,12 +208,17 @@ export const UTable = defineComponent({
         ...(attrs as Partial<UTableProps<Record<string, unknown>>>),
       };
       if (props.data !== undefined) merged.data = props.data;
-      if (props.modelValue !== undefined) merged.modelValue = props.modelValue;
       if (props.columns !== undefined) merged.columns = props.columns;
       if (props.rowKey !== undefined) merged.rowKey = props.rowKey;
       if (props.getRowKey !== undefined) merged.getRowKey = props.getRowKey;
       if (props.height !== undefined) merged.height = props.height;
       if (props.theme !== undefined) merged.theme = props.theme;
+      if (props.stripe !== undefined) merged.stripe = props.stripe;
+      if (props.border !== undefined) merged.border = props.border;
+      if (props.highlightCrosshair !== undefined) merged.highlightCrosshair = props.highlightCrosshair;
+      if (props.scrollbarXPosition !== undefined) merged.scrollbarXPosition = props.scrollbarXPosition;
+      if (props.grouping !== undefined) merged.grouping = props.grouping;
+      if (props.locale !== undefined) merged.locale = props.locale;
       if (props.loading !== undefined) merged.loading = props.loading;
       if (props.pinnedTopRows !== undefined) merged.pinnedTopRows = props.pinnedTopRows;
       if (props.pinnedBottomRows !== undefined) merged.pinnedBottomRows = props.pinnedBottomRows;
@@ -209,16 +226,8 @@ export const UTable = defineComponent({
     };
 
     const resolveRows = (opts: UTableProps<Record<string, unknown>>): Record<string, unknown>[] => {
-      if (opts.modelValue !== undefined) return opts.modelValue;
       if (opts.data !== undefined) return toValue(opts.data);
       return [];
-    };
-
-    const emitModelSync = (): void => {
-      if (!grid) return;
-      const next = grid.getData();
-      internalEchoData = next;
-      emit("update:modelValue", next);
     };
 
     const bindForwardEvent = <K extends keyof GridEventMap<Record<string, unknown>>>(
@@ -244,7 +253,6 @@ export const UTable = defineComponent({
         getRowKey: _gk,
         columns: rawCols,
         data: _d,
-        modelValue: _mv,
         api: _api,
         immediate: _imm,
         searchInfo: _si,
@@ -316,12 +324,22 @@ export const UTable = defineComponent({
         }
       }
 
+      const emptySlot = slots.empty;
+      const emptyRenderer = emptySlot
+        ? restOpts.emptyRenderer ??
+          portalPool.createAdapter<{
+            filtered: boolean;
+            grid: GridInstance<Record<string, unknown>>;
+          }>((p) => emptySlot(p as unknown as Record<string, unknown>))
+        : restOpts.emptyRenderer;
+
       return {
         ...restOpts,
         columns,
         data: resolveRows(opts),
         getRowKey: buildRowKeyResolver(opts),
         expandable,
+        emptyRenderer,
         getRowBefore,
         getRowAfter,
       };
@@ -339,18 +357,18 @@ export const UTable = defineComponent({
       bindForwardEvent(instance, "cell-click");
       bindForwardEvent(instance, "selection-change", () => activeApi.syncSelectionFromGrid());
       bindForwardEvent(instance, "radio-change", () => activeApi.syncSelectionFromGrid());
-      bindForwardEvent(instance, "row-change", () => emitModelSync());
+      bindForwardEvent(instance, "row-change");
       bindForwardEvent(instance, "sort-change");
       bindForwardEvent(instance, "filter-change");
       bindForwardEvent(instance, "scroll");
       bindForwardEvent(instance, "range-selection-change");
       bindForwardEvent(instance, "copy");
-      bindForwardEvent(instance, "paste", () => emitModelSync());
+      bindForwardEvent(instance, "paste");
       bindForwardEvent(instance, "tree-expand-change");
       bindForwardEvent(instance, "expand-change");
       bindForwardEvent(instance, "validation-change");
       bindForwardEvent(instance, "column-reorder");
-      bindForwardEvent(instance, "row-drag-end", () => emitModelSync());
+      bindForwardEvent(instance, "row-drag-end");
       bindForwardEvent(instance, "row-resize");
       bindForwardEvent(instance, "group-expand-change");
       bindForwardEvent(instance, "history-change");
@@ -364,13 +382,32 @@ export const UTable = defineComponent({
             const cols = toValue(patch.columns);
             grid.setColumns(convertVueColumns(cols, portalPool, slots));
           }
-          if (patch.modelValue !== undefined) {
-            grid.setData(patch.modelValue);
-          } else if (patch.data !== undefined) {
+          if (patch.data !== undefined) {
             grid.setData(toValue(patch.data));
           }
           if (patch.theme !== undefined) {
             grid.setTheme(patch.theme);
+          }
+          if ("height" in patch) {
+            grid.setHeight(patch.height);
+          }
+          if (patch.stripe !== undefined) {
+            grid.setStripe(patch.stripe);
+          }
+          if (patch.border !== undefined) {
+            grid.setBorder(patch.border);
+          }
+          if (patch.highlightCrosshair !== undefined) {
+            grid.setHighlightCrosshair(patch.highlightCrosshair);
+          }
+          if (patch.scrollbarXPosition !== undefined) {
+            grid.setScrollbarXPosition(patch.scrollbarXPosition);
+          }
+          if (patch.grouping !== undefined) {
+            grid.setGrouping(patch.grouping);
+          }
+          if (patch.locale !== undefined) {
+            grid.setLocale(patch.locale);
           }
           if (patch.pinnedTopRows !== undefined) {
             grid.setPinnedTopRows(patch.pinnedTopRows);
@@ -389,22 +426,16 @@ export const UTable = defineComponent({
       }
     });
 
+    // 纯单向数据流：仅追踪数据数组引用或 getter 返回值（O(1)，无 deep 遍历），内部变更通过 tableApi / getRecordset 读取
     watch(
       () => {
-        const mv = props.modelValue;
-        if (mv !== undefined) return mv;
         const d = props.data ?? activeApi.state.value.data;
         return d ? toValue(d) : undefined;
       },
       (nextRows) => {
         if (!grid || nextRows === undefined) return;
-        if (nextRows === internalEchoData) {
-          internalEchoData = null;
-          return;
-        }
         grid.setData(nextRows);
       },
-      { deep: 1 },
     );
 
     watch(
@@ -423,6 +454,62 @@ export const UTable = defineComponent({
       (nextTheme) => {
         if (!grid || !nextTheme) return;
         grid.setTheme(nextTheme);
+      },
+    );
+
+    watch(
+      () => props.height,
+      (nextHeight) => {
+        if (!grid) return;
+        grid.setHeight(nextHeight);
+      },
+    );
+
+    watch(
+      () => props.stripe,
+      (nextStripe) => {
+        if (!grid || nextStripe === undefined) return;
+        grid.setStripe(nextStripe);
+      },
+    );
+
+    watch(
+      () => props.border,
+      (nextBorder) => {
+        if (!grid || !nextBorder) return;
+        grid.setBorder(nextBorder);
+      },
+    );
+
+    watch(
+      () => props.highlightCrosshair,
+      (nextCrosshair) => {
+        if (!grid || nextCrosshair === undefined) return;
+        grid.setHighlightCrosshair(nextCrosshair);
+      },
+    );
+
+    watch(
+      () => props.scrollbarXPosition,
+      (nextPos) => {
+        if (!grid || !nextPos) return;
+        grid.setScrollbarXPosition(nextPos);
+      },
+    );
+
+    watch(
+      () => props.grouping,
+      (nextGrouping) => {
+        if (!grid) return;
+        grid.setGrouping(nextGrouping ?? null);
+      },
+    );
+
+    watch(
+      () => props.locale,
+      (nextLocale) => {
+        if (!grid || !nextLocale) return;
+        grid.setLocale(nextLocale);
       },
     );
 
@@ -490,7 +577,7 @@ export const UTable = defineComponent({
                       ? "position:absolute;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(15,20,27,0.68);font-size:13px;color:#94a3b8;"
                       : "position:absolute;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.62);font-size:13px;color:var(--ut-secondary-color,#5c6670);",
                 },
-                mergedOpts.locale?.loadingText ?? "加载中...",
+                mergeLocale(mergedOpts.locale).loadingText,
               )
             : null,
           ...portals,

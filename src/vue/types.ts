@@ -62,8 +62,6 @@ export interface UTableProps<Row = Record<string, unknown>>
   columns?: MaybeRefOrGetter<VueColumnDef<Row>[]>;
   /** 单向数据源（支持传普通数组或 ref/computed/getter） */
   data?: MaybeRefOrGetter<Row[]>;
-  /** v-model 双向绑定行数据 */
-  modelValue?: Row[];
   /** 远程请求数据方法（配合 reload() 使用） */
   api?: UTableFetchFn<Row>;
   /** 配置了 api 时是否在挂载后立即请求（默认 true） */
@@ -92,14 +90,12 @@ export type UTableEventProps<Row = Record<string, unknown>> = {
     UTableEventPayloadMap<Row>[K];
 };
 
-/** 渲染组件的运行时 Props（v-model / 事件 / 增量覆盖均支持直接写在组件模板上） */
+/** 渲染组件的运行时 Props（支持事件监听与响应式参数增量覆盖） */
 export type UTableRenderProps<Row = Record<string, unknown>> = Partial<UTableProps<Row>> &
   UTableEventProps<Row>;
 
 /** Vue 事件映射表（完整保留 Row 泛型推断） */
-export type UTableEventPayloadMap<Row = Record<string, unknown>> = GridEventMap<Row> & {
-  "update:modelValue": (rows: Row[]) => void;
-};
+export type UTableEventPayloadMap<Row = Record<string, unknown>> = GridEventMap<Row>;
 
 /** 供 DefineSetupFnComponent 使用的事件签名集合 */
 export type UTableRenderEmits<Row = Record<string, unknown>> = {
@@ -108,6 +104,8 @@ export type UTableRenderEmits<Row = Record<string, unknown>> = {
 
 /** Vue 表格模板插槽定义 */
 export interface UTableSlots<Row = Record<string, unknown>> {
+  /** 空数据状态自定义插槽 */
+  empty?: (props: { filtered: boolean; grid: GridInstance<Row> }) => VNodeChild;
   /** 行展开内容插槽 */
   expand?: (props: FullWidthRenderParams<Row>) => VNodeChild;
   /** 行展开内容插槽别名（等价于 expand） */
@@ -119,7 +117,9 @@ export interface UTableSlots<Row = Record<string, unknown>> {
   /** 按列名 / slotName / colId_header 动态匹配的列插槽 */
   [slotName: string]:
     | ((
-        props: CellRenderParams<Row> & HeaderRenderParams<Row> & FullWidthRenderParams<Row>,
+        props: CellRenderParams<Row> &
+          HeaderRenderParams<Row> &
+          FullWidthRenderParams<Row> & { filtered: boolean },
       ) => VNodeChild)
     | undefined;
 }

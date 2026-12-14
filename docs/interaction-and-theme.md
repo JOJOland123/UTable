@@ -6,19 +6,26 @@
 
 - **点击即放大**：单元格内容实际溢出或显式配置 `onlyWhenOverflow: false` 时，点击只读单元格直接原地展宽查看与复制；若列宽/行高经用户手动拖拽拉宽至内容已完整显示，则不再多余放大。
 - **编辑态聚焦自动扩宽**：窄列内的 `<input>` / `<select>` / `<textarea>` 获取焦点时自动向周围扩宽至清晰可编辑尺寸，失去焦点自动还原。
+- **外部挂载弹层保护**：内置兼容挂载至 `document.body` 的常见组件库弹层（如 `.el-popper`、`.el-select-dropdown`、`.ant-select-dropdown`、`[role="listbox"]`、`[data-ut-focus-keep]`），也可通过 `focusExpand.ignoreOutsideSelector` 自定义选择器，防止在下拉面板内点选时提前折叠当前放大单元格。
 - **三区图层与行高严格隔离**：放大期间仅被放大的目标单元格提升层级，所在行临时剥离 `transform` 合成层上下文，确保同行的其他滚动列依然严格位于左右固定列与 Span 合并层之下，不发生数据错层压盖。
 
-## 2. 整页粘性表头与吸底横向滚动条 (`stickyHeader` + `OverlayScrollbar`)
+## 2. 空状态占位、国际化文案 (`locale`) 与单例错误气泡
+
+- **空状态占位**：当原始数据为空或筛选后无匹配行时，表体自动展示 `.ut-empty` 居中提示（区分 `emptyText` 与 `emptyFilteredText`），并支持通过 `emptyRenderer` 或 Vue `#empty` 插槽完全自定义空态视图。
+- **完整国际化 (`locale`)**：内置导出 `ZH_CN_LOCALE` 与 `EN_US_LOCALE`，覆盖空状态、加载提示、表头排序/筛选弹窗、查找替换条、状态栏统计及全屏退出按钮全部文案，支持初始化传入 `locale` 或运行时调用 `grid.setLocale(...)` 动态切换。
+- **单例校验错误气泡 (`ErrorTooltipController`)**：全表共享一个挂载至 `body` 的高对比度 `.ut-error-tooltip`，通过事件委托在悬停/聚焦报错控件或报错单元格时即时弹出提示、滚屏自动隐藏，并同步响应浅色/暗黑主题，替代迟缓的浏览器原生 `title`。
+
+## 3. 整页粘性表头与吸底横向滚动条 (`stickyHeader` + `OverlayScrollbar`)
 
 - **OverlayScrollbar 自绘悬浮滚动条**：彻底零布局占位，支持 Pointer Capture 防脱手与大表最小滑块保护；支持 `scrollbarXPosition: "bottom" | "top"` 动态将横向滚动条切至表头上方或表体底部。
 - **整页吸顶 (`stickyHeader`)**：支持配置外层滚动容器（`scrollContainer`）、顶部/底部安全留白（`offsetTop` / `offsetBottom`）、KeepAlive 切页滚动记忆（`rememberScrollKey`）以及微前端 `transform: scale()` 坐标兼容；当表格高度超过外层可视区域时，表头自动吸顶，横向滚动条自动进入 `is-sticky` 全宽停靠态紧贴外层可视底边，不透行。
 
-## 3. 行拖拽、行高拖拽与列宽拖拽
+## 4. 行拖拽、行高拖拽与列宽拖拽
 
 - `rowDrag: true`：配合 `{ type: "drag" }` 手柄列实现平铺换序与树形 `before / after / inside` 跨级拖拽（含边缘自动滚屏）。
 - `rowResizable: true`：鼠标移至行底边即可实时拉高单行，并在重新调整列宽时保留手动设定的行高。
 
-## 4. 右键菜单、状态栏、十字高亮、全屏与暗黑主题
+## 5. 右键菜单、状态栏、十字高亮、全屏与暗黑主题
 
 - `contextMenu: true`：原生右键菜单支持复制/粘贴/查找/增删/清空选区，支持自定义菜单项扩展。
 - `statusBar: true`：底部聚合状态栏，框选数值区域时实时输出「计数 / 求和 / 均值 / 最小 / 最大」。

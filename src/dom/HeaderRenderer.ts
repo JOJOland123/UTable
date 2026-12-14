@@ -1,4 +1,5 @@
-import type { HeaderGroupCell, ResolvedColumn } from "../core";
+import type { GridLocale, HeaderGroupCell, ResolvedColumn } from "../core";
+import { DEFAULT_LOCALE } from "../core";
 import type {
   CustomMountAdapter,
   GridInstance,
@@ -39,6 +40,7 @@ interface PooledHeaderCell<Row> {
 export interface HeaderRendererOptions<Row> {
   headerEl: HTMLElement;
   grid: GridInstance<Row>;
+  getLocale?: () => GridLocale;
   headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
   onSortClick?: (colId: string, shiftKey: boolean) => void;
   onFilterClick?: (colId: string, anchorEl: HTMLElement) => void;
@@ -74,6 +76,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
   private readonly headerEl: HTMLElement;
   private readonly grid: GridInstance<Row>;
   private readonly headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
+  private readonly getLocale: () => GridLocale;
   private readonly onSortClick?: (colId: string, shiftKey: boolean) => void;
   private readonly onFilterClick?: (colId: string, anchorEl: HTMLElement) => void;
   private readonly onColumnResize?: (colId: string, nextWidth: number) => number | void;
@@ -111,6 +114,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
   constructor(options: HeaderRendererOptions<Row>) {
     this.headerEl = options.headerEl;
     this.grid = options.grid;
+    this.getLocale = options.getLocale ?? (() => DEFAULT_LOCALE);
     this.headerCellClassName = options.headerCellClassName;
     this.onSortClick = options.onSortClick;
     this.onFilterClick = options.onFilterClick;
@@ -338,14 +342,13 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     }
 
     if (col.def.sortable) {
+      const loc = this.getLocale();
       if (!slot.sortEl) {
         const sortBtn = document.createElement("button");
         sortBtn.type = "button";
         sortBtn.className = "ut-header-sort";
         sortBtn.dataset.utSort = "1";
         sortBtn.dataset.gridInteractive = "1";
-        sortBtn.title = "排序（按住 Shift 支持多列排序）";
-        sortBtn.setAttribute("aria-label", "排序");
         sortBtn.innerHTML = SORT_SVG_PATH;
         slot.sortEl = sortBtn;
         const anchor = slot.filterBtnEl ?? slot.resizerEl;
@@ -355,20 +358,27 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
           el.appendChild(sortBtn);
         }
       }
+      const nextSortTitle =
+        sortOrder === "asc"
+          ? loc.sortDesc
+          : sortOrder === "desc"
+            ? loc.clearSort
+            : loc.sortAsc;
+      slot.sortEl.title = nextSortTitle;
+      slot.sortEl.setAttribute("aria-label", nextSortTitle);
       slot.sortEl.style.display = "";
     } else if (slot.sortEl) {
       slot.sortEl.style.display = "none";
     }
 
     if (col.def.filter) {
+      const loc = this.getLocale();
       if (!slot.filterBtnEl) {
         const filterBtn = document.createElement("button");
         filterBtn.type = "button";
         filterBtn.className = "ut-header-filter-btn";
         filterBtn.dataset.utFilter = "1";
         filterBtn.dataset.gridInteractive = "1";
-        filterBtn.title = "列筛选";
-        filterBtn.setAttribute("aria-label", "列筛选");
         filterBtn.innerHTML = FILTER_SVG_PATH;
         slot.filterBtnEl = filterBtn;
         if (slot.resizerEl) {
@@ -377,6 +387,8 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
           el.appendChild(filterBtn);
         }
       }
+      slot.filterBtnEl.title = loc.filterTitle;
+      slot.filterBtnEl.setAttribute("aria-label", loc.filterTitle);
       slot.filterBtnEl.style.display = "";
       slot.filterBtnEl.classList.toggle("is-active", isFiltered);
     } else if (slot.filterBtnEl) {

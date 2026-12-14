@@ -1,9 +1,11 @@
-import type {
-  ColumnFilterConfig,
-  ColumnFilterOption,
-  ColumnFilterType,
-  ColumnFilterValue,
-  ResolvedColumn,
+import {
+  DEFAULT_LOCALE,
+  type ColumnFilterConfig,
+  type ColumnFilterOption,
+  type ColumnFilterType,
+  type ColumnFilterValue,
+  type GridLocale,
+  type ResolvedColumn,
 } from "../core";
 
 export interface FilterPopoverControllerOptions<Row> {
@@ -11,6 +13,7 @@ export interface FilterPopoverControllerOptions<Row> {
   getColumn: (colId: string) => ResolvedColumn<Row> | undefined;
   getFilterValue: (colId: string) => ColumnFilterValue | undefined;
   getDistinctOptions: (col: ResolvedColumn<Row>) => ColumnFilterOption[];
+  getLocale?: () => GridLocale;
   onApply: (colId: string, value: ColumnFilterValue | null) => void;
 }
 
@@ -50,6 +53,7 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
     this.ensureMounted();
     if (!this.popoverEl) return;
 
+    const loc = this.opts.getLocale ? this.opts.getLocale() : DEFAULT_LOCALE;
     this.activeColId = colId;
     this.popoverEl.dataset.theme = this.opts.rootEl.dataset.theme ?? "light";
     this.popoverEl.textContent = "";
@@ -58,7 +62,7 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
     header.className = "ut-filter-pop-head";
     const title = document.createElement("span");
     title.className = "ut-filter-pop-title";
-    title.textContent = `${col.def.title || col.colId} · 筛选`;
+    title.textContent = `${col.def.title || col.colId} · ${loc.filterTitle}`;
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "ut-filter-pop-close";
@@ -83,18 +87,18 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
       const searchInput = document.createElement("input");
       searchInput.type = "text";
       searchInput.className = "ut-filter-input";
-      searchInput.placeholder = filterCfg.placeholder ?? "过滤候选项...";
+      searchInput.placeholder = filterCfg.placeholder ?? loc.filterSearchPlaceholder;
 
       const quickBar = document.createElement("div");
       quickBar.className = "ut-filter-quick-bar";
       const btnSelectAll = document.createElement("button");
       btnSelectAll.type = "button";
       btnSelectAll.className = "ut-filter-link-btn";
-      btnSelectAll.textContent = "全选可见";
+      btnSelectAll.textContent = loc.filterSelectAll;
       const btnClearSel = document.createElement("button");
       btnClearSel.type = "button";
       btnClearSel.className = "ut-filter-link-btn";
-      btnClearSel.textContent = "清空勾选";
+      btnClearSel.textContent = loc.filterClearSelection;
       quickBar.append(btnSelectAll, btnClearSel);
 
       const listEl = document.createElement("div");
@@ -128,7 +132,7 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
       if (options.length === 0) {
         const empty = document.createElement("div");
         empty.className = "ut-filter-empty";
-        empty.textContent = "暂无可筛选枚举项";
+        empty.textContent = loc.filterEmptyOptions;
         listEl.appendChild(empty);
       }
 
@@ -174,7 +178,7 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
       const minInput = document.createElement("input");
       minInput.type = "number";
       minInput.className = "ut-filter-input";
-      minInput.placeholder = "最小值";
+      minInput.placeholder = loc.filterMinPlaceholder;
       if (typeof curVal?.min === "number") minInput.value = String(curVal.min);
 
       const sep = document.createElement("span");
@@ -184,7 +188,7 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
       const maxInput = document.createElement("input");
       maxInput.type = "number";
       maxInput.className = "ut-filter-input";
-      maxInput.placeholder = "最大值";
+      maxInput.placeholder = loc.filterMaxPlaceholder;
       if (typeof curVal?.max === "number") maxInput.value = String(curVal.max);
 
       const submitOnEnter = (e: KeyboardEvent): void => {
@@ -214,9 +218,9 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
       const modeSelect = document.createElement("select");
       modeSelect.className = "ut-filter-select";
       const modes: Array<{ label: string; value: "contains" | "equals" | "startsWith" }> = [
-        { label: "包含 (contains)", value: "contains" },
-        { label: "精确等于 (equals)", value: "equals" },
-        { label: "前缀匹配 (startsWith)", value: "startsWith" },
+        { label: loc.filterContains, value: "contains" },
+        { label: loc.filterEquals, value: "equals" },
+        { label: loc.filterStartsWith, value: "startsWith" },
       ];
       for (let i = 0; i < modes.length; i++) {
         const o = document.createElement("option");
@@ -229,7 +233,7 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
       const textInput = document.createElement("input");
       textInput.type = "text";
       textInput.className = "ut-filter-input";
-      textInput.placeholder = filterCfg.placeholder ?? "输入关键词筛选...";
+      textInput.placeholder = filterCfg.placeholder ?? loc.filterTextPlaceholder;
       textInput.value = curVal?.text ?? "";
       textInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
@@ -260,7 +264,7 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
     const resetBtn = document.createElement("button");
     resetBtn.type = "button";
     resetBtn.className = "ut-filter-btn";
-    resetBtn.textContent = "重置";
+    resetBtn.textContent = loc.filterReset;
     resetBtn.addEventListener("click", () => {
       const targetColId = this.activeColId;
       this.close();
@@ -270,7 +274,7 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
     const applyBtn = document.createElement("button");
     applyBtn.type = "button";
     applyBtn.className = "ut-filter-btn is-primary";
-    applyBtn.textContent = "确定";
+    applyBtn.textContent = loc.filterApply;
 
     const applyAndClose = (): void => {
       const targetColId = this.activeColId;

@@ -16,6 +16,7 @@ export type {
   GroupFlattenedItem,
   StickyGroupInfo,
 } from "./GroupModel";
+export { DEFAULT_LOCALE, EN_US_LOCALE, mergeLocale, ZH_CN_LOCALE } from "./locale";
 export { SearchModel } from "./SearchModel";
 export { SelectionModel } from "./SelectionModel";
 export { TreeModel } from "./TreeModel";

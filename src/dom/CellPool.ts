@@ -238,10 +238,8 @@ export class CellPool<Row = Record<string, unknown>> {
       slot.el.classList.toggle("is-invalid", hasCellError);
       if (hasCellError) {
         slot.el.dataset.errorMsg = firstMsg;
-        slot.el.title = firstMsg;
       } else {
         delete slot.el.dataset.errorMsg;
-        slot.el.title = "";
       }
       slot.hadCellError = hasCellError;
     }
@@ -257,9 +255,9 @@ export class CellPool<Row = Record<string, unknown>> {
         if (isInvalid) anyFieldErr = true;
         fe.classList.toggle("is-field-invalid", isInvalid);
         if (msg) {
-          fe.title = msg;
-        } else if (fe.title) {
-          fe.title = "";
+          fe.dataset.errorMsg = msg;
+        } else {
+          delete fe.dataset.errorMsg;
         }
       }
       slot.hadFieldError = anyFieldErr;

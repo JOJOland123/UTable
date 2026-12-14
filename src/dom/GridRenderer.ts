@@ -11,6 +11,7 @@ import {
   VirtualEngine,
   clamp,
   getValueByPath,
+  mergeLocale,
   setValueByPath,
 } from "../core";
 import type {
@@ -27,6 +28,7 @@ import type {
   FullWidthRowConfig,
   GridEventMap,
   GridInstance,
+  GridLocale,
   GridOptions,
   GridPlugin,
   GridTheme,
@@ -45,6 +47,7 @@ import type {
 import type { CellRangeFlags, CellRenderBridge } from "./CellPool";
 import { ContextMenuController } from "./ContextMenuController";
 import { DragController } from "./DragController";
+import { ErrorTooltipController } from "./ErrorTooltipController";
 import { FilterPopoverController } from "./FilterPopoverController";
 import { FocusExpandController } from "./FocusExpandController";
 import { FrameScheduler } from "./FrameScheduler";
@@ -173,6 +176,10 @@ export function createGrid<Row = Record<string, unknown>>(
 
   let currentRowKey: RowKey | null = null;
   let currentTheme: GridTheme = options.theme ?? "light";
+  let currentLocale: GridLocale = mergeLocale(options.locale);
+  let currentHeight: number | "auto" | undefined = options.height;
+  let stripeEnabled = Boolean(options.stripe);
+  let borderMode: "full" | "inner" | "outer" | "none" = options.border ?? "full";
   let sorts: SortItem[] = [];
   let isMaximized = false;
   let destroyed = false;
@@ -350,7 +357,7 @@ export function createGrid<Row = Record<string, unknown>>(
   const exitMaxBtn = document.createElement("button");
   exitMaxBtn.type = "button";
   exitMaxBtn.className = "ut-exit-max-btn";
-  exitMaxBtn.textContent = "退出全屏 (ESC)";
+  exitMaxBtn.textContent = currentLocale.exitFullscreen;
   exitMaxBtn.addEventListener("click", () => {
     instance.toggleMaximize(false);
   });
@@ -399,6 +406,12 @@ export function createGrid<Row = Record<string, unknown>>(
   bodyEl.className = "ut-body";
   bodyEl.setAttribute("role", "rowgroup");
 
+  const emptyEl = document.createElement("div");
+  emptyEl.className = "ut-empty";
+  emptyEl.hidden = true;
+  let emptyMounted = false;
+  let emptyLastKey = "";
+
   const pinnedBottomEl = document.createElement("div");
   pinnedBottomEl.className = "ut-pinned-bottom";
   pinnedBottomEl.setAttribute("role", "rowgroup");
@@ -407,13 +420,18 @@ export function createGrid<Row = Record<string, unknown>>(
   canvasEl.appendChild(headerEl);
   canvasEl.appendChild(pinnedTopEl);
   canvasEl.appendChild(stickyGroupEl);
+  bodyEl.appendChild(emptyEl);
   canvasEl.appendChild(bodyEl);
   canvasEl.appendChild(pinnedBottomEl);
   viewportEl.appendChild(canvasEl);
 
   const pinnedRowRenderer = new PinnedRowRenderer<Row>(pinnedTopEl, pinnedBottomEl);
   const spanLayerRenderer = options.spanMethod ? new SpanLayerRenderer<Row>(bodyEl) : null;
-  const statusBarRenderer = new StatusBarRenderer(rootEl);
+  const statusBarRenderer = new StatusBarRenderer(rootEl, () => currentLocale);
+  const errorTooltipController = new ErrorTooltipController({
+    bodyEl,
+    getTheme: () => currentTheme,
+  });
 
   rootEl.appendChild(exitMaxBtn);
   rootEl.appendChild(viewportEl);
@@ -1020,6 +1038,11 @@ export function createGrid<Row = Record<string, unknown>>(
     getStatusBarSummary: () => instance.getStatusBarSummary(),
     setTheme: (theme) => instance.setTheme(theme),
     getTheme: () => instance.getTheme(),
+    setHeight: (height) => instance.setHeight(height),
+    setStripe: (enabled) => instance.setStripe(enabled),
+    setBorder: (border) => instance.setBorder(border),
+    setLocale: (locale) => instance.setLocale(locale),
+    getSorts: () => instance.getSorts(),
     setFilter: (colId, val) => instance.setFilter(colId, val),
     setFilters: (filters) => instance.setFilters(filters),
     clearFilters: (colId) => instance.clearFilters(colId),
@@ -1150,6 +1173,7 @@ export function createGrid<Row = Record<string, unknown>>(
     getColumn: (colId) => columnModel.getColumn(colId),
     getFilterValue: (colId) => filterModel.getFilter(colId),
     getDistinctOptions: (col) => filterModel.collectDistinctOptions(sourceRows, col),
+    getLocale: () => currentLocale,
     onApply: (colId, val) => {
       instance.setFilter(colId, val);
     },
@@ -1158,6 +1182,7 @@ export function createGrid<Row = Record<string, unknown>>(
   const headerRenderer = new HeaderRenderer<Row>({
     headerEl,
     grid: gridProxy,
+    getLocale: () => currentLocale,
     headerCellClassName: options.headerCellClassName,
     onToggleAllSelection: () => {
       instance.toggleAllSelection();
@@ -1469,6 +1494,63 @@ export function createGrid<Row = Record<string, unknown>>(
     }
   };
 
+  const syncEmptyState = (isEmptyNow: boolean): void => {
+    if (!isEmptyNow) {
+      if (!emptyEl.hidden) {
+        emptyEl.hidden = true;
+      }
+      if (bodyEl.style.minHeight !== "") {
+        bodyEl.style.minHeight = "";
+      }
+      if (emptyMounted && options.emptyRenderer && !options.emptyRenderer.reuseOnRecycle) {
+        options.emptyRenderer.unmount?.(emptyEl);
+        emptyEl.textContent = "";
+        emptyMounted = false;
+      }
+      emptyLastKey = "";
+      return;
+    }
+
+    const filtered = filterModel.hasActiveFilters();
+    if (bodyEl.style.minHeight !== "180px") {
+      bodyEl.style.minHeight = "180px";
+    }
+    if (emptyEl.hidden) {
+      emptyEl.hidden = false;
+    }
+
+    if (options.emptyRenderer) {
+      const params = { filtered, grid: gridProxy };
+      if (emptyMounted && options.emptyRenderer.reuseOnRecycle) {
+        options.emptyRenderer.update?.(emptyEl, params);
+      } else {
+        if (emptyMounted) {
+          options.emptyRenderer.unmount?.(emptyEl);
+        }
+        emptyEl.textContent = "";
+        options.emptyRenderer.mount(emptyEl, params);
+        emptyMounted = true;
+      }
+      return;
+    }
+
+    const msg = filtered ? currentLocale.emptyFilteredText : currentLocale.emptyText;
+    const key = `${filtered ? 1 : 0}|${msg}`;
+    if (emptyLastKey !== key) {
+      emptyLastKey = key;
+      emptyEl.innerHTML =
+        '<div class="ut-empty-box">' +
+        '<svg class="ut-empty-icon" viewBox="0 0 48 48" width="40" height="40" aria-hidden="true">' +
+        '<rect x="7" y="10" width="34" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="2" opacity="0.55"/>' +
+        '<path d="M7 18h34M16 10v28M23 26h11M23 32h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.45"/>' +
+        "</svg>" +
+        `<span class="ut-empty-text"></span>` +
+        "</div>";
+      const span = emptyEl.querySelector(".ut-empty-text");
+      if (span) span.textContent = msg;
+    }
+  };
+
   const renderSync = (): void => {
     if (destroyed) return;
     renderPending = false;
@@ -1527,6 +1609,7 @@ export function createGrid<Row = Record<string, unknown>>(
       if (scrollTopChanged || scrollLeft !== lastRenderedScrollLeft) {
         focusExpandController.onScroll();
         filterPopoverController.close();
+        errorTooltipController.hide();
       }
       syncStickyGroupBar(yRange.anchorRowIndex);
       if (rangeChanged) {
@@ -1544,9 +1627,10 @@ export function createGrid<Row = Record<string, unknown>>(
       return;
     }
 
-    if (scrollTopChanged || scrollLeft !== lastRenderedScrollLeft) {
+    if (scrollTopChanged || scrollLeft !== lastRenderedScrollLeft || dataChanged || filterChanged) {
       focusExpandController.onScroll();
       filterPopoverController.close();
+      errorTooltipController.hide();
     }
     syncStickyGroupBar(yRange.anchorRowIndex);
 
@@ -1705,7 +1789,7 @@ export function createGrid<Row = Record<string, unknown>>(
       rightSpacerWidth: xRange.rightSpacerWidth,
       colLayoutVersion: layoutVersion,
       bridge: cellBridge,
-      stripe: options.stripe,
+      stripe: stripeEnabled,
       currentRowKey,
       isRowSelected: (key) => selectionModel.isSelected(key),
       radioRowKey: selectionModel.getRadioKey(),
@@ -1715,6 +1799,8 @@ export function createGrid<Row = Record<string, unknown>>(
       rowClassName: options.rowClassName,
       rowStyle: options.rowStyle,
     });
+
+    syncEmptyState(getRenderCount() === 0);
 
     if (
       virtualEngine.isDynamicHeight &&
@@ -2745,6 +2831,7 @@ export function createGrid<Row = Record<string, unknown>>(
   const searchBarController = new SearchBarController({
     rootEl,
     getConfig: () => options.search,
+    getLocale: () => currentLocale,
     onSearch: (query, caseSensitive) =>
       instance.find(query, { caseSensitive, jumpToFirst: true }),
     onNext: () => instance.findNext(),
@@ -3424,7 +3511,7 @@ export function createGrid<Row = Record<string, unknown>>(
       if (isMaximized) {
         rootEl.style.height = "";
       } else {
-        applyContainerSize(rootEl, options.height);
+        applyContainerSize(rootEl, currentHeight);
       }
       syncViewportMetrics();
       forceRender = true;
@@ -3987,6 +4074,45 @@ export function createGrid<Row = Record<string, unknown>>(
     getTheme(): GridTheme {
       return currentTheme;
     },
+    setHeight(height: number | "auto" | undefined): void {
+      currentHeight = height;
+      if (!isMaximized) {
+        applyContainerSize(rootEl, currentHeight);
+        syncViewportMetrics();
+        forceRender = true;
+        renderSync();
+      }
+    },
+    setStripe(enabled: boolean): void {
+      if (stripeEnabled === enabled) return;
+      stripeEnabled = enabled;
+      layoutVersion += 1;
+      forceRender = true;
+      renderSync();
+    },
+    setBorder(border: "full" | "inner" | "outer" | "none"): void {
+      if (borderMode === border) return;
+      rootEl.classList.remove(`ut-border-${borderMode}`);
+      borderMode = border;
+      rootEl.classList.add(`ut-border-${borderMode}`);
+      layoutVersion += 1;
+      forceRender = true;
+      renderSync();
+    },
+    setLocale(locale: Partial<GridLocale>): void {
+      currentLocale = mergeLocale({ ...currentLocale, ...locale });
+      exitMaxBtn.textContent = currentLocale.exitFullscreen;
+      statusBarRenderer.applyLocale();
+      searchBarController.applyLocale();
+      emptyLastKey = "";
+      layoutVersion += 1;
+      forceRender = true;
+      renderSync();
+      refreshStatusBar();
+    },
+    getSorts(): SortItem[] {
+      return sorts.map((s) => ({ ...s }));
+    },
     setFilter(colId: string, value: ColumnFilterValue | null): void {
       if (!filterModel.setFilter(colId, value)) return;
       filterVersion += 1;
@@ -4065,6 +4191,12 @@ export function createGrid<Row = Record<string, unknown>>(
       contextMenuController.destroy();
       searchBarController.destroy();
       statusBarRenderer.destroy();
+      errorTooltipController.destroy();
+      if (emptyMounted && options.emptyRenderer) {
+        options.emptyRenderer.unmount?.(emptyEl);
+        emptyMounted = false;
+      }
+      emptyEl.remove();
       focusExpandController.destroy();
       dragController.destroy();
       scrollController.destroy();

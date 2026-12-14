@@ -23,7 +23,13 @@
   --ut-primary-color: #2196f3;
   --ut-primary-hover: #1976d2;
   --ut-primary-soft: rgba(33, 150, 243, 0.1);
-  --ut-error-color: #dc2626;
+  --ut-surface-elevated: #ffffff;
+  --ut-input-bg: #ffffff;
+  --ut-control-bg: #f8fafc;
+  --ut-control-hover-bg: #eef2f6;
+  --ut-danger-color: #dc2626;
+  --ut-danger-bg: #fef2f2;
+  --ut-error-color: var(--ut-danger-color);
   --ut-cell-padding-x: 14px;
   --ut-cell-padding-y: 10px;
   --ut-row-min-height: 44px;
@@ -1812,6 +1818,13 @@ body.ut-resizing-row {
   --ut-primary-color: #38bdf8;
   --ut-primary-hover: #0ea5e9;
   --ut-primary-soft: rgba(56, 189, 248, 0.16);
+  --ut-surface-elevated: #171e27;
+  --ut-input-bg: #0f141b;
+  --ut-control-bg: #1e2733;
+  --ut-control-hover-bg: #263140;
+  --ut-danger-color: #f87171;
+  --ut-danger-bg: rgba(127, 29, 29, 0.25);
+  --ut-error-color: var(--ut-danger-color);
 }
 
 .ut-root[data-theme="dark"] .ut-header-group-cell {
@@ -1986,4 +1999,68 @@ body.ut-resizing-row {
   background-color: #0284c7;
   border-color: #0284c7;
   color: #ffffff;
+}
+
+/* ============================================================================
+ * 10. 空状态占位 & 单例校验错误气泡
+ * ============================================================================ */
+
+.ut-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  color: var(--ut-secondary-color);
+  font-size: 13px;
+}
+
+.ut-empty[hidden] {
+  display: none;
+}
+
+.ut-empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 24px;
+  text-align: center;
+  user-select: none;
+}
+
+.ut-empty-icon {
+  color: var(--ut-muted-color);
+}
+
+.ut-empty-text {
+  font-size: 13px;
+  color: var(--ut-secondary-color);
+}
+
+.ut-error-tooltip {
+  position: fixed;
+  z-index: 10080;
+  max-width: 280px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+  color: #ffffff;
+  background-color: #dc2626;
+  box-shadow: 0 8px 20px -4px rgba(220, 38, 38, 0.38);
+  word-break: break-word;
+}
+
+.ut-error-tooltip[data-theme="dark"] {
+  background-color: #ef4444;
+  color: #ffffff;
+  box-shadow: 0 10px 24px -4px rgba(0, 0, 0, 0.6);
+}
+
+.ut-error-tooltip[hidden] {
+  display: none;
 }

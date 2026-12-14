@@ -1,6 +1,6 @@
 import { createApp, defineComponent, h, onMounted, ref } from "vue";
 import "../src/dom/styles/index.css";
-import type { GridTheme } from "../src/core";
+import { EN_US_LOCALE, ZH_CN_LOCALE, type GridTheme } from "../src/core";
 import { UseTable, type VueColumnDef } from "../src/vue";
 
 interface VueEmployeeRow {
@@ -75,8 +75,8 @@ function buildVueColumns(extraCols: number): VueColumnDef<VueEmployeeRow>[] {
         default: ({ row, setValue, errors }) =>
           h("input", {
             class: `vue-slot-input${errors.name ? " is-err" : ""}`,
+            "data-field": "name",
             value: row.name,
-            title: errors.name || "编辑后失去焦点或输入自动消红",
             onInput: (e: Event) => {
               const val = (e.target as HTMLInputElement).value;
               setValue("name", val);
@@ -162,6 +162,8 @@ const VueDemoApp = defineComponent({
   name: "VueDemoApp",
   setup() {
     const theme = ref<GridTheme>("light");
+    const localeMode = ref<"zh" | "en">("zh");
+    const isEmptyDemo = ref(false);
     const showAttached = ref(false);
     const currentScale = ref("1000x20");
     const logText = ref("已通过 useTable / UseTable 挂载：支持 Teleport 池化插槽、远程 reload、校验、撤销重做");
@@ -285,6 +287,18 @@ const VueDemoApp = defineComponent({
       logText.value = `附属备注行：${showAttached.value ? "开启（每 10 行下附一行）" : "关闭"}`;
     };
 
+    const toggleLocale = (): void => {
+      localeMode.value = localeMode.value === "zh" ? "en" : "zh";
+      tableApi.setLocale(localeMode.value === "en" ? EN_US_LOCALE : ZH_CN_LOCALE);
+      logText.value = `已切换语言包：${localeMode.value === "en" ? "English (EN_US_LOCALE)" : "简体中文 (ZH_CN_LOCALE)"}`;
+    };
+
+    const toggleEmptyDemo = (): void => {
+      isEmptyDemo.value = !isEmptyDemo.value;
+      tableApi.setData(isEmptyDemo.value ? [] : buildVueRows(1000));
+      logText.value = isEmptyDemo.value ? "已清空数据（展示 #empty Vue 插槽）" : "已恢复 1,000 行示例数据";
+    };
+
     return () =>
       h("div", { class: "vue-demo-shell" }, [
         h("div", { class: "vue-demo-bar" }, [
@@ -357,6 +371,26 @@ const VueDemoApp = defineComponent({
             h(
               "button",
               {
+                id: "btn-vue-empty",
+                type: "button",
+                class: "vue-btn",
+                onClick: toggleEmptyDemo,
+              },
+              isEmptyDemo.value ? "恢复数据" : "空数据演示",
+            ),
+            h(
+              "button",
+              {
+                id: "btn-vue-locale",
+                type: "button",
+                class: "vue-btn",
+                onClick: toggleLocale,
+              },
+              localeMode.value === "zh" ? "English Locale" : "中文语言包",
+            ),
+            h(
+              "button",
+              {
                 id: "btn-vue-theme",
                 type: "button",
                 class: "vue-btn",
@@ -413,6 +447,14 @@ const VueDemoApp = defineComponent({
                   "div",
                   { style: "padding:4px 14px;font-size:11.5px;opacity:.78;" },
                   `Vue 附属提示行：${row.empNo} 当前绩效档位已核验`,
+                ),
+              empty: ({ filtered }: { filtered: boolean }) =>
+                h(
+                  "div",
+                  { class: "ut-vue-empty-slot", style: "text-align:center;" },
+                  filtered
+                    ? "Vue #empty 插槽：当前筛选条件下无匹配员工"
+                    : "Vue #empty 插槽：暂无员工记录（点击「恢复数据」重载）",
                 ),
             },
           ),

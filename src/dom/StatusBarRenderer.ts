@@ -1,4 +1,4 @@
-import type { StatusBarSummary } from "../core";
+import { DEFAULT_LOCALE, type GridLocale, type StatusBarSummary } from "../core";
 
 const numFmt = new Intl.NumberFormat("zh-CN", {
   minimumFractionDigits: 0,
@@ -7,19 +7,20 @@ const numFmt = new Intl.NumberFormat("zh-CN", {
 
 function createStatItem(labelText: string): {
   root: HTMLSpanElement;
+  labelEl: HTMLSpanElement;
   valueNode: Text;
 } {
   const root = document.createElement("span");
   root.className = "ut-status-item";
-  const label = document.createElement("span");
-  label.className = "ut-status-label";
-  label.textContent = labelText;
+  const labelEl = document.createElement("span");
+  labelEl.className = "ut-status-label";
+  labelEl.textContent = labelText;
   const val = document.createElement("strong");
   val.className = "ut-status-val";
   const valueNode = document.createTextNode("0");
   val.appendChild(valueNode);
-  root.append(label, val);
-  return { root, valueNode };
+  root.append(labelEl, val);
+  return { root, labelEl, valueNode };
 }
 
 /**
@@ -27,71 +28,90 @@ function createStatItem(labelText: string): {
  */
 export class StatusBarRenderer {
   private readonly rootEl: HTMLElement;
+  private readonly getLocale: () => GridLocale;
   private barEl: HTMLDivElement | null = null;
   private enabled = false;
   private barHeight = 32;
 
+  private totalLabel: HTMLSpanElement | null = null;
   private totalNode: Text | null = null;
+  private selectedLabel: HTMLSpanElement | null = null;
   private selectedNode: Text | null = null;
   private rangeItem: HTMLSpanElement | null = null;
+  private rangeLabel: HTMLSpanElement | null = null;
   private rangeNode: Text | null = null;
   private countItem: HTMLSpanElement | null = null;
+  private countLabel: HTMLSpanElement | null = null;
   private countNode: Text | null = null;
   private sumItem: HTMLSpanElement | null = null;
+  private sumLabel: HTMLSpanElement | null = null;
   private sumNode: Text | null = null;
   private avgItem: HTMLSpanElement | null = null;
+  private avgLabel: HTMLSpanElement | null = null;
   private avgNode: Text | null = null;
   private minItem: HTMLSpanElement | null = null;
+  private minLabel: HTMLSpanElement | null = null;
   private minNode: Text | null = null;
   private maxItem: HTMLSpanElement | null = null;
+  private maxLabel: HTMLSpanElement | null = null;
   private maxNode: Text | null = null;
   private rightHintEl: HTMLSpanElement | null = null;
   private lastSummaryKey = "";
 
-  constructor(rootEl: HTMLElement) {
+  constructor(rootEl: HTMLElement, getLocale?: () => GridLocale) {
     this.rootEl = rootEl;
+    this.getLocale = getLocale ?? (() => DEFAULT_LOCALE);
   }
 
   private ensureMounted(): void {
     if (this.barEl) return;
+    const loc = this.getLocale();
     const bar = document.createElement("div");
     bar.className = "ut-status-bar";
     bar.style.height = `${this.barHeight}px`;
 
     const leftGroup = document.createElement("div");
     leftGroup.className = "ut-status-left";
-    const total = createStatItem("总行");
-    const selected = createStatItem("已选");
+    const total = createStatItem(loc.statusTotal);
+    const selected = createStatItem(loc.statusSelected);
+    this.totalLabel = total.labelEl;
     this.totalNode = total.valueNode;
+    this.selectedLabel = selected.labelEl;
     this.selectedNode = selected.valueNode;
     leftGroup.append(total.root, selected.root);
 
     const rightGroup = document.createElement("div");
     rightGroup.className = "ut-status-right";
 
-    const range = createStatItem("选区");
-    const count = createStatItem("计数");
-    const sum = createStatItem("求和");
-    const avg = createStatItem("均值");
-    const min = createStatItem("最小");
-    const max = createStatItem("最大");
+    const range = createStatItem(loc.statusRange);
+    const count = createStatItem(loc.statusCount);
+    const sum = createStatItem(loc.statusSum);
+    const avg = createStatItem(loc.statusAvg);
+    const min = createStatItem(loc.statusMin);
+    const max = createStatItem(loc.statusMax);
 
     this.rangeItem = range.root;
+    this.rangeLabel = range.labelEl;
     this.rangeNode = range.valueNode;
     this.countItem = count.root;
+    this.countLabel = count.labelEl;
     this.countNode = count.valueNode;
     this.sumItem = sum.root;
+    this.sumLabel = sum.labelEl;
     this.sumNode = sum.valueNode;
     this.avgItem = avg.root;
+    this.avgLabel = avg.labelEl;
     this.avgNode = avg.valueNode;
     this.minItem = min.root;
+    this.minLabel = min.labelEl;
     this.minNode = min.valueNode;
     this.maxItem = max.root;
+    this.maxLabel = max.labelEl;
     this.maxNode = max.valueNode;
 
     const hint = document.createElement("span");
     hint.className = "ut-status-hint";
-    hint.textContent = "拖拽框选可实时聚合";
+    hint.textContent = loc.statusHint;
     this.rightHintEl = hint;
 
     rightGroup.append(
@@ -106,6 +126,21 @@ export class StatusBarRenderer {
     bar.append(leftGroup, rightGroup);
     this.rootEl.appendChild(bar);
     this.barEl = bar;
+  }
+
+  /** 动态刷新国际化标签文案 */
+  applyLocale(): void {
+    if (!this.barEl) return;
+    const loc = this.getLocale();
+    if (this.totalLabel) this.totalLabel.textContent = loc.statusTotal;
+    if (this.selectedLabel) this.selectedLabel.textContent = loc.statusSelected;
+    if (this.rangeLabel) this.rangeLabel.textContent = loc.statusRange;
+    if (this.countLabel) this.countLabel.textContent = loc.statusCount;
+    if (this.sumLabel) this.sumLabel.textContent = loc.statusSum;
+    if (this.avgLabel) this.avgLabel.textContent = loc.statusAvg;
+    if (this.minLabel) this.minLabel.textContent = loc.statusMin;
+    if (this.maxLabel) this.maxLabel.textContent = loc.statusMax;
+    if (this.rightHintEl) this.rightHintEl.textContent = loc.statusHint;
   }
 
   /** 配置是否启用及高度 */
@@ -143,8 +178,8 @@ export class StatusBarRenderer {
     if (this.rangeItem) this.rangeItem.style.display = hasRange ? "" : "none";
     if (this.rangeNode && hasRange) {
       this.rangeNode.nodeValue = summary.sampled
-        ? `${summary.rangeCellCount.toLocaleString()} (采样)`
-        : `${summary.rangeCellCount.toLocaleString()} 格`;
+        ? `${summary.rangeCellCount.toLocaleString()}*`
+        : `${summary.rangeCellCount.toLocaleString()}`;
     }
 
     if (this.countItem) this.countItem.style.display = hasNum ? "" : "none";
@@ -167,19 +202,27 @@ export class StatusBarRenderer {
   destroy(): void {
     this.barEl?.remove();
     this.barEl = null;
+    this.totalLabel = null;
     this.totalNode = null;
+    this.selectedLabel = null;
     this.selectedNode = null;
     this.rangeItem = null;
+    this.rangeLabel = null;
     this.rangeNode = null;
     this.countItem = null;
+    this.countLabel = null;
     this.countNode = null;
     this.sumItem = null;
+    this.sumLabel = null;
     this.sumNode = null;
     this.avgItem = null;
+    this.avgLabel = null;
     this.avgNode = null;
     this.minItem = null;
+    this.minLabel = null;
     this.minNode = null;
     this.maxItem = null;
+    this.maxLabel = null;
     this.maxNode = null;
     this.rightHintEl = null;
   }

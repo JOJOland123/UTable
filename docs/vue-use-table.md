@@ -74,21 +74,26 @@ const [Table, tableApi] = useTable<EmployeeRow>({
 </template>
 ```
 
-## 3. 组件直接用法（`<UTable v-model="rows" />`）
+## 3. 组件直接用法与单向数据流（`<UTable :data="rows" />`）
 
-也可直接将 `<UTable />` 当标准受控组件使用，支持 `v-model` 双向同步（内部带回写防回弹与 `deep: 1` 浅层追踪，避免深字段 diff 开销）：
+出于 50,000 行大数据性能考虑，Vue 胶水层采用**纯单向数据流**（不启用高开销 `v-model` 双向深度 diff）：外部更新列表数组引用时 O(1) 触发视图刷新；表格内部行编辑、粘贴或批量修改统一通过事件（`@row-change` / `@paste`）与 `tableApi.getDataSource()` / `tableApi.getRecordset()` 获取差量记录集。
+
+常用动态 Props（`data`、`columns`、`theme`、`height`、`stripe`、`border`、`locale`、`highlightCrosshair`、`scrollbarXPosition`、`grouping`、`pinnedTopRows`、`pinnedBottomRows`）均支持响应式同步生效：
 
 ```vue
 <UTable
   ref="tableRef"
-  v-model="rows"
+  :data="rows"
   row-key="id"
   :columns="columns"
   :theme="theme"
+  :stripe="stripe"
+  :border="borderMode"
   @selection-change="handleSelect"
 >
   <template #ops="{ row }">...</template>
   <template #expand="{ row }">...</template>
+  <template #empty="{ filtered }">{{ filtered ? "无筛选匹配" : "暂无数据" }}</template>
   <template #row-before="{ row }">...</template>
   <template #row-after="{ row }">...</template>
 </UTable>
@@ -99,11 +104,11 @@ const [Table, tableApi] = useTable<EmployeeRow>({
 | 分类 | 方法 / 响应式属性 |
 | :--- | :--- |
 | 响应式状态 | `state`、`loading`、`selectedKeys`、`selectedRows` |
-| 配置与生命周期 | `setState()`、`setProps()`、`reload(params?)`、`setLoading(bool)`、`getGrid()` / `getTableInstance()` |
+| 配置与生命周期 | `setState()`、`setProps()`、`reload(params?)`（自动携带当前 `sorts` / `filters`）、`setLoading(bool)`、`getGrid()` / `getTableInstance()` |
 | 数据与差量 | `getDataSource()`、`setData(rows)`、`insert()`、`remove()`、`updateRow()`、`applyTransaction()`、`getRecordset()`、`revertData()`、`refreshRows()` |
 | 列配置 | `setTableColumns(cols)`、`getColumnState()`、`applyColumnState()` |
 | 选择态 | `getSelectRowKeys()`、`getSelectRows()`、`getSelectionState()`、`setSelectedRowKeys()`、`clearSelectedRowKeys()`、`toggleAllSelection()`、`getRadioRowKey()`、`getRadioRow()`、`setRadioRowKey()` |
-| 筛选 / 校验 / 交互 | `setFilter()`、`setFilters()`、`clearFilters()`、`getFilters()`、`validate()`、`clearValidation()`、`getValidationErrors()`、`undo()`、`redo()`、`openSearch()`、`closeSearch()`、`scrollToCell()`、`toggleMaximize()`、`getExportData()`、`toggleRowExpand()`、`expandAllRows()`、`collapseAllRows()`、`toggleTreeNode()`、`expandAllTreeNodes()`、`collapseAllTreeNodes()`、`setPinnedTopRows()`、`setPinnedBottomRows()`、`setTheme()`、`getTheme()` |
+| 筛选 / 校验 / 样式与交互 | `setFilter()`、`setFilters()`、`clearFilters()`、`getFilters()`、`getSorts()`、`validate()`、`clearValidation()`、`getValidationErrors()`、`undo()`、`redo()`、`openSearch()`、`closeSearch()`、`scrollToCell()`、`toggleMaximize()`、`getExportData()`、`toggleRowExpand()`、`expandAllRows()`、`collapseAllRows()`、`toggleTreeNode()`、`expandAllTreeNodes()`、`collapseAllTreeNodes()`、`setPinnedTopRows()`、`setPinnedBottomRows()`、`setTheme()`、`getTheme()`、`setHeight()`、`setStripe()`、`setBorder()`、`setLocale()`、`setHighlightCrosshair()`、`setScrollbarXPosition()`、`setGrouping()` |
 
 ## 5. 插槽池化与性能优化机制 (`createVuePortalPool`)
 

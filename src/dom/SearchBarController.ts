@@ -1,8 +1,9 @@
-import type { SearchConfig, SearchResult } from "../core";
+import { DEFAULT_LOCALE, type GridLocale, type SearchConfig, type SearchResult } from "../core";
 
 export interface SearchBarControllerOptions {
   rootEl: HTMLElement;
   getConfig: () => boolean | SearchConfig | undefined;
+  getLocale?: () => GridLocale;
   onSearch: (query: string, caseSensitive: boolean) => SearchResult;
   onNext: () => SearchResult;
   onPrev: () => SearchResult;
@@ -21,6 +22,8 @@ export class SearchBarController {
   private replaceInput: HTMLInputElement | null = null;
   private replaceRowEl: HTMLDivElement | null = null;
   private replaceToggleBtn: HTMLButtonElement | null = null;
+  private replaceOneBtn: HTMLButtonElement | null = null;
+  private replaceAllBtn: HTMLButtonElement | null = null;
   private caseBtn: HTMLButtonElement | null = null;
   private counterEl: HTMLSpanElement | null = null;
   private caseSensitive = false;
@@ -60,10 +63,11 @@ export class SearchBarController {
       this.syncReplaceVisibility();
     });
 
+    const loc = this.opts.getLocale ? this.opts.getLocale() : DEFAULT_LOCALE;
     const input = document.createElement("input");
     input.type = "text";
     input.className = "ut-search-input";
-    input.placeholder = "查找表格内容...";
+    input.placeholder = loc.searchPlaceholder;
     input.setAttribute("aria-label", "表内查找关键词");
     input.addEventListener("input", () => {
       const res = this.opts.onSearch(input.value, this.caseSensitive);
@@ -136,8 +140,8 @@ export class SearchBarController {
     const repInput = document.createElement("input");
     repInput.type = "text";
     repInput.className = "ut-search-input";
-    repInput.placeholder = "替换为...";
-    repInput.setAttribute("aria-label", "替换为文本");
+    repInput.placeholder = loc.replacePlaceholder;
+    repInput.setAttribute("aria-label", loc.replacePlaceholder);
     repInput.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -148,7 +152,7 @@ export class SearchBarController {
     const repOneBtn = document.createElement("button");
     repOneBtn.type = "button";
     repOneBtn.className = "ut-search-action-btn";
-    repOneBtn.textContent = "替换";
+    repOneBtn.textContent = loc.replace;
     repOneBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.opts.onReplaceActive(repInput.value);
@@ -157,7 +161,7 @@ export class SearchBarController {
     const repAllBtn = document.createElement("button");
     repAllBtn.type = "button";
     repAllBtn.className = "ut-search-action-btn";
-    repAllBtn.textContent = "全替换";
+    repAllBtn.textContent = loc.replaceAll;
     repAllBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.opts.onReplaceAll(repInput.value);
@@ -172,6 +176,8 @@ export class SearchBarController {
     this.replaceInput = repInput;
     this.replaceRowEl = replaceRow;
     this.replaceToggleBtn = replaceToggle;
+    this.replaceOneBtn = repOneBtn;
+    this.replaceAllBtn = repAllBtn;
     this.caseBtn = caseBtn;
     this.counterEl = counter;
     this.syncReplaceVisibility();
@@ -186,6 +192,16 @@ export class SearchBarController {
     if (this.replaceRowEl) {
       this.replaceRowEl.hidden = !allow || !this.showReplace;
     }
+  }
+
+  /** 动态刷新语言包 */
+  applyLocale(): void {
+    if (!this.barEl) return;
+    const loc = this.opts.getLocale ? this.opts.getLocale() : DEFAULT_LOCALE;
+    if (this.queryInput) this.queryInput.placeholder = loc.searchPlaceholder;
+    if (this.replaceInput) this.replaceInput.placeholder = loc.replacePlaceholder;
+    if (this.replaceOneBtn) this.replaceOneBtn.textContent = loc.replace;
+    if (this.replaceAllBtn) this.replaceAllBtn.textContent = loc.replaceAll;
   }
 
   /** 打开或聚焦查找浮条 */
@@ -251,6 +267,8 @@ export class SearchBarController {
     this.replaceInput = null;
     this.replaceRowEl = null;
     this.replaceToggleBtn = null;
+    this.replaceOneBtn = null;
+    this.replaceAllBtn = null;
     this.caseBtn = null;
     this.counterEl = null;
   }

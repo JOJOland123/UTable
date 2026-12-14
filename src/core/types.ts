@@ -317,6 +317,8 @@ export interface FocusExpandConfig {
   editable?: boolean;
   /** 是否仅当内容实际溢出省略或单元格宽度不足时才触发（默认 true） */
   onlyWhenOverflow?: boolean;
+  /** 外部弹层 CSS 选择器（点击或焦点落入匹配弹层时保持当前格展开不收起，默认已包含常用下拉/日期组件库弹层） */
+  ignoreOutsideSelector?: string;
 }
 
 /** 整页滚动吸顶表头与 KeepAlive/微前端适配配置 */
@@ -717,6 +719,8 @@ export interface ExportMatrix {
 export interface GridLocale {
   /** 空数据提示文案 */
   emptyText: string;
+  /** 筛选后无匹配数据时的提示文案 */
+  emptyFilteredText: string;
   /** 加载中提示文案 */
   loadingText: string;
   /** 升序提示文案 */
@@ -725,6 +729,60 @@ export interface GridLocale {
   sortDesc: string;
   /** 取消排序提示文案 */
   clearSort: string;
+  /** 退出全屏按钮文案 */
+  exitFullscreen: string;
+  /** 列筛选弹窗标题后缀 */
+  filterTitle: string;
+  /** 列筛选枚举搜索占位 */
+  filterSearchPlaceholder: string;
+  /** 列筛选文本输入占位 */
+  filterTextPlaceholder: string;
+  /** 列筛选数值最小值占位 */
+  filterMinPlaceholder: string;
+  /** 列筛选数值最大值占位 */
+  filterMaxPlaceholder: string;
+  /** 列筛选全选可见选项 */
+  filterSelectAll: string;
+  /** 列筛选清空已勾选项 */
+  filterClearSelection: string;
+  /** 列筛选空枚举提示 */
+  filterEmptyOptions: string;
+  /** 列筛选重置按钮 */
+  filterReset: string;
+  /** 列筛选确定按钮 */
+  filterApply: string;
+  /** 列筛选文本包含模式 */
+  filterContains: string;
+  /** 列筛选文本精确模式 */
+  filterEquals: string;
+  /** 列筛选文本前缀模式 */
+  filterStartsWith: string;
+  /** 表内查找输入占位 */
+  searchPlaceholder: string;
+  /** 表内替换输入占位 */
+  replacePlaceholder: string;
+  /** 单格替换按钮 */
+  replace: string;
+  /** 全表替换按钮 */
+  replaceAll: string;
+  /** 状态栏总行数 */
+  statusTotal: string;
+  /** 状态栏已选行数 */
+  statusSelected: string;
+  /** 状态栏选区格数 */
+  statusRange: string;
+  /** 状态栏数值计数 */
+  statusCount: string;
+  /** 状态栏求和 */
+  statusSum: string;
+  /** 状态栏均值 */
+  statusAvg: string;
+  /** 状态栏最小值 */
+  statusMin: string;
+  /** 状态栏最大值 */
+  statusMax: string;
+  /** 状态栏默认操作提示 */
+  statusHint: string;
 }
 
 /** 表格行选择配置（支持 O(1) 大数据量全选与单选） */
@@ -932,6 +990,8 @@ export interface GridOptions<Row = Record<string, unknown>> {
   remoteFilter?: boolean;
   /** 初始默认生效的表头筛选条件 */
   defaultFilters?: ColumnFilterMap;
+  /** 自定义空状态渲染适配器（filtered=true 表示筛选后为空） */
+  emptyRenderer?: CustomMountAdapter<{ filtered: boolean; grid: GridInstance<Row> }>;
   /** 国际化文案覆盖 */
   locale?: Partial<GridLocale>;
 }
@@ -1185,6 +1245,16 @@ export interface GridInstance<Row = Record<string, unknown>> {
   setTheme(theme: GridTheme): void;
   /** 获取当前表格主题 */
   getTheme(): GridTheme;
+  /** 动态更新容器高度模式 */
+  setHeight(height: number | "auto" | undefined): void;
+  /** 动态开关斑马纹 */
+  setStripe(enabled: boolean): void;
+  /** 动态切换边框展示模式 */
+  setBorder(border: "full" | "inner" | "outer" | "none"): void;
+  /** 动态合并更新国际化文案 */
+  setLocale(locale: Partial<GridLocale>): void;
+  /** 获取当前生效的排序条件快照 */
+  getSorts(): SortItem[];
   /** 设置或清除指定列的筛选条件（传 null 清除该列筛选） */
   setFilter(colId: string, value: ColumnFilterValue | null): void;
   /** 整体替换当前全部表头筛选条件 */

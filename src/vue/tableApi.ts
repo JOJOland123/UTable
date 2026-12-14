@@ -5,10 +5,13 @@ import type {
   ColumnStateSnapshot,
   ExportMatrix,
   GridInstance,
+  GridLocale,
   GridTheme,
+  GroupConfig,
   RowChangeSource,
   RowKey,
   SelectionState,
+  SortItem,
   ValidationErrorMap,
 } from "../core";
 import { getValueByPath } from "../core/utils";
@@ -124,6 +127,8 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.loading.value = true;
     try {
       let requestParams: UTableFetchParams = {
+        sorts: this.grid?.getSorts() ?? [],
+        filters: this.grid?.getFilters() ?? {},
         ...(cfg.searchInfo ?? {}),
         ...(params ?? {}),
       };
@@ -170,7 +175,7 @@ export class UTableApi<Row = Record<string, unknown>> {
   /** 获取当前全量行数据 */
   getDataSource(): Row[] {
     if (this.grid) return this.grid.getData();
-    const raw = this.state.value.modelValue ?? (this.state.value.data ? toValue(this.state.value.data) : undefined);
+    const raw = this.state.value.data ? toValue(this.state.value.data) : undefined;
     return raw ? raw.slice() : [];
   }
 
@@ -405,6 +410,53 @@ export class UTableApi<Row = Record<string, unknown>> {
   /** 收起全部树节点 */
   collapseAllTreeNodes(): void {
     this.grid?.collapseAllTreeNodes();
+  }
+
+  /** 获取当前生效的排序条件 */
+  getSorts(): SortItem[] {
+    return this.grid?.getSorts() ?? [];
+  }
+
+  /** 动态更新容器高度模式 */
+  setHeight(height: number | "auto" | undefined): void {
+    this.setState({ height });
+    this.grid?.setHeight(height);
+  }
+
+  /** 动态开关斑马纹 */
+  setStripe(enabled: boolean): void {
+    this.setState({ stripe: enabled });
+    this.grid?.setStripe(enabled);
+  }
+
+  /** 动态切换边框展示模式 */
+  setBorder(border: "full" | "inner" | "outer" | "none"): void {
+    this.setState({ border });
+    this.grid?.setBorder(border);
+  }
+
+  /** 动态更新国际化文案 */
+  setLocale(locale: Partial<GridLocale>): void {
+    this.setState((prev) => ({ locale: { ...(prev.locale ?? {}), ...locale } }));
+    this.grid?.setLocale(locale);
+  }
+
+  /** 动态开关十字交叉高亮 */
+  setHighlightCrosshair(enabled: boolean): void {
+    this.setState({ highlightCrosshair: enabled });
+    this.grid?.setHighlightCrosshair(enabled);
+  }
+
+  /** 动态切换横向滚动条位置 */
+  setScrollbarXPosition(pos: "bottom" | "top"): void {
+    this.setState({ scrollbarXPosition: pos });
+    this.grid?.setScrollbarXPosition(pos);
+  }
+
+  /** 动态设置多级分组聚合配置 */
+  setGrouping(config: GroupConfig<Row> | null): void {
+    this.setState({ grouping: config ?? undefined });
+    this.grid?.setGrouping(config);
   }
 
   /** 动态更新置顶行 */
