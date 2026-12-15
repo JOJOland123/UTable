@@ -308,6 +308,7 @@ const VueDemoApp = defineComponent({
           ]),
           h("div", { class: "vue-demo-actions" }, [
             h("a", { class: "vue-btn", href: "/" }, "← 返回原生工作台"),
+            h("a", { class: "vue-btn", href: "/docs.html" }, "参数与文档"),
             h(
               "button",
               {
