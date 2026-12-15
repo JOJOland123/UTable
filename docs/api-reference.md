@@ -18,11 +18,10 @@
 
 | 使用方式 | 参数 | 是否必填 | 未传时行为 |
 | :---------------------------------------------- | :--------------------------------------------------- | :----------- | :--------------------- |
-| Vue：`useTable` / `UseTable` / `<UTable>` | `rowKey?: string`（支持点路径，如 `'meta.uid'`） | 否 | 回退为行下标 `index` |
-| Vue：`useTable` / `UseTable` / `<UTable>` | `getRowKey?: (row, index) => RowKey` | 否 | 优先级高于 `rowKey` |
-| 原生：`createGrid` | `getRowKey: (row, index) => RowKey` | **是** | — |
+| Vue / 原生：`useTable` / `createGrid` | `rowKey?: string`（支持点路径，如 `'meta.uid'`） | 否 | 回退为行下标 `index` |
+| Vue / 原生：`useTable` / `createGrid` | `getRowKey?: (row, index) => RowKey` | 否 | 优先级高于 `rowKey` |
 
-Vue 侧解析优先级：`getRowKey` > `rowKey` > 行下标 `index`。若 `rowKey` 指向的值不是 `string | number`，该行同样回退为下标。
+两边均统一采用解析优先级：`getRowKey` > `rowKey` > 行下标 `index`。若 `rowKey` 指向的值不是 `string | number`，该行同样回退为下标。
 
 **什么时候可以不传**：纯展示、只读、数据不会增删和重排的静态表格。
 
@@ -42,8 +41,8 @@ const [Table, tableApi] = useTable<OrderRow>({ rowKey: "id", columns });
 // Vue：复合主键
 const [Table2] = useTable<OrderRow>({ getRowKey: (row) => `${row.orderNo}-${row.lineNo}`, columns });
 
-// 原生：必填
-createGrid(el, { columns, data, getRowKey: (row) => row.id });
+// 原生：getRowKey 与 rowKey 均可选（有状态/交互表格建议传 rowKey 或 getRowKey）
+createGrid(el, { columns, data, rowKey: "id" });
 ```
 
 ---
@@ -58,7 +57,8 @@ createGrid(el, { columns, data, getRowKey: (row) => row.id });
 | :--------------- | :------------------------------------------- | :--------- | :--------- | :----------------------------------------------------- |
 | `columns`      | `ColumnDef<Row>[]`                         | 是         | —         | 列定义，见第 3 节                                      |
 | `data`         | `Row[]`                                    | 否         | `[]`     | 初始数据源                                             |
-| `getRowKey`    | `(row, index) => RowKey`                   | 是（原生） | —         | 行主键提取函数，见第 1 节                              |
+| `rowKey`       | `string`                                   | 否         | —         | 行主键字段名（支持点路径，不传则使用 `getRowKey` 或行下标） |
+| `getRowKey`    | `(row, index) => RowKey`                   | 否         | 行下标     | 行主键提取函数，见第 1 节                              |
 | `height`       | `number \| "auto"`                          | 否         | 跟随容器   | 容器高度：固定像素，或 `"auto"` 随内容撑开           |
 | `rowHeight`    | `number \| "auto" \| (row, index) => number` | 否         | `"auto"` | 行高模式：固定像素、内容自适应、按行计算               |
 | `rowGap`       | `number`                                   | 否         | `0`      | 卡片式行间距（计入行步长，不产生额外 DOM）             |
@@ -69,6 +69,10 @@ createGrid(el, { columns, data, getRowKey: (row) => row.id });
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | :---------------------- | :----------------------------------------------- | :--- | :---------- | :--------------------------------------------------- |
 | `theme` | `"light" \| "dark"` | 否 | `"light"` | 颜色主题 |
+| `density` | `"compact" \| "default" \| "comfortable"` | 否 | `"default"` | 布局紧凑度密度预设 |
+| `themeTokens` | `GridThemeTokens` | 否 | — | 样式 Token 化配置（覆盖内置 `--ut-*` 配色、字号、圆角、行高、内边距或 `customVars`） |
+| `loading` | `boolean` | 否 | `false` | 是否展示内置半透明加载中遮罩 |
+| `tooltip` | `boolean \| CellTooltipConfig` | 否 | `true` | 单元格 / 表头溢出省略时悬停显示完整文本气泡 |
 | `stripe` | `boolean` | 否 | `false` | 斑马纹 |
 | `border` | `"full" \| "inner" \| "outer" \| "none"` | 否 | `"full"` | 边框模式 |
 | `highlightHoverRow` | `boolean` | 否 | `true` | 鼠标悬停高亮整行 |
@@ -147,6 +151,7 @@ createGrid(el, { columns, data, getRowKey: (row) => row.id });
 | `resizable`       | `boolean`                                                                       | 否   | 可调       | 是否允许拖拽列宽                                     |
 | `draggable`       | `boolean`                                                                       | 否   | 可拖       | 开启 `columnDraggable` 时该列能否被拖动            |
 | `focusExpand`     | `boolean \| FocusExpandConfig`                                                   | 否   | 继承表格   | 列级覆盖窄列放大配置                                 |
+| `showOverflowTooltip` | `boolean`                                                                    | 否   | 跟随表格   | 溢出省略时是否悬停显示完整 tooltip                   |
 | `formatter`       | `({ value, row, rowIndex }) => string`                                          | 否   | —         | 纯文本格式化                                         |
 | `cellRenderer`    | `CustomMountAdapter<CellRenderParams<Row>>`                                     | 否   | —         | 单元格自定义渲染（原生 DOM 或框架胶水）              |
 | `headerRenderer`  | `CustomMountAdapter<HeaderRenderParams<Row>>`                                   | 否   | —         | 表头自定义渲染                                       |
@@ -524,6 +529,9 @@ createGrid(el, { columns, data, getRowKey: (row) => row.id });
 | `getScrollPosition()` / `setScrollPosition({ scrollTop?, scrollLeft? })` | 滚动位置读写 |
 | `setPinnedTopRows(rows)` / `setPinnedBottomRows(rows)` | 动态更新置顶 / 置底行 |
 | `setTheme(theme)` / `getTheme()` | 主题 |
+| `setLoading(loading)` / `isLoading()` | 控制/读取内置加载遮罩状态 |
+| `setDensity(density)` | 切换布局密度预设（`"compact" \| "default" \| "comfortable"`） |
+| `setThemeTokens(tokens \| null)` | 覆盖或清空样式 `--ut-*` CSS 变量 Token |
 | `setHeight(height)` / `setStripe(enabled)` / `setBorder(border)` | 高度、斑马纹、边框 |
 | `setLocale(locale)` | 合并更新国际化文案 |
 | `setHighlightCrosshair(enabled)` / `setScrollbarXPosition(pos)` | 十字高亮、横向滚动条位置 |

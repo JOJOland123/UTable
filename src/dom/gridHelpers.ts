@@ -1,14 +1,90 @@
-import { clamp, getValueByPath, isFunction, isNumber, isObject } from "../core";
+import { clamp, getValueByPath, isFunction, isNumber, isObject, isRowKey } from "../core";
 import type {
   ClipboardConfig,
   ColumnDef,
   ColumnModel,
   ExportMatrix,
+  GridDensity,
   GridOptions,
+  GridThemeTokens,
   RowHeightMode,
   RowKey,
   SortItem,
 } from "../core";
+
+/** 构建行主键提取函数：优先级 getRowKey > rowKey（点路径） > 行下标 index */
+export function createRowKeyGetter<Row>(
+  rowKey?: string,
+  getRowKey?: (row: Row, index: number) => RowKey,
+): (row: Row, index: number) => RowKey {
+  if (getRowKey) return getRowKey;
+  if (rowKey) {
+    return (row, index) => {
+      const val = getValueByPath(row, rowKey);
+      return isRowKey(val) ? val : index;
+    };
+  }
+  return (_row, index) => index;
+}
+
+const THEME_TOKEN_VAR_MAP: ReadonlyArray<
+  readonly [keyof Omit<GridThemeTokens, "customVars">, string, boolean]
+> = [
+  ["fontFamily", "--ut-font-family", false],
+  ["fontSize", "--ut-font-size", true],
+  ["bg", "--ut-bg", false],
+  ["headerBg", "--ut-header-bg", false],
+  ["headerTextColor", "--ut-header-text-color", false],
+  ["textColor", "--ut-text-color", false],
+  ["secondaryColor", "--ut-secondary-color", false],
+  ["primaryColor", "--ut-primary-color", false],
+  ["primaryHover", "--ut-primary-hover", false],
+  ["borderColor", "--ut-border-color", false],
+  ["rowBorderColor", "--ut-row-border-color", false],
+  ["rowStripeBg", "--ut-row-stripe-bg", false],
+  ["rowHoverBg", "--ut-row-hover-bg", false],
+  ["rowSelectedBg", "--ut-row-selected-bg", false],
+  ["rowMinHeight", "--ut-row-min-height", true],
+  ["headerHeight", "--ut-header-height", true],
+  ["cellPaddingX", "--ut-cell-padding-x", true],
+  ["cellPaddingY", "--ut-cell-padding-y", true],
+  ["radius", "--ut-radius", true],
+];
+
+/** 将主题样式 Token 映射写入根容器 CSS 变量，并在传 null 或更新时清除过期变量 */
+export function applyThemeTokens(
+  rootEl: HTMLElement,
+  tokens: GridThemeTokens | null | undefined,
+  appliedKeys: Set<string>,
+): void {
+  const nextMap = new Map<string, string>();
+  if (tokens) {
+    for (let i = 0; i < THEME_TOKEN_VAR_MAP.length; i++) {
+      const [field, cssVar, isPx] = THEME_TOKEN_VAR_MAP[i]!;
+      const raw = tokens[field];
+      if (raw !== undefined) {
+        nextMap.set(cssVar, isPx && isNumber(raw) ? `${raw}px` : String(raw));
+      }
+    }
+    if (tokens.customVars) {
+      for (const [key, val] of Object.entries(tokens.customVars)) {
+        const cssVar = key.startsWith("--") ? key : `--${key}`;
+        nextMap.set(cssVar, val);
+      }
+    }
+  }
+
+  for (const prevKey of appliedKeys) {
+    if (!nextMap.has(prevKey)) {
+      rootEl.style.removeProperty(prevKey);
+      appliedKeys.delete(prevKey);
+    }
+  }
+  for (const [cssVar, val] of nextMap) {
+    rootEl.style.setProperty(cssVar, val);
+    appliedKeys.add(cssVar);
+  }
+}
 
 export function compareCellValues(a: unknown, b: unknown): number {
   if (a === b) return 0;
@@ -154,9 +230,15 @@ export function extractCellReadableText(rootEl: HTMLElement): string {
   return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
-export function buildRootClassName<Row>(options: GridOptions<Row>, maximized: boolean): string {
+export function buildRootClassName<Row>(
+  options: GridOptions<Row>,
+  maximized: boolean,
+  density: GridDensity = options.density ?? "default",
+): string {
   const borderMode = options.border ?? "full";
   let cls = `ut-root ut-border-${borderMode}`;
+  if (density === "compact") cls += " ut-density-compact";
+  else if (density === "comfortable") cls += " ut-density-comfortable";
   if (options.highlightHoverRow !== false) cls += " ut-hover-row";
   if ((options.rowGap ?? 0) > 0) cls += " ut-has-row-gap";
   if (maximized) cls += " is-maximized";

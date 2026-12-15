@@ -2,6 +2,7 @@ export { UTABLE_VERSION } from "./core";
 export { createGrid } from "./dom";
 export {
   createBannerLayerPlugin,
+  createColumnSettingsPlugin,
   createContextMenuPlugin,
   createFlashChangesPlugin,
   createPluginRegistry,
@@ -10,5 +11,5 @@ export {
   createStatusBarPlugin,
   createUndoRedoPlugin,
 } from "./plugins";
-export type { BuiltinPluginRegistry } from "./plugins";
+export type { BuiltinPluginRegistry, ColumnSettingsPluginConfig } from "./plugins";
 export type * from "./core";

@@ -87,7 +87,7 @@ import { UseTable, useTable, UTable, UTableApi } from "utable/vue";
 pnpm install
 pnpm run dev        # 启动开发服务器：原生工作台 (/) 与 Vue useTable 演示页 (/vue-demo.html)
 pnpm run typecheck  # TypeScript 严格类型检查
-pnpm run test:run   # 运行全部功能与 50k×500 性能测试用例（17 个测试文件 / 54 条用例，含真实 DOM 与 Vue 组件挂载测试）
+pnpm run test:run   # 运行全部功能与 50k×500 性能测试用例（17 个测试文件 / 56 条用例，含真实 DOM 与 Vue 组件挂载测试）
 pnpm run build      # 打包 ESM 多入口与 .d.ts 类型声明
 ```
 

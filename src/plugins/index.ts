@@ -1,5 +1,6 @@
 import {
   isNumber,
+  type ColumnStateSnapshot,
   type ContextMenuConfig,
   type FlashConfig,
   type GridInstance,
@@ -212,6 +213,246 @@ export function createBannerLayerPlugin<Row = Record<string, unknown>>(
       const extraCleanup = render(container, ctx.grid);
       return () => {
         extraCleanup?.();
+        removeLayer();
+      };
+    },
+  };
+}
+
+/** 列设置面板插件配置 */
+export interface ColumnSettingsPluginConfig {
+  /** 面板左侧标题文案 */
+  title?: string;
+  /** 是否展示一键导出 CSV 按钮（默认 true） */
+  allowExport?: boolean;
+  /** 列设置按钮文案（默认 "列设置"） */
+  settingsButtonText?: string;
+  /** 导出按钮文案（默认 "导出 CSV"） */
+  exportButtonText?: string;
+}
+
+/** 创建内置列设置工具栏插件：支持列显隐、左右固定、上下调整顺序、重置与导出 CSV */
+export function createColumnSettingsPlugin<Row = Record<string, unknown>>(
+  config?: ColumnSettingsPluginConfig,
+): GridPlugin<Row> {
+  return {
+    name: "utable:column-settings",
+    install(ctx) {
+      const bar = document.createElement("div");
+      bar.className = "ut-col-settings-bar";
+
+      const titleEl = document.createElement("span");
+      titleEl.textContent = config?.title ?? "";
+      bar.appendChild(titleEl);
+
+      const actionsEl = document.createElement("div");
+      actionsEl.className = "ut-col-settings-actions";
+
+      const settingsBtn = document.createElement("button");
+      settingsBtn.type = "button";
+      settingsBtn.className = "ut-col-settings-btn";
+      settingsBtn.textContent = config?.settingsButtonText ?? "列设置";
+      actionsEl.appendChild(settingsBtn);
+
+      if (config?.allowExport !== false) {
+        const exportBtn = document.createElement("button");
+        exportBtn.type = "button";
+        exportBtn.className = "ut-col-settings-btn";
+        exportBtn.textContent = config?.exportButtonText ?? "导出 CSV";
+        exportBtn.addEventListener("click", () => {
+          const matrix = ctx.grid.getExportData();
+          const esc = (v: string | number | boolean | null | undefined): string => {
+            if (v === null || v === undefined) return "";
+            const raw = String(v);
+            return /[,"\r\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
+          };
+          const lines = [
+            matrix.headers.map(esc).join(","),
+            ...matrix.rows.map((r) => r.map(esc).join(",")),
+          ];
+          const blob = new Blob([`\uFEFF${lines.join("\r\n")}`], {
+            type: "text/csv;charset=utf-8;",
+          });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "utable-export.csv";
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          URL.revokeObjectURL(url);
+        });
+        actionsEl.appendChild(exportBtn);
+      }
+
+      bar.appendChild(actionsEl);
+
+      const initialSnapshot = ctx.grid.getColumnState().map((s) => ({ ...s }));
+      let popoverEl: HTMLDivElement | null = null;
+      let isOpen = false;
+
+      const buildList = (): void => {
+        if (!popoverEl) return;
+        const listEl = popoverEl.querySelector<HTMLElement>(".ut-col-settings-list");
+        if (!listEl) return;
+        listEl.textContent = "";
+
+        const state = ctx.grid
+          .getColumnState()
+          .slice()
+          .sort((a, b) => a.order - b.order);
+
+        const applyNextState = (next: ColumnStateSnapshot[]): void => {
+          const reindexed = next.map((item, idx) => ({ ...item, order: idx }));
+          ctx.grid.applyColumnState(reindexed);
+          buildList();
+        };
+
+        for (let i = 0; i < state.length; i++) {
+          const item = state[i]!;
+          const row = document.createElement("div");
+          row.className = "ut-col-settings-row";
+
+          const checkLabel = document.createElement("label");
+          checkLabel.className = "ut-col-settings-check";
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.checked = item.visible !== false;
+          checkbox.addEventListener("change", () => {
+            const next = state.map((s) =>
+              s.id === item.id ? { ...s, visible: checkbox.checked } : s,
+            );
+            applyNextState(next);
+          });
+          const nameSpan = document.createElement("span");
+          nameSpan.className = "ut-col-settings-label";
+          nameSpan.textContent = item.id;
+          checkLabel.append(checkbox, nameSpan);
+
+          const ops = document.createElement("div");
+          ops.className = "ut-col-settings-row-ops";
+
+          const fixLeftBtn = document.createElement("button");
+          fixLeftBtn.type = "button";
+          fixLeftBtn.className = `ut-col-settings-mini-btn${item.fixed === "left" ? " is-active" : ""}`;
+          fixLeftBtn.title = "固定左侧";
+          fixLeftBtn.textContent = "左";
+          fixLeftBtn.addEventListener("click", () => {
+            const nextFixed = item.fixed === "left" ? null : "left";
+            applyNextState(state.map((s) => (s.id === item.id ? { ...s, fixed: nextFixed } : s)));
+          });
+
+          const fixRightBtn = document.createElement("button");
+          fixRightBtn.type = "button";
+          fixRightBtn.className = `ut-col-settings-mini-btn${item.fixed === "right" ? " is-active" : ""}`;
+          fixRightBtn.title = "固定右侧";
+          fixRightBtn.textContent = "右";
+          fixRightBtn.addEventListener("click", () => {
+            const nextFixed = item.fixed === "right" ? null : "right";
+            applyNextState(state.map((s) => (s.id === item.id ? { ...s, fixed: nextFixed } : s)));
+          });
+
+          const upBtn = document.createElement("button");
+          upBtn.type = "button";
+          upBtn.className = "ut-col-settings-mini-btn";
+          upBtn.title = "上移";
+          upBtn.textContent = "↑";
+          upBtn.disabled = i === 0;
+          upBtn.addEventListener("click", () => {
+            if (i === 0) return;
+            const copy = state.slice();
+            const tmp = copy[i - 1]!;
+            copy[i - 1] = copy[i]!;
+            copy[i] = tmp;
+            applyNextState(copy);
+          });
+
+          const downBtn = document.createElement("button");
+          downBtn.type = "button";
+          downBtn.className = "ut-col-settings-mini-btn";
+          downBtn.title = "下移";
+          downBtn.textContent = "↓";
+          downBtn.disabled = i === state.length - 1;
+          downBtn.addEventListener("click", () => {
+            if (i >= state.length - 1) return;
+            const copy = state.slice();
+            const tmp = copy[i + 1]!;
+            copy[i + 1] = copy[i]!;
+            copy[i] = tmp;
+            applyNextState(copy);
+          });
+
+          ops.append(fixLeftBtn, fixRightBtn, upBtn, downBtn);
+          row.append(checkLabel, ops);
+          listEl.appendChild(row);
+        }
+      };
+
+      const closePopover = (): void => {
+        isOpen = false;
+        if (popoverEl) popoverEl.hidden = true;
+      };
+
+      const openPopover = (): void => {
+        if (!popoverEl) {
+          popoverEl = document.createElement("div");
+          popoverEl.className = "ut-col-settings-popover";
+
+          const head = document.createElement("div");
+          head.className = "ut-col-settings-head";
+          const title = document.createElement("span");
+          title.textContent = "列配置与固定";
+          const resetBtn = document.createElement("button");
+          resetBtn.type = "button";
+          resetBtn.className = "ut-col-settings-reset";
+          resetBtn.textContent = "重置";
+          resetBtn.addEventListener("click", () => {
+            ctx.grid.applyColumnState(initialSnapshot.map((s) => ({ ...s })));
+            buildList();
+          });
+          head.append(title, resetBtn);
+
+          const list = document.createElement("div");
+          list.className = "ut-col-settings-list";
+          popoverEl.append(head, list);
+          document.body.appendChild(popoverEl);
+        }
+
+        popoverEl.dataset.theme = ctx.grid.getTheme();
+        buildList();
+        popoverEl.hidden = false;
+        const btnRect = settingsBtn.getBoundingClientRect();
+        const top = Math.min(window.innerHeight - 368, Math.round(btnRect.bottom + 6));
+        const left = Math.max(8, Math.min(Math.round(btnRect.right - 280), window.innerWidth - 288));
+        popoverEl.style.top = `${Math.max(8, top)}px`;
+        popoverEl.style.left = `${left}px`;
+        isOpen = true;
+      };
+
+      settingsBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (isOpen) closePopover();
+        else openPopover();
+      });
+
+      const onDocPointerDown = (e: PointerEvent): void => {
+        if (!isOpen) return;
+        const target = e.target;
+        if (
+          target instanceof Node &&
+          (settingsBtn.contains(target) || popoverEl?.contains(target))
+        ) {
+          return;
+        }
+        closePopover();
+      };
+      document.addEventListener("pointerdown", onDocPointerDown);
+
+      const removeLayer = ctx.registerLayer("header-after", bar);
+      return () => {
+        document.removeEventListener("pointerdown", onDocPointerDown);
+        popoverEl?.remove();
+        popoverEl = null;
         removeLayer();
       };
     },

@@ -1,6 +1,6 @@
 import { createApp, defineComponent, h, onMounted, ref } from "vue";
 import "../src/dom/styles/index.css";
-import { EN_US_LOCALE, ZH_CN_LOCALE, type GridTheme } from "../src/core";
+import { EN_US_LOCALE, ZH_CN_LOCALE, type GridDensity, type GridTheme } from "../src/core";
 import { UseTable, type VueColumnDef } from "../src/vue";
 
 interface VueEmployeeRow {
@@ -162,6 +162,7 @@ const VueDemoApp = defineComponent({
   name: "VueDemoApp",
   setup() {
     const theme = ref<GridTheme>("light");
+    const density = ref<GridDensity>("default");
     const localeMode = ref<"zh" | "en">("zh");
     const isEmptyDemo = ref(false);
     const showAttached = ref(false);
@@ -299,6 +300,28 @@ const VueDemoApp = defineComponent({
       logText.value = isEmptyDemo.value ? "已清空数据（展示 #empty Vue 插槽）" : "已恢复 1,000 行示例数据";
     };
 
+    const toggleDensity = (): void => {
+      const order: GridDensity[] = ["default", "compact", "comfortable"];
+      const next = order[(order.indexOf(density.value) + 1) % order.length]!;
+      density.value = next;
+      tableApi.setDensity(next);
+      const labelMap: Record<GridDensity, string> = {
+        compact: "紧凑",
+        default: "标准",
+        comfortable: "舒适",
+      };
+      logText.value = `布局密度已切换为：${labelMap[next]}`;
+    };
+
+    const simulateLoading = (): void => {
+      tableApi.setLoading(true);
+      logText.value = "内置 Loading 遮罩展示中...";
+      window.setTimeout(() => {
+        tableApi.setLoading(false);
+        logText.value = "Loading 演示完成";
+      }, 600);
+    };
+
     return () =>
       h("div", { class: "vue-demo-shell" }, [
         h("div", { class: "vue-demo-bar" }, [
@@ -388,6 +411,26 @@ const VueDemoApp = defineComponent({
                 onClick: toggleLocale,
               },
               localeMode.value === "zh" ? "English Locale" : "中文语言包",
+            ),
+            h(
+              "button",
+              {
+                id: "btn-vue-density",
+                type: "button",
+                class: "vue-btn",
+                onClick: toggleDensity,
+              },
+              `密度:${density.value === "compact" ? "紧凑" : density.value === "comfortable" ? "舒适" : "标准"}`,
+            ),
+            h(
+              "button",
+              {
+                id: "btn-vue-loading",
+                type: "button",
+                class: "vue-btn",
+                onClick: simulateLoading,
+              },
+              "Loading演示",
             ),
             h(
               "button",

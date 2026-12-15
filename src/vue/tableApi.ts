@@ -4,9 +4,11 @@ import type {
   ColumnFilterValue,
   ColumnStateSnapshot,
   ExportMatrix,
+  GridDensity,
   GridInstance,
   GridLocale,
   GridTheme,
+  GridThemeTokens,
   GroupConfig,
   RowChangeSource,
   RowKey,
@@ -114,6 +116,7 @@ export class UTableApi<Row = Record<string, unknown>> {
   setLoading(loading: boolean): void {
     this.loading.value = loading;
     this.setState({ loading });
+    this.grid?.setLoading(loading);
   }
 
   /** 重新请求数据或刷新当前行视图 */
@@ -469,6 +472,18 @@ export class UTableApi<Row = Record<string, unknown>> {
   setPinnedBottomRows(rows: Row[]): void {
     this.setState({ pinnedBottomRows: rows });
     this.grid?.setPinnedBottomRows(rows);
+  }
+
+  /** 动态切换布局密度预设 */
+  setDensity(density: GridDensity): void {
+    this.setState({ density });
+    this.grid?.setDensity(density);
+  }
+
+  /** 动态更新可配置化 CSS 变量 Token */
+  setThemeTokens(tokens: GridThemeTokens | null): void {
+    this.setState({ themeTokens: tokens ?? undefined });
+    this.grid?.setThemeTokens(tokens);
   }
 }
 

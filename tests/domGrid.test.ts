@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createBannerLayerPlugin,
+  createColumnSettingsPlugin,
   createGrid,
   createRowFilterPlugin,
   createStatusBarPlugin,
@@ -323,5 +324,81 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     ).toBe(true);
     expect(rootEl.classList.contains("ut-border-inner")).toBe(true);
     expect(rootEl.style.height).toBe("520px");
+  });
+
+  it("supports optional rowKey/getRowKey, built-in loading overlay, density/themeTokens, overflow tooltip, and column settings plugin", () => {
+    const container = createContainer();
+    // 1. rowKey: "id" AND omitted key fallback
+    const grid = createGrid<Employee>(container, {
+      columns,
+      data: makeRows(2),
+      rowKey: "id",
+      rowHeight: 40,
+      loading: true,
+      density: "compact",
+      themeTokens: { primaryColor: "#e11d48", customVars: { "--ut-custom-flag": "1" } },
+      tooltip: { showDelay: 0 },
+    });
+    activeGrids.push(grid);
+
+    const rootEl = container.querySelector<HTMLElement>(".ut-root")!;
+    const overlay = rootEl.querySelector<HTMLElement>(".ut-loading-overlay")!;
+    expect(overlay.hidden).toBe(false);
+    expect(grid.isLoading()).toBe(true);
+    expect(rootEl.classList.contains("ut-density-compact")).toBe(true);
+    expect(rootEl.style.getPropertyValue("--ut-primary-color")).toBe("#e11d48");
+    expect(rootEl.style.getPropertyValue("--ut-custom-flag")).toBe("1");
+
+    grid.setLocale(EN_US_LOCALE);
+    expect(overlay.textContent).toContain(EN_US_LOCALE.loadingText);
+    grid.setLoading(false);
+    expect(overlay.hidden).toBe(true);
+
+    grid.setDensity("comfortable");
+    expect(rootEl.classList.contains("ut-density-compact")).toBe(false);
+    expect(rootEl.classList.contains("ut-density-comfortable")).toBe(true);
+
+    grid.setThemeTokens(null);
+    expect(rootEl.style.getPropertyValue("--ut-primary-color")).toBe("");
+
+    // 2. Overflow tooltip shows on truncated text cell and cleans up on destroy
+    const deptCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='dept']",
+    )!;
+    Object.defineProperty(deptCell, "clientWidth", { value: 60, configurable: true });
+    Object.defineProperty(deptCell, "scrollWidth", { value: 180, configurable: true });
+    deptCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    const cellTip = document.body.querySelector<HTMLElement>(".ut-cell-tooltip");
+    expect(cellTip?.hidden).toBe(false);
+    expect(cellTip?.textContent).toBe("架构组");
+
+    // 3. ColumnSettingsPlugin toggles visibility & resets
+    grid.use(createColumnSettingsPlugin({ title: "员工明细", allowExport: false }));
+    const bar = container.querySelector(".ut-col-settings-bar");
+    expect(bar?.textContent).toContain("员工明细");
+    const btn = bar?.querySelector<HTMLButtonElement>(".ut-col-settings-btn");
+    btn?.click();
+    const pop = document.body.querySelector<HTMLElement>(".ut-col-settings-popover")!;
+    expect(pop.hidden).toBe(false);
+    const deptCheck = [...pop.querySelectorAll<HTMLElement>(".ut-col-settings-row")]
+      .find((r) => r.textContent?.includes("dept"))
+      ?.querySelector<HTMLInputElement>("input[type='checkbox']")!;
+    deptCheck.checked = false;
+    deptCheck.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(grid.getColumnState().find((c) => c.id === "dept")?.visible).toBe(false);
+    pop.querySelector<HTMLButtonElement>(".ut-col-settings-reset")?.click();
+    expect(grid.getColumnState().find((c) => c.id === "dept")?.visible).toBe(true);
+
+    // 4. Completely omitted rowKey & getRowKey falls back to row index
+    const c2 = createContainer();
+    const noKeyGrid = createGrid<Employee>(c2, { columns, data: makeRows(2) });
+    activeGrids.push(noKeyGrid);
+    noKeyGrid.toggleRowSelection(0, true);
+    expect(noKeyGrid.getSelectionState().selectedCount).toBe(1);
+
+    grid.destroy();
+    activeGrids.pop();
+    expect(document.body.querySelector(".ut-cell-tooltip")).toBeNull();
+    expect(document.body.querySelector(".ut-col-settings-popover")).toBeNull();
   });
 });

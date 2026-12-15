@@ -28,12 +28,14 @@ import type {
   ColumnStateSnapshot,
   ExportMatrix,
   FieldChange,
+  GridDensity,
   GridEventMap,
   GridInstance,
   GridLocale,
   GridOptions,
   GridPlugin,
   GridTheme,
+  GridThemeTokens,
   GroupConfig,
   HistoryFieldChange,
   HistorySnapshot,
@@ -47,6 +49,7 @@ import type {
   ValidationErrorMap,
 } from "../core";
 import type { CellRangeFlags, CellRenderBridge } from "./CellPool";
+import { CellTooltipController } from "./CellTooltipController";
 import { ContextMenuController } from "./ContextMenuController";
 import { DragController } from "./DragController";
 import { ErrorTooltipController } from "./ErrorTooltipController";
@@ -68,8 +71,10 @@ import { SpanLayerRenderer } from "./SpanLayerRenderer";
 import { StatusBarRenderer } from "./StatusBarRenderer";
 import {
   applyContainerSize,
+  applyThemeTokens,
   buildRootClassName,
   buildSortComparator,
+  createRowKeyGetter,
   exportMatrixToCsv,
   isEditableElement,
   isInteractiveElement,
@@ -116,6 +121,7 @@ export function createGrid<Row = Record<string, unknown>>(
   type EventHandler = GridEventMap<Row>[keyof GridEventMap<Row>];
 
   const gridId = `utg-${++gridSeq}`;
+  const getRowKey = createRowKeyGetter(options.rowKey, options.getRowKey);
   const columnModel = new ColumnModel<Row>();
   const virtualEngine = new VirtualEngine<Row>();
   const selectionModel = new SelectionModel<Row>(options.selection);
@@ -143,10 +149,13 @@ export function createGrid<Row = Record<string, unknown>>(
 
   let currentRowKey: RowKey | null = null;
   let currentTheme: GridTheme = options.theme ?? "light";
+  let currentDensity: GridDensity = options.density ?? "default";
   let currentLocale: GridLocale = mergeLocale(options.locale);
   let currentHeight: number | "auto" | undefined = options.height;
+  let loadingEnabled = Boolean(options.loading);
   let stripeEnabled = Boolean(options.stripe);
   let borderMode: "full" | "inner" | "outer" | "none" = options.border ?? "full";
+  const appliedThemeTokenKeys = new Set<string>();
   let sorts: SortItem[] = [];
   let isMaximized = false;
   let destroyed = false;
@@ -301,12 +310,13 @@ export function createGrid<Row = Record<string, unknown>>(
 
   // 搭建单视口 + 零占位纯自绘悬浮滚动条 DOM 结构
   const rootEl = document.createElement("div");
-  rootEl.className = buildRootClassName(options, false);
+  rootEl.className = buildRootClassName(options, false, currentDensity);
   rootEl.dataset.utGridId = gridId;
   rootEl.dataset.theme = currentTheme;
   rootEl.setAttribute("role", "grid");
   rootEl.tabIndex = -1;
   applyContainerSize(rootEl, options.height);
+  applyThemeTokens(rootEl, options.themeTokens, appliedThemeTokenKeys);
 
   const exitMaxBtn = document.createElement("button");
   exitMaxBtn.type = "button";
@@ -315,6 +325,21 @@ export function createGrid<Row = Record<string, unknown>>(
   exitMaxBtn.addEventListener("click", () => {
     instance.toggleMaximize(false);
   });
+
+  const loadingOverlayEl = document.createElement("div");
+  loadingOverlayEl.className = "ut-loading-overlay";
+  loadingOverlayEl.setAttribute("aria-busy", "true");
+  loadingOverlayEl.hidden = !loadingEnabled;
+  const loadingBoxEl = document.createElement("div");
+  loadingBoxEl.className = "ut-loading-box";
+  const loadingSpinnerEl = document.createElement("span");
+  loadingSpinnerEl.className = "ut-loading-spinner";
+  loadingSpinnerEl.setAttribute("aria-hidden", "true");
+  const loadingTextEl = document.createElement("span");
+  loadingTextEl.className = "ut-loading-text";
+  loadingTextEl.textContent = currentLocale.loadingText;
+  loadingBoxEl.append(loadingSpinnerEl, loadingTextEl);
+  loadingOverlayEl.appendChild(loadingBoxEl);
 
   const viewportEl = document.createElement("div");
   viewportEl.className = "ut-viewport";
@@ -386,9 +411,16 @@ export function createGrid<Row = Record<string, unknown>>(
     bodyEl,
     getTheme: () => currentTheme,
   });
+  const cellTooltipController = new CellTooltipController<Row>({
+    rootEl,
+    getTheme: () => currentTheme,
+    getConfig: () => options.tooltip,
+    getColumn: (colId) => columnModel.getColumn(colId),
+  });
 
   rootEl.appendChild(exitMaxBtn);
   rootEl.appendChild(viewportEl);
+  rootEl.appendChild(loadingOverlayEl);
   statusBarRenderer.configure(statusBarEnabled, statusBarObj?.height ?? 32);
   container.appendChild(rootEl);
 
@@ -435,7 +467,7 @@ export function createGrid<Row = Record<string, unknown>>(
     if (!row) return null;
     return {
       row,
-      rowKey: options.getRowKey(row, renderIndex),
+      rowKey: getRowKey(row, renderIndex),
       dataIndex: renderIndex,
     };
   };
@@ -452,7 +484,7 @@ export function createGrid<Row = Record<string, unknown>>(
       for (let i = 0; i < displayRows.length; i++) {
         const row = displayRows[i]!;
         if (isRowExpandable(row, i)) {
-          expandedRowKeys.add(options.getRowKey(row, i));
+          expandedRowKeys.add(getRowKey(row, i));
         }
       }
     }
@@ -486,7 +518,7 @@ export function createGrid<Row = Record<string, unknown>>(
       preserveDefaultHeight,
       rowHeightMode: options.rowHeight,
       rowGap: options.rowGap ?? 0,
-      getRowKey: options.getRowKey,
+      getRowKey: getRowKey,
       columnModel,
       groupModel,
       virtualEngine,
@@ -618,27 +650,27 @@ export function createGrid<Row = Record<string, unknown>>(
           )
         : sourceRows;
       if (hasFilterTransforms) {
-        treeInput = pluginRuntime.applyDataStage("filter", treeInput, options.getRowKey);
+        treeInput = pluginRuntime.applyDataStage("filter", treeInput, getRowKey);
       }
       if (hasSortTransforms) {
-        treeInput = pluginRuntime.applyDataStage("sort", treeInput, options.getRowKey);
+        treeInput = pluginRuntime.applyDataStage("sort", treeInput, getRowKey);
       }
-      const rebuilt = treeModel.rebuild(treeInput, options.getRowKey, sortComparator);
+      const rebuilt = treeModel.rebuild(treeInput, getRowKey, sortComparator);
       displayRows = rebuilt.displayRows;
-      selectionModel.syncRows(rebuilt.allNodes, options.getRowKey);
+      selectionModel.syncRows(rebuilt.allNodes, getRowKey);
     } else {
       let baseRows = useFilter
         ? filterModel.filterRows(sourceRows, (id) => columnModel.getColumn(id))
         : sourceRows;
       if (hasFilterTransforms) {
-        baseRows = pluginRuntime.applyDataStage("filter", baseRows, options.getRowKey);
+        baseRows = pluginRuntime.applyDataStage("filter", baseRows, getRowKey);
       }
       let nextDisplay = sortComparator ? [...baseRows].sort(sortComparator) : [...baseRows];
       if (hasSortTransforms) {
-        nextDisplay = pluginRuntime.applyDataStage("sort", nextDisplay, options.getRowKey);
+        nextDisplay = pluginRuntime.applyDataStage("sort", nextDisplay, getRowKey);
       }
       displayRows = nextDisplay;
-      selectionModel.syncRows(displayRows, options.getRowKey);
+      selectionModel.syncRows(displayRows, getRowKey);
     }
 
     rebuildBodyEntries(preserveDefaultHeight);
@@ -783,6 +815,10 @@ export function createGrid<Row = Record<string, unknown>>(
     getStatusBarSummary: () => instance.getStatusBarSummary(),
     setTheme: (theme) => instance.setTheme(theme),
     getTheme: () => instance.getTheme(),
+    setLoading: (loading) => instance.setLoading(loading),
+    isLoading: () => instance.isLoading(),
+    setDensity: (density) => instance.setDensity(density),
+    setThemeTokens: (tokens) => instance.setThemeTokens(tokens),
     setHeight: (height) => instance.setHeight(height),
     setStripe: (enabled) => instance.setStripe(enabled),
     setBorder: (border) => instance.setBorder(border),
@@ -1356,6 +1392,7 @@ export function createGrid<Row = Record<string, unknown>>(
         focusExpandController.onScroll();
         filterPopoverController.close();
         errorTooltipController.hide();
+        cellTooltipController.hide();
       }
       syncStickyGroupBar(yRange.anchorRowIndex);
       if (rangeChanged) {
@@ -1377,6 +1414,7 @@ export function createGrid<Row = Record<string, unknown>>(
       focusExpandController.onScroll();
       filterPopoverController.close();
       errorTooltipController.hide();
+      cellTooltipController.hide();
     }
     syncStickyGroupBar(yRange.anchorRowIndex);
 
@@ -1455,7 +1493,7 @@ export function createGrid<Row = Record<string, unknown>>(
         endCol: xRange.endIndex,
         leftSpacerWidth: xRange.leftSpacerWidth,
         rightSpacerWidth: xRange.rightSpacerWidth,
-        getRowKey: options.getRowKey,
+        getRowKey: getRowKey,
         bridge: cellBridge,
         forceUpdate: layoutChanged || dataChanged || pinnedChanged,
       });
@@ -1477,7 +1515,7 @@ export function createGrid<Row = Record<string, unknown>>(
         endCol: xRange.endIndex,
         leftSpacerWidth: xRange.leftSpacerWidth,
         rightSpacerWidth: xRange.rightSpacerWidth,
-        getRowKey: options.getRowKey,
+        getRowKey: getRowKey,
         bridge: cellBridge,
         forceUpdate: true,
       });
@@ -1495,7 +1533,7 @@ export function createGrid<Row = Record<string, unknown>>(
         startRow: yRange.startIndex,
         endRow: yRange.endIndex,
         totalCount: getRenderCount(),
-        getRowKey: options.getRowKey,
+        getRowKey: getRowKey,
         getRowY: (idx) => virtualEngine.getRowLocalY(idx, yRange.virtualScrollTop),
         getRowHeight: (idx) => virtualEngine.getRowHeight(idx),
         leftCols,
@@ -1518,7 +1556,7 @@ export function createGrid<Row = Record<string, unknown>>(
       entries: renderEntries,
       startRow: yRange.startIndex,
       endRow: yRange.endIndex,
-      getRowKey: options.getRowKey,
+      getRowKey: getRowKey,
       getRowY: (idx) => virtualEngine.getRowLocalY(idx, yRange.virtualScrollTop),
       getRowHeight: (idx) => virtualEngine.getRowHeight(idx),
       isRowMeasured: (idx) => virtualEngine.isRowMeasured(idx),
@@ -2436,7 +2474,7 @@ export function createGrid<Row = Record<string, unknown>>(
       const moved = treeModel.isActive()
         ? moveTreeSourceRow(
             sourceRows,
-            options.getRowKey,
+            getRowKey,
             options.tree?.childrenField ?? "children",
             sourceKey,
             targetKey,
@@ -2445,7 +2483,7 @@ export function createGrid<Row = Record<string, unknown>>(
           )
         : position === "inside"
           ? false
-          : moveFlatSourceRow(sourceRows, options.getRowKey, sourceKey, targetKey, position);
+          : moveFlatSourceRow(sourceRows, getRowKey, sourceKey, targetKey, position);
       if (!moved) return;
       applySortAndRebuild(true);
       renderSync();
@@ -2503,7 +2541,7 @@ export function createGrid<Row = Record<string, unknown>>(
     100,
     viewportHeight - headerHeight - pinnedTopHeight - pinnedBottomHeight,
   );
-  treeModel.init(sourceRows, options.getRowKey, options.tree);
+  treeModel.init(sourceRows, getRowKey, options.tree);
   applySortAndRebuild();
   initDefaultExpandedRows();
   if (expandedRowKeys.size > 0) {
@@ -2623,7 +2661,7 @@ export function createGrid<Row = Record<string, unknown>>(
         const removeSet = new Set<RowKey>(tx.remove);
         const removedKeys: RowKey[] = [];
         sourceRows = sourceRows.filter((row, idx) => {
-          const key = options.getRowKey(row, idx);
+          const key = getRowKey(row, idx);
           if (removeSet.has(key)) {
             if (!insertedKeys.has(key)) removedRows.push(row);
             insertedKeys.delete(key);
@@ -2648,11 +2686,11 @@ export function createGrid<Row = Record<string, unknown>>(
       if (tx.update && tx.update.length > 0) {
         const keyMap = new Map<RowKey, Row>();
         for (let i = 0; i < sourceRows.length; i++) {
-          keyMap.set(options.getRowKey(sourceRows[i]!, i), sourceRows[i]!);
+          keyMap.set(getRowKey(sourceRows[i]!, i), sourceRows[i]!);
         }
         for (let i = 0; i < tx.update.length; i++) {
           const nextRow = tx.update[i]!;
-          const key = options.getRowKey(nextRow, i);
+          const key = getRowKey(nextRow, i);
           const target = keyMap.get(key);
           if (target) {
             if (!insertedKeys.has(key)) {
@@ -2689,7 +2727,7 @@ export function createGrid<Row = Record<string, unknown>>(
       if (tx.add && tx.add.length > 0) {
         for (let i = 0; i < tx.add.length; i++) {
           const row = tx.add[i]!;
-          const key = options.getRowKey(row, sourceRows.length);
+          const key = getRowKey(row, sourceRows.length);
           insertedKeys.add(key);
           sourceRows.push(row);
         }
@@ -2706,7 +2744,7 @@ export function createGrid<Row = Record<string, unknown>>(
       const insertRecords: Row[] = [];
       for (let i = 0; i < sourceRows.length; i++) {
         const row = sourceRows[i]!;
-        if (insertedKeys.has(options.getRowKey(row, i))) {
+        if (insertedKeys.has(getRowKey(row, i))) {
           insertRecords.push(row);
         }
       }
@@ -2779,7 +2817,7 @@ export function createGrid<Row = Record<string, unknown>>(
     ): Promise<ValidationErrorMap | null> {
       const result = await validationModel.validateRows(
         displayRows,
-        options.getRowKey,
+        getRowKey,
         rowKeys,
       );
       if (destroyed) return result.errors;
@@ -2800,7 +2838,7 @@ export function createGrid<Row = Record<string, unknown>>(
       if (validateOpts?.scrollToError && result.errors) {
         const loc = validationModel.findFirstError(
           displayRows,
-          options.getRowKey,
+          getRowKey,
           columnModel.getDisplayColumns().map((c) => c.def),
         );
         if (loc) {
@@ -2864,7 +2902,7 @@ export function createGrid<Row = Record<string, unknown>>(
       for (let i = 0; i < displayRows.length; i++) {
         const row = displayRows[i]!;
         if (!isRowExpandable(row, i)) continue;
-        const key = options.getRowKey(row, i);
+        const key = getRowKey(row, i);
         if (!expandedRowKeys.has(key)) {
           expandedRowKeys.add(key);
           changed = true;
@@ -3063,7 +3101,7 @@ export function createGrid<Row = Record<string, unknown>>(
       return selectionModel.getState();
     },
     getSelectedRows(): Row[] {
-      return selectionModel.getSelectedRows(displayRows, options.getRowKey);
+      return selectionModel.getSelectedRows(displayRows, getRowKey);
     },
     getRadioRowKey(): RowKey | null {
       return selectionModel.getRadioKey();
@@ -3437,9 +3475,33 @@ export function createGrid<Row = Record<string, unknown>>(
       currentTheme = theme;
       rootEl.dataset.theme = theme;
       filterPopoverController.close();
+      cellTooltipController.hide();
     },
     getTheme(): GridTheme {
       return currentTheme;
+    },
+    setLoading(loading: boolean): void {
+      if (loadingEnabled === loading) return;
+      loadingEnabled = loading;
+      loadingOverlayEl.hidden = !loading;
+    },
+    isLoading(): boolean {
+      return loadingEnabled;
+    },
+    setDensity(density: GridDensity): void {
+      if (currentDensity === density) return;
+      currentDensity = density;
+      rootEl.classList.toggle("ut-density-compact", density === "compact");
+      rootEl.classList.toggle("ut-density-comfortable", density === "comfortable");
+      syncViewportMetrics();
+      forceRender = true;
+      renderSync();
+    },
+    setThemeTokens(tokens: GridThemeTokens | null): void {
+      applyThemeTokens(rootEl, tokens, appliedThemeTokenKeys);
+      syncViewportMetrics();
+      forceRender = true;
+      renderSync();
     },
     setHeight(height: number | "auto" | undefined): void {
       currentHeight = height;
@@ -3469,6 +3531,7 @@ export function createGrid<Row = Record<string, unknown>>(
     setLocale(locale: Partial<GridLocale>): void {
       currentLocale = mergeLocale({ ...currentLocale, ...locale });
       exitMaxBtn.textContent = currentLocale.exitFullscreen;
+      loadingTextEl.textContent = currentLocale.loadingText;
       statusBarRenderer.applyLocale();
       searchBarController.applyLocale();
       emptyLastKey = "";
@@ -3562,6 +3625,9 @@ export function createGrid<Row = Record<string, unknown>>(
       searchBarController.destroy();
       statusBarRenderer.destroy();
       errorTooltipController.destroy();
+      cellTooltipController.destroy();
+      loadingOverlayEl.remove();
+      appliedThemeTokenKeys.clear();
       if (emptyMounted && options.emptyRenderer) {
         options.emptyRenderer.unmount?.(emptyEl);
         emptyMounted = false;

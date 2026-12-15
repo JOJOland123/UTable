@@ -159,5 +159,19 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
 
     const err = await tableApi.validate();
     expect(err?.get(3)?.name).toBe("姓名不可为空");
+
+    // Built-in loading overlay & style customization (density + themeTokens) via tableApi
+    tableApi.setLoading(true);
+    await nextTick();
+    expect(rootEl.querySelector<HTMLElement>(".ut-loading-overlay")?.hidden).toBe(false);
+    tableApi.setLoading(false);
+    await nextTick();
+    expect(rootEl.querySelector<HTMLElement>(".ut-loading-overlay")?.hidden).toBe(true);
+
+    tableApi.setDensity("compact");
+    tableApi.setThemeTokens({ primaryColor: "#0d9488", radius: 12 });
+    expect(rootEl.classList.contains("ut-density-compact")).toBe(true);
+    expect(rootEl.style.getPropertyValue("--ut-primary-color")).toBe("#0d9488");
+    expect(rootEl.style.getPropertyValue("--ut-radius")).toBe("12px");
   });
 });

@@ -580,6 +580,46 @@ export interface FlashConfig {
 /** 表格颜色主题模式 */
 export type GridTheme = "light" | "dark";
 
+/** 表格布局密度预设 */
+export type GridDensity = "compact" | "default" | "comfortable";
+
+/** 可配置化主题 CSS 变量 Token（直接映射至 --ut-* 样式变量） */
+export interface GridThemeTokens {
+  fontFamily?: string;
+  fontSize?: number | string;
+  bg?: string;
+  headerBg?: string;
+  headerTextColor?: string;
+  textColor?: string;
+  secondaryColor?: string;
+  primaryColor?: string;
+  primaryHover?: string;
+  borderColor?: string;
+  rowBorderColor?: string;
+  rowStripeBg?: string;
+  rowHoverBg?: string;
+  rowSelectedBg?: string;
+  rowMinHeight?: number | string;
+  headerHeight?: number | string;
+  cellPaddingX?: number | string;
+  cellPaddingY?: number | string;
+  radius?: number | string;
+  /** 透传任意自定义 CSS 变量（如 { "--ut-border-color": "#cbd5e1" }） */
+  customVars?: Record<string, string>;
+}
+
+/** 省略文本悬停提示浮层配置 */
+export interface CellTooltipConfig {
+  /** 是否启用省略文本悬停 tooltip（默认 true） */
+  enabled?: boolean;
+  /** 悬停触发延迟毫秒数（默认 120） */
+  showDelay?: number;
+  /** 气泡最大像素宽度（默认 380） */
+  maxWidth?: number;
+  /** 是否同时对溢出的表头标题显示 tooltip（默认 true） */
+  includeHeader?: boolean;
+}
+
 /** 表头列筛选类型 */
 export type ColumnFilterType = "text" | "select" | "number";
 
@@ -660,6 +700,8 @@ export interface ColumnDef<Row = Record<string, unknown>> {
   align?: "left" | "center" | "right";
   /** 列级覆盖窄列点击/聚焦原地扩宽配置 */
   focusExpand?: boolean | FocusExpandConfig;
+  /** 是否在内容溢出省略时悬停展示完整 tooltip（默认跟随全局 tooltip 配置） */
+  showOverflowTooltip?: boolean;
   /** 单元格自定义渲染（原生 DOM 或外部框架胶水） */
   cellRenderer?: CustomMountAdapter<CellRenderParams<Row>>;
   /** 表头自定义渲染 */
@@ -906,8 +948,10 @@ export interface GridOptions<Row = Record<string, unknown>> {
   columns: ColumnDef<Row>[];
   /** 初始数据源 */
   data?: Row[];
-  /** 行主键提取函数（用于节点池复用隔离、选中态与校验索引） */
-  getRowKey: (row: Row, index: number) => RowKey;
+  /** 行主键字段名（支持点路径如 'meta.uid'；与 getRowKey 均可省略，不传回退为行下标） */
+  rowKey?: string;
+  /** 行主键提取函数（优先于 rowKey；不传时回退为 rowKey 或行下标） */
+  getRowKey?: (row: Row, index: number) => RowKey;
   /** 容器高度（固定像素或随内容撑开） */
   height?: number | "auto";
   /** 整页滚动吸顶表头 + 吸底横向滚动条（支持详细配置对象） */
@@ -986,6 +1030,14 @@ export interface GridOptions<Row = Record<string, unknown>> {
   flashChanges?: boolean | FlashConfig;
   /** 颜色主题模式（'light' | 'dark'，默认 'light'） */
   theme?: GridTheme;
+  /** 是否显示内置加载中遮罩 */
+  loading?: boolean;
+  /** 表格紧凑度密度预设（'compact' | 'default' | 'comfortable'） */
+  density?: GridDensity;
+  /** 可配置化 CSS 变量主题（覆盖内置 --ut-* 配色、字号、圆角、行高与间距） */
+  themeTokens?: GridThemeTokens;
+  /** 单元格/表头内容溢出省略时悬停显示完整文本浮层（默认开启） */
+  tooltip?: boolean | CellTooltipConfig;
   /** 是否将表头筛选交由服务端处理（true 时仅派发 filter-change 不在本地过滤行） */
   remoteFilter?: boolean;
   /** 初始默认生效的表头筛选条件 */
@@ -1245,6 +1297,14 @@ export interface GridInstance<Row = Record<string, unknown>> {
   setTheme(theme: GridTheme): void;
   /** 获取当前表格主题 */
   getTheme(): GridTheme;
+  /** 动态显示/隐藏内置加载遮罩 */
+  setLoading(loading: boolean): void;
+  /** 获取当前加载状态 */
+  isLoading(): boolean;
+  /** 动态切换布局密度预设 */
+  setDensity(density: GridDensity): void;
+  /** 动态更新可配置化 CSS 变量 Token（传 null 重置恢复默认变量） */
+  setThemeTokens(tokens: GridThemeTokens | null): void;
   /** 动态更新容器高度模式 */
   setHeight(height: number | "auto" | undefined): void;
   /** 动态开关斑马纹 */

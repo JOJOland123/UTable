@@ -1834,10 +1834,11 @@ body.ut-resizing-row {
   --ut-header-bg: #171e27;
   --ut-header-hover-bg: #1f2834;
   --ut-row-stripe-bg: #151c24;
-  --ut-row-hover-bg: rgba(56, 189, 248, 0.08);
-  --ut-row-selected-bg: rgba(56, 189, 248, 0.15);
-  --ut-row-selected-hover-bg: rgba(56, 189, 248, 0.22);
-  --ut-row-current-bg: rgba(56, 189, 248, 0.11);
+  /* 必须是不透明实体色：确保 sticky 左右固定列容器 background-color: inherit 能完全遮盖底下滚动列 */
+  --ut-row-hover-bg: #152330;
+  --ut-row-selected-bg: #182c3d;
+  --ut-row-selected-hover-bg: #1c364b;
+  --ut-row-current-bg: #162736;
   --ut-border-color: rgba(148, 163, 184, 0.24);
   --ut-row-border-color: rgba(148, 163, 184, 0.13);
   --ut-col-border-color: rgba(148, 163, 184, 0.1);
@@ -1857,6 +1858,15 @@ body.ut-resizing-row {
   --ut-danger-color: #f87171;
   --ut-danger-bg: rgba(127, 29, 29, 0.25);
   --ut-error-color: var(--ut-danger-color);
+}
+
+@supports (color: color-mix(in oklab, white, black)) {
+  .ut-root[data-theme="dark"] {
+    --ut-row-hover-bg: color-mix(in oklab, var(--ut-primary-color) 10%, var(--ut-bg));
+    --ut-row-selected-bg: color-mix(in oklab, var(--ut-primary-color) 18%, var(--ut-bg));
+    --ut-row-selected-hover-bg: color-mix(in oklab, var(--ut-primary-color) 24%, var(--ut-bg));
+    --ut-row-current-bg: color-mix(in oklab, var(--ut-primary-color) 13%, var(--ut-bg));
+  }
 }
 
 .ut-root[data-theme="dark"] .ut-header-group-cell {
@@ -2101,4 +2111,241 @@ body.ut-resizing-row {
 
 .ut-error-tooltip[hidden] {
   display: none;
+}
+
+/* ============================================================================
+ * 11. 密度预设 / Loading 遮罩 / 省略文本 Tooltip / 列设置插件工具栏
+ * ============================================================================ */
+
+.ut-root.ut-density-compact {
+  --ut-font-size: 12px;
+  --ut-cell-padding-x: 10px;
+  --ut-cell-padding-y: 5px;
+  --ut-row-min-height: 34px;
+  --ut-header-height: 36px;
+}
+
+.ut-root.ut-density-comfortable {
+  --ut-font-size: 13.5px;
+  --ut-cell-padding-x: 16px;
+  --ut-cell-padding-y: 12px;
+  --ut-row-min-height: 52px;
+  --ut-header-height: 48px;
+}
+
+.ut-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.ut-root[data-theme="dark"] .ut-loading-overlay {
+  background-color: rgba(17, 22, 29, 0.72);
+}
+
+.ut-loading-overlay[hidden] {
+  display: none;
+}
+
+.ut-loading-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  border-radius: 8px;
+  border: 1px solid var(--ut-border-color);
+  background-color: var(--ut-surface-elevated);
+  color: var(--ut-text-color);
+  font-size: 13px;
+  box-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.14);
+  user-select: none;
+}
+
+.ut-loading-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--ut-primary-soft);
+  border-top-color: var(--ut-primary-color);
+  animation: ut-spin 0.75s linear infinite;
+}
+
+@keyframes ut-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ut-cell-tooltip {
+  position: fixed;
+  z-index: 10075;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+  color: #f8fafc;
+  background-color: rgba(15, 23, 42, 0.94);
+  box-shadow: 0 8px 22px -4px rgba(15, 23, 42, 0.35);
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.ut-cell-tooltip[data-theme="dark"] {
+  background-color: #1e293b;
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  box-shadow: 0 10px 26px -4px rgba(0, 0, 0, 0.65);
+}
+
+.ut-cell-tooltip[hidden] {
+  display: none;
+}
+
+.ut-col-settings-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ut-row-border-color);
+  background-color: var(--ut-header-bg);
+  color: var(--ut-text-color);
+  font-size: 12px;
+}
+
+.ut-col-settings-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.ut-col-settings-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid var(--ut-border-color);
+  background-color: var(--ut-control-bg);
+  color: var(--ut-text-color);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ut-col-settings-btn:hover {
+  border-color: var(--ut-primary-color);
+  color: var(--ut-primary-color);
+  background-color: var(--ut-control-hover-bg);
+}
+
+.ut-col-settings-popover {
+  position: fixed;
+  z-index: 10060;
+  width: 280px;
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  border: 1px solid rgba(24, 29, 31, 0.14);
+  background-color: #ffffff;
+  color: #181d1f;
+  box-shadow: 0 14px 34px -8px rgba(15, 23, 42, 0.24);
+  font-size: 12px;
+}
+
+.ut-col-settings-popover[data-theme="dark"] {
+  background-color: #171e27;
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.65);
+}
+
+.ut-col-settings-popover[hidden] {
+  display: none;
+}
+
+.ut-col-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  font-weight: 600;
+}
+
+.ut-col-settings-reset {
+  border: none;
+  background: transparent;
+  color: #2196f3;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.ut-col-settings-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.ut-col-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 5px;
+}
+
+.ut-col-settings-row:hover {
+  background-color: rgba(33, 150, 243, 0.08);
+}
+
+.ut-col-settings-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+
+.ut-col-settings-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ut-col-settings-row-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.ut-col-settings-mini-btn {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ut-col-settings-mini-btn:hover,
+.ut-col-settings-mini-btn.is-active {
+  opacity: 1;
+  border-color: rgba(33, 150, 243, 0.45);
+  color: #2196f3;
+  background-color: rgba(33, 150, 243, 0.1);
 }

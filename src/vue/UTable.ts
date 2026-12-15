@@ -20,10 +20,12 @@ import {
   type ExpandConfig,
   type FullWidthRenderParams,
   type FullWidthRowConfig,
+  type GridDensity,
   type GridEventMap,
   type GridInstance,
   type GridLocale,
   type GridOptions,
+  type GridThemeTokens,
   type GroupConfig,
   type RowKey,
 } from "../core";
@@ -144,6 +146,14 @@ export const UTable = defineComponent({
     },
     height: { type: [Number, String] as PropType<number | "auto">, default: undefined },
     theme: { type: String as PropType<"light" | "dark">, default: undefined },
+    density: {
+      type: String as PropType<GridDensity>,
+      default: undefined,
+    },
+    themeTokens: {
+      type: Object as PropType<GridThemeTokens>,
+      default: undefined,
+    },
     stripe: { type: Boolean, default: undefined },
     border: {
       type: String as PropType<"full" | "inner" | "outer" | "none">,
@@ -213,6 +223,8 @@ export const UTable = defineComponent({
       if (props.getRowKey !== undefined) merged.getRowKey = props.getRowKey;
       if (props.height !== undefined) merged.height = props.height;
       if (props.theme !== undefined) merged.theme = props.theme;
+      if (props.density !== undefined) merged.density = props.density;
+      if (props.themeTokens !== undefined) merged.themeTokens = props.themeTokens;
       if (props.stripe !== undefined) merged.stripe = props.stripe;
       if (props.border !== undefined) merged.border = props.border;
       if (props.highlightCrosshair !== undefined) merged.highlightCrosshair = props.highlightCrosshair;
@@ -339,6 +351,7 @@ export const UTable = defineComponent({
         columns,
         data: resolveRows(opts),
         getRowKey: buildRowKeyResolver(opts),
+        loading: Boolean(opts.loading ?? activeApi.loading.value),
         expandable,
         emptyRenderer,
         getRowBefore,
@@ -388,6 +401,15 @@ export const UTable = defineComponent({
           }
           if (patch.theme !== undefined) {
             grid.setTheme(patch.theme);
+          }
+          if (patch.density !== undefined) {
+            grid.setDensity(patch.density);
+          }
+          if ("themeTokens" in patch) {
+            grid.setThemeTokens(patch.themeTokens ?? null);
+          }
+          if (patch.loading !== undefined) {
+            grid.setLoading(patch.loading);
           }
           if ("height" in patch) {
             grid.setHeight(patch.height);
@@ -455,6 +477,22 @@ export const UTable = defineComponent({
       (nextTheme) => {
         if (!grid || !nextTheme) return;
         grid.setTheme(nextTheme);
+      },
+    );
+
+    watch(
+      () => props.density,
+      (nextDensity) => {
+        if (!grid || !nextDensity) return;
+        grid.setDensity(nextDensity);
+      },
+    );
+
+    watch(
+      () => props.themeTokens,
+      (nextTokens) => {
+        if (!grid) return;
+        grid.setThemeTokens(nextTokens ?? null);
       },
     );
 
@@ -531,6 +569,10 @@ export const UTable = defineComponent({
     );
 
     const isLoading = computed(() => Boolean(props.loading ?? activeApi.loading.value));
+
+    watch(isLoading, (nextLoading) => {
+      grid?.setLoading(nextLoading);
+    });
 
     onBeforeUnmount(() => {
       for (let i = 0; i < eventCleanups.length; i++) {
