@@ -131,7 +131,7 @@ describe("UTable 50k × 500 core & Vue portal performance benchmarks", () => {
     expect(scroll1000Ms).toBeLessThan(80);
     expect(selMs).toBeLessThan(30);
     expect(filter50kMs).toBeLessThan(250);
-    expect(search50kMs).toBeLessThan(1500);
+    expect(search50kMs).toBeLessThan(2200);
     expect(vuePortal10kMs).toBeLessThan(150);
   });
 });

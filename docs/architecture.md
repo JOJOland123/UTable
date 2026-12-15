@@ -53,28 +53,31 @@ UTable/
     │
     ├── dom/                      # utable/dom：纯原生 DOM 渲染与交互引擎（零框架依赖）
     │   ├── index.ts
-    │   ├── GridRenderer.ts       # 根容器、Header/PinnedTop/Body/Spanned(L/C/R)/PinnedBottom 分层装配
-    │   ├── HeaderRenderer.ts     # 多级表头（超宽表支持叶子列横向虚拟化）、排序图标、问号提示、列宽手柄
+    │   ├── GridRenderer.ts       # 主装配与实例门面（事件委托、状态协调、生命周期管理）
+    │   ├── GridBodyPipeline.ts   # 表体渲染行管线（分组/展开/附属行/插件 flatten + 行高索引）
+    │   ├── GridScrollInteraction.ts # 视口滚轮横移、嵌套滚动穿透与触摸惯性滚动
+    │   ├── GridClipboard.ts      # TSV 选区复制、自定义格式化拷贝与多行粘贴回填
+    │   ├── PluginRuntime.ts      # 插件运行时（真实挂载 registerLayer 与 registerRowTransform）
+    │   ├── gridHelpers.ts        # 纯工具集（比较器、CSV 导出、平铺/树节点移动等）
+    │   ├── HeaderRenderer.ts     # 多级表头（超宽表横向虚拟化）、排序图标、筛选入口、延迟提交列宽手柄
     │   ├── RowPool.ts            # 行 DOM 复用池（transform/top 定位 + contain: style，带复用代次锁）
     │   ├── CellPool.ts           # 格 DOM 复用池（500 列横向滚动零创建销毁、直写 flexBasis）
     │   ├── ScrollController.ts   # 统一滚动控制（内滚 / 整页粘性表头与吸底滚动条 / KeepAlive 记忆 / scale 兼容）
     │   ├── FrameScheduler.ts     # rAF 帧调度器（严格 Measure / Mutate 读写分离）
-    │   ├── EventDelegator.ts     # 根容器单一事件委托（表单事件沙箱 + 嵌套子表隔离 + 格内 Tab 优先）
-    │   ├── OverlayManager.ts     # 单例原生 Tooltip、错误提示气泡、FocusExpand 原地展宽浮层（只读+输入统一）
-    │   └── styles/               # 独立命名空间 CSS 变量主题（--ut-*）与密度配置
+    │   ├── DragController.ts     # 表头列序拖拽、行/树跨屏拖拽、行高辅助线拖拽
+    │   ├── FocusExpandController.ts # 窄列点击/聚焦原地放大（支持外部 body 弹层防护）
+    │   ├── ErrorTooltipController.ts # body 单例校验错误气泡（对齐单元格防跳动）
+    │   ├── FilterPopoverController.ts # 表头文本/枚举/数值筛选弹层
+    │   ├── ContextMenuController.ts # 表头/表体/表尾右键菜单
+    │   ├── SearchBarController.ts # Ctrl+F 表内查找与替换浮条
+    │   ├── StatusBarRenderer.ts  # 底部实时统计状态栏
+    │   ├── PinnedRowRenderer.ts  # 置顶 / 置底 / 表尾汇总行渲染
+    │   ├── SpanLayerRenderer.ts  # 左/中/右三区独立跨行合并覆盖层
+    │   ├── OverlayScrollbar.ts   # 自绘零占位悬浮滚动条
+    │   └── styles/               # 独立命名空间 CSS 变量主题（--ut-*）与亮/暗双套语义样式
     │
-    ├── plugins/                  # utable/plugins：按需 Tree-Shaking 插件层
-    │   ├── index.ts
-    │   ├── tree/                 # 树形表格（嵌套/转换/懒加载/展开保留）
-    │   ├── group/                # 多级分组行（折叠/列小计/滚动吸顶分组头）
-    │   ├── drag/                 # 原生 Pointer Events 列序拖拽、行/树跨屏自动滚屏拖拽、行高拖拽
-    │   ├── range/                # 类 Excel 区域框选、TSV 跨屏复制/粘贴/剪切
-    │   ├── statusBar/            # 底部实时状态栏（计数/求和/均值/最大/最小）
-    │   ├── search/               # 全表 Ctrl+F 查找定位与批量替换
-    │   ├── undoRedo/             # 操作命令栈与脏单元格角标
-    │   ├── contextMenu/          # 表头/表体/表尾右键菜单
-    │   ├── flash/                # 增量推送单元格变更闪烁提示
-    │   └── [backlog]/            # 远期可选插件（架构预留接口，不进首期）：FillHandle / SSRM / Worker / Print&Import
+    ├── plugins/                  # utable/plugins：真实接通 use(plugin) 的按需插件层
+    │   ├── index.ts              # 状态栏/撤销重做/右键/查找/闪烁及自定义 filter、layer 插件构建器
     │
     └── vue/                      # utable/vue：最后期可选超薄胶水层（仅将 Vue Slots 桥接为 CustomMountAdapter）
         └── index.ts

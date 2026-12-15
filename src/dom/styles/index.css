@@ -1338,7 +1338,8 @@ body.ut-resizing-row {
  * ============================================================================ */
 
 /* 1. 底部聚合状态栏 */
-.ut-status-bar {
+.ut-status-bar,
+.ut-plugin-status-bar {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -1353,6 +1354,10 @@ body.ut-resizing-row {
   user-select: none;
   overflow: hidden;
   white-space: nowrap;
+}
+
+.ut-plugin-status-bar {
+  height: 30px;
 }
 
 .ut-status-left,

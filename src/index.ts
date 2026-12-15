@@ -1,9 +1,11 @@
 export { UTABLE_VERSION } from "./core";
 export { createGrid } from "./dom";
 export {
+  createBannerLayerPlugin,
   createContextMenuPlugin,
   createFlashChangesPlugin,
   createPluginRegistry,
+  createRowFilterPlugin,
   createSearchPlugin,
   createStatusBarPlugin,
   createUndoRedoPlugin,

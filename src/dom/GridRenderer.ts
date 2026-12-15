@@ -1,6 +1,5 @@
 import {
   ColumnModel,
-  DEFAULT_ROW_HEIGHT,
   FilterModel,
   GroupModel,
   HistoryModel,
@@ -18,14 +17,12 @@ import type {
   CellRange,
   ClipboardConfig,
   ClipboardCopyMode,
-  ClipboardCopyParams,
   ColumnDef,
   ColumnFilterMap,
   ColumnFilterValue,
   ColumnStateSnapshot,
   ExportMatrix,
   FieldChange,
-  FullWidthRowConfig,
   GridEventMap,
   GridInstance,
   GridLocale,
@@ -51,67 +48,33 @@ import { ErrorTooltipController } from "./ErrorTooltipController";
 import { FilterPopoverController } from "./FilterPopoverController";
 import { FocusExpandController } from "./FocusExpandController";
 import { FrameScheduler } from "./FrameScheduler";
+import { buildGridBodyPipeline } from "./GridBodyPipeline";
+import { GridClipboard } from "./GridClipboard";
+import { GridScrollInteraction } from "./GridScrollInteraction";
 import { HeaderRenderer } from "./HeaderRenderer";
 import { OverlayScrollbar } from "./OverlayScrollbar";
 import { PinnedRowRenderer } from "./PinnedRowRenderer";
+import { PluginRuntime } from "./PluginRuntime";
 import { RowPool } from "./RowPool";
 import type { RenderEntry, RowPositionMode } from "./RowPool";
 import { ScrollController } from "./ScrollController";
 import { SearchBarController } from "./SearchBarController";
 import { SpanLayerRenderer } from "./SpanLayerRenderer";
 import { StatusBarRenderer } from "./StatusBarRenderer";
+import {
+  applyContainerSize,
+  buildRootClassName,
+  buildSortComparator,
+  exportMatrixToCsv,
+  isEditableElement,
+  isInteractiveElement,
+  isUtilityColumn,
+  moveFlatSourceRow,
+  moveTreeSourceRow,
+  normalizeClipboardConfig,
+} from "./gridHelpers";
 
 let gridSeq = 0;
-
-function compareCellValues(a: unknown, b: unknown): number {
-  if (a === b) return 0;
-  if (a === null || a === undefined) return -1;
-  if (b === null || b === undefined) return 1;
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  return String(a).localeCompare(String(b), "zh-CN");
-}
-
-function isInteractiveElement(target: HTMLElement): boolean {
-  const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") {
-    return true;
-  }
-  return Boolean(
-    target.closest(
-      "[contenteditable], [data-grid-interactive], [data-ut-row-resizer], [data-ut-row-drag-handle]",
-    ),
-  );
-}
-
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
-    return true;
-  }
-  return target.isContentEditable;
-}
-
-function canDescendantScrollY(
-  target: EventTarget | null,
-  boundary: HTMLElement,
-  deltaY: number,
-): boolean {
-  if (deltaY === 0 || !(target instanceof HTMLElement)) return false;
-  let el: HTMLElement | null = target;
-  while (el && el !== boundary) {
-    if (el.scrollHeight > el.clientHeight + 1) {
-      const overflowY = getComputedStyle(el).overflowY;
-      if (overflowY === "auto" || overflowY === "scroll") {
-        const canDown = deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-        const canUp = deltaY < 0 && el.scrollTop > 1;
-        if (canDown || canUp) return true;
-      }
-    }
-    el = el.parentElement;
-  }
-  return false;
-}
 
 /** 扩展 DOM 实例诊断接口（供 Playground 监控常驻节点数） */
 export interface GridRenderDiagnostics {
@@ -158,7 +121,6 @@ export function createGrid<Row = Record<string, unknown>>(
   const scheduler = new FrameScheduler();
   groupModel.init(options.grouping);
 
-  const plugins = new Map<string, () => void>();
   const listeners = new Map<keyof GridEventMap<Row>, Set<EventHandler>>();
 
   let sourceRows: Row[] = [...(options.data ?? [])];
@@ -277,12 +239,6 @@ export function createGrid<Row = Record<string, unknown>>(
   };
 
   const rangeEnabled = options.rangeSelection !== false;
-  const normalizeClipboardConfig = (
-    cfg: boolean | ClipboardConfig<Row> | undefined,
-  ): ClipboardConfig<Row> =>
-    typeof cfg === "object" && cfg !== null
-      ? { ...cfg, enabled: cfg.enabled !== false, allowPaste: cfg.allowPaste !== false }
-      : { enabled: cfg !== false, allowPaste: cfg !== false };
   let clipboardCfg: ClipboardConfig<Row> = normalizeClipboardConfig(options.clipboard);
 
   interface RangePoint {
@@ -295,16 +251,9 @@ export function createGrid<Row = Record<string, unknown>>(
   let isRangeDragging = false;
   let rangeAutoScrollRaf: number | null = null;
   let lastRangePointer: { x: number; y: number } | null = null;
-  let copyFlashTimer: number | null = null;
   const visibleColIndexMap = new Map<string, number>();
   let visibleColMapVersion = -1;
-
-  let touchStartY = 0;
-  let touchLastY = 0;
-  let touchLastTime = 0;
-  let touchVelocityY = 0;
-  let touchActive = false;
-  let touchInertiaRaf: number | null = null;
+  let scrollInteraction: GridScrollInteraction | null = null;
 
   const undoRedoObj = typeof options.undoRedo === "object" ? options.undoRedo : undefined;
   const undoRedoEnabled = Boolean(
@@ -486,17 +435,6 @@ export function createGrid<Row = Record<string, unknown>>(
     };
   };
 
-  const resolveConfiguredHeight = (
-    heightMode: GridOptions<Row>["rowHeight"],
-    row: Row,
-    dataIndex: number,
-    fallback: number,
-  ): number => {
-    if (typeof heightMode === "number") return Math.max(1, heightMode);
-    if (typeof heightMode === "function") return Math.max(1, Math.round(heightMode(row, dataIndex)));
-    return fallback;
-  };
-
   const isRowExpandable = (row: Row, dataIndex: number): boolean => {
     if (!options.expandable) return false;
     return options.expandable.rowExpandable
@@ -515,243 +453,48 @@ export function createGrid<Row = Record<string, unknown>>(
     }
   };
 
+  const pluginRuntime = new PluginRuntime<Row>({
+    rootEl,
+    canvasEl,
+    pinnedTopEl,
+    bodyEl,
+    getGrid: () => instance,
+    subscribe,
+    onLayerChanged: () => {
+      if (destroyed || !instance) return;
+      if (syncViewportMetrics()) {
+        forceRender = true;
+        renderSync();
+      }
+    },
+    onTransformsChanged: () => {
+      if (destroyed || !instance) return;
+      applySortAndRebuild(true);
+      renderSync();
+      refreshStatusBar();
+    },
+  });
+
   const rebuildBodyEntries = (preserveDefaultHeight = false, bumpDataVersion = true): void => {
-    const fallbackDataHeight =
-      typeof options.rowHeight === "number"
-        ? options.rowHeight
-        : preserveDefaultHeight
-          ? virtualEngine.getDefaultRowHeight()
-          : DEFAULT_ROW_HEIGHT;
-    const isFixedRowMode =
-      typeof options.rowHeight === "number" || typeof options.rowHeight === "function";
-
-    if (groupModel.isActive()) {
-      const grouped = groupModel.rebuild(
-        displayRows,
-        options.getRowKey,
-        columnModel.getDisplayColumns(),
-      );
-      const entries: RenderEntry<Row>[] = [];
-      const heights = new Float64Array(grouped.length);
-      const measuredFlags = new Uint8Array(grouped.length);
-      const groupH = groupModel.getGroupRowHeight();
-      const hasDynamicAuto = options.rowHeight === "auto" || options.rowHeight === undefined;
-      rowIndexMap.clear();
-
-      for (let i = 0; i < grouped.length; i++) {
-        const gItem = grouped[i]!;
-        if (gItem.kind === "group") {
-          entries.push({ kind: "group", item: gItem });
-          heights[i] = groupH;
-          measuredFlags[i] = 1;
-        } else {
-          rowIndexMap.set(gItem.rowKey, entries.length);
-          entries.push({
-            kind: "data",
-            row: gItem.row,
-            rowKey: gItem.rowKey,
-            dataIndex: gItem.dataIndex,
-          });
-          const cached = preserveDefaultHeight ? measuredHeightByKey.get(gItem.rowKey) : undefined;
-          if (cached !== undefined) {
-            heights[i] = cached;
-            measuredFlags[i] = 1;
-          } else {
-            heights[i] = resolveConfiguredHeight(
-              options.rowHeight,
-              gItem.row,
-              gItem.dataIndex,
-              fallbackDataHeight,
-            );
-            measuredFlags[i] = isFixedRowMode ? 1 : 0;
-          }
-        }
-      }
-
-      renderEntries = entries;
-      virtualEngine.resetWithEntryHeights(
-        heights,
-        hasDynamicAuto,
-        options.rowGap ?? 0,
-        preserveDefaultHeight,
-        measuredFlags,
-      );
-      reconcileRangeAfterRowsChange();
-      rowPool.setDynamicHeightEnabled(virtualEngine.isDynamicHeight);
-      rowPool.markAllDirty();
-      if (bumpDataVersion) {
-        dataVersion += 1;
-      }
-      forceRender = true;
-      return;
-    }
-
-    const hasSpecialRows =
-      expandedRowKeys.size > 0 ||
-      Boolean(options.getRowBefore) ||
-      Boolean(options.getRowAfter);
-
-    if (!hasSpecialRows) {
-      renderEntries = null;
-      rowIndexMap.clear();
-      const hasDynamicAuto = options.rowHeight === "auto" || options.rowHeight === undefined;
-      const canReuseMeasured =
-        (preserveDefaultHeight && hasDynamicAuto && measuredHeightByKey.size > 0) ||
-        manualRowHeightKeys.size > 0;
-      const heights = canReuseMeasured ? new Float64Array(displayRows.length) : null;
-      const measuredFlags = canReuseMeasured ? new Uint8Array(displayRows.length) : null;
-
-      for (let i = 0; i < displayRows.length; i++) {
-        const key = options.getRowKey(displayRows[i]!, i);
-        rowIndexMap.set(key, i);
-        if (heights && measuredFlags) {
-          const cached =
-            manualRowHeightKeys.has(key) || (preserveDefaultHeight && hasDynamicAuto)
-              ? measuredHeightByKey.get(key)
-              : undefined;
-          if (cached !== undefined) {
-            heights[i] = cached;
-            measuredFlags[i] = 1;
-          } else {
-            heights[i] = resolveConfiguredHeight(
-              options.rowHeight,
-              displayRows[i]!,
-              i,
-              fallbackDataHeight,
-            );
-            measuredFlags[i] = isFixedRowMode ? 1 : 0;
-          }
-        }
-      }
-
-      if (heights && measuredFlags) {
-        virtualEngine.resetWithEntryHeights(
-          heights,
-          hasDynamicAuto,
-          options.rowGap ?? 0,
-          preserveDefaultHeight && hasDynamicAuto,
-          measuredFlags,
-        );
-      } else {
-        virtualEngine.reset(
-          displayRows,
-          options.rowHeight,
-          options.rowGap ?? 0,
-          preserveDefaultHeight,
-        );
-      }
-    } else {
-      const entries: RenderEntry<Row>[] = [];
-      const heights: number[] = [];
-      const measuredFlags: number[] = [];
-      let hasDynamicAuto = options.rowHeight === "auto" || options.rowHeight === undefined;
-      rowIndexMap.clear();
-
-      for (let i = 0; i < displayRows.length; i++) {
-        const row = displayRows[i]!;
-        const rowKey = options.getRowKey(row, i);
-
-        const beforeCfg = options.getRowBefore?.(row, i);
-        if (beforeCfg) {
-          const beforeKey = `__ut_fw_b_${String(rowKey)}`;
-          if (beforeCfg.height === "auto") hasDynamicAuto = true;
-          entries.push({
-            kind: "full-width",
-            row,
-            rowKey,
-            renderKey: beforeKey,
-            dataIndex: i,
-            config: beforeCfg,
-          });
-          const cachedBefore = preserveDefaultHeight
-            ? measuredHeightByKey.get(beforeKey)
-            : undefined;
-          if (cachedBefore !== undefined) {
-            heights.push(cachedBefore);
-            measuredFlags.push(1);
-          } else {
-            heights.push(resolveConfiguredHeight(beforeCfg.height, row, i, 36));
-            measuredFlags.push(beforeCfg.height === "auto" ? 0 : 1);
-          }
-        }
-
-        const dataRenderIndex = entries.length;
-        rowIndexMap.set(rowKey, dataRenderIndex);
-        entries.push({ kind: "data", row, rowKey, dataIndex: i });
-        const cachedData =
-          manualRowHeightKeys.has(rowKey) || (preserveDefaultHeight && !isFixedRowMode)
-            ? measuredHeightByKey.get(rowKey)
-            : undefined;
-        if (cachedData !== undefined) {
-          heights.push(cachedData);
-          measuredFlags.push(1);
-        } else {
-          heights.push(
-            resolveConfiguredHeight(options.rowHeight, row, i, fallbackDataHeight),
-          );
-          measuredFlags.push(isFixedRowMode ? 1 : 0);
-        }
-
-        if (options.expandable && expandedRowKeys.has(rowKey) && isRowExpandable(row, i)) {
-          const expCfg = options.expandable;
-          const expHeightMode = expCfg.height ?? "auto";
-          const expKey = `__ut_exp_${String(rowKey)}`;
-          if (expHeightMode === "auto") hasDynamicAuto = true;
-          const fwConfig: FullWidthRowConfig<Row> = {
-            height: expHeightMode,
-            className: expCfg.className,
-            renderer: expCfg.renderer,
-          };
-          entries.push({
-            kind: "expand",
-            row,
-            rowKey,
-            renderKey: expKey,
-            dataIndex: i,
-            config: fwConfig,
-          });
-          const cachedExp = preserveDefaultHeight ? measuredHeightByKey.get(expKey) : undefined;
-          if (cachedExp !== undefined) {
-            heights.push(cachedExp);
-            measuredFlags.push(1);
-          } else {
-            heights.push(resolveConfiguredHeight(expHeightMode, row, i, 120));
-            measuredFlags.push(expHeightMode === "auto" ? 0 : 1);
-          }
-        }
-
-        const afterCfg = options.getRowAfter?.(row, i);
-        if (afterCfg) {
-          const afterKey = `__ut_fw_a_${String(rowKey)}`;
-          if (afterCfg.height === "auto") hasDynamicAuto = true;
-          entries.push({
-            kind: "full-width",
-            row,
-            rowKey,
-            renderKey: afterKey,
-            dataIndex: i,
-            config: afterCfg,
-          });
-          const cachedAfter = preserveDefaultHeight ? measuredHeightByKey.get(afterKey) : undefined;
-          if (cachedAfter !== undefined) {
-            heights.push(cachedAfter);
-            measuredFlags.push(1);
-          } else {
-            heights.push(resolveConfiguredHeight(afterCfg.height, row, i, 36));
-            measuredFlags.push(afterCfg.height === "auto" ? 0 : 1);
-          }
-        }
-      }
-
-      renderEntries = entries;
-      virtualEngine.resetWithEntryHeights(
-        Float64Array.from(heights),
-        hasDynamicAuto,
-        options.rowGap ?? 0,
-        preserveDefaultHeight,
-        Uint8Array.from(measuredFlags),
-      );
-    }
+    renderEntries = buildGridBodyPipeline({
+      displayRows,
+      preserveDefaultHeight,
+      rowHeightMode: options.rowHeight,
+      rowGap: options.rowGap ?? 0,
+      getRowKey: options.getRowKey,
+      columnModel,
+      groupModel,
+      virtualEngine,
+      pluginRuntime,
+      expandedRowKeys,
+      isRowExpandable,
+      expandableConfig: options.expandable,
+      getRowBefore: options.getRowBefore,
+      getRowAfter: options.getRowAfter,
+      measuredHeightByKey,
+      manualRowHeightKeys,
+      rowIndexMap,
+    });
 
     reconcileRangeAfterRowsChange();
     rowPool.setDynamicHeightEnabled(virtualEngine.isDynamicHeight);
@@ -856,43 +599,40 @@ export function createGrid<Row = Record<string, unknown>>(
   };
 
   const applySortAndRebuild = (preserveDefaultHeight = false): void => {
-    const sortComparator =
-      sorts.length > 0
-        ? (rowA: Row, rowB: Row): number => {
-            for (let i = 0; i < sorts.length; i++) {
-              const item = sorts[i]!;
-              const col = columnModel.getColumn(item.colId);
-              const field = col?.def.field;
-              if (!field) continue;
-              const cmp = compareCellValues(
-                getValueByPath(rowA, field),
-                getValueByPath(rowB, field),
-              );
-              if (cmp !== 0) {
-                return item.order === "asc" ? cmp : -cmp;
-              }
-            }
-            return 0;
-          }
-        : undefined;
-
+    const sortComparator = buildSortComparator(sorts, columnModel);
+    const hasFilterTransforms = pluginRuntime.hasStageTransforms("filter");
+    const hasSortTransforms = pluginRuntime.hasStageTransforms("sort");
     const useFilter = filterModel.hasActiveFilters() && !options.remoteFilter;
+
     if (treeModel.isActive()) {
-      const treeInput = useFilter
+      let treeInput = useFilter
         ? filterModel.filterTreeRows(
             sourceRows,
             options.tree?.childrenField ?? "children",
             (id) => columnModel.getColumn(id),
           )
         : sourceRows;
+      if (hasFilterTransforms) {
+        treeInput = pluginRuntime.applyDataStage("filter", treeInput, options.getRowKey);
+      }
+      if (hasSortTransforms) {
+        treeInput = pluginRuntime.applyDataStage("sort", treeInput, options.getRowKey);
+      }
       const rebuilt = treeModel.rebuild(treeInput, options.getRowKey, sortComparator);
       displayRows = rebuilt.displayRows;
       selectionModel.syncRows(rebuilt.allNodes, options.getRowKey);
     } else {
-      const baseRows = useFilter
+      let baseRows = useFilter
         ? filterModel.filterRows(sourceRows, (id) => columnModel.getColumn(id))
         : sourceRows;
-      displayRows = sortComparator ? [...baseRows].sort(sortComparator) : [...baseRows];
+      if (hasFilterTransforms) {
+        baseRows = pluginRuntime.applyDataStage("filter", baseRows, options.getRowKey);
+      }
+      let nextDisplay = sortComparator ? [...baseRows].sort(sortComparator) : [...baseRows];
+      if (hasSortTransforms) {
+        nextDisplay = pluginRuntime.applyDataStage("sort", nextDisplay, options.getRowKey);
+      }
+      displayRows = nextDisplay;
       selectionModel.syncRows(displayRows, options.getRowKey);
     }
 
@@ -1922,10 +1662,7 @@ export function createGrid<Row = Record<string, unknown>>(
   };
 
   const stopTouchInertia = (): void => {
-    if (touchInertiaRaf !== null) {
-      cancelAnimationFrame(touchInertiaRaf);
-      touchInertiaRaf = null;
-    }
+    scrollInteraction?.stopInertia();
   };
 
   const handleScrollIdle = (): void => {
@@ -2005,143 +1742,26 @@ export function createGrid<Row = Record<string, unknown>>(
     },
   });
 
-  const handleHorizontalScroll = (): void => {
-    const nextLeft = viewportEl.scrollLeft;
-    if (nextLeft === lastRenderedScrollLeft) return;
-    currentScrollLeft = nextLeft;
-    scrollbarX.showActivity();
-    renderSync();
-    emit("scroll", {
-      scrollTop: virtualScrollTop,
-      scrollLeft: currentScrollLeft,
-    });
-  };
+  scrollInteraction = new GridScrollInteraction({
+    viewportEl,
+    bodyEl,
+    getViewportWidth: () => viewportWidth,
+    getTotalWidth: () => columnModel.totalWidth,
+    getBodyViewportHeight,
+    getMaxScrollTop,
+    getVirtualScrollTop: () => virtualScrollTop,
+    getCurrentScrollLeft: () => currentScrollLeft,
+    getLastRenderedScrollLeft: () => lastRenderedScrollLeft,
+    setHorizontalOffset: (nextLeft) => {
+      currentScrollLeft = nextLeft;
+    },
+    applyVerticalScroll,
+    renderSync,
+    showScrollbarXActivity: () => scrollbarX.showActivity(),
+    emitScroll: (scrollTop, scrollLeft) => emit("scroll", { scrollTop, scrollLeft }),
+  });
 
-  const handleViewportWheel = (event: WheelEvent): void => {
-    if (event.ctrlKey || event.metaKey) return;
-    const currentBodyHeight = getBodyViewportHeight();
-    let deltaY = event.deltaY;
-    let deltaX = event.deltaX;
-    if (event.deltaMode === 1) {
-      deltaY *= 36;
-      deltaX *= 36;
-    } else if (event.deltaMode === 2) {
-      deltaY *= currentBodyHeight;
-      deltaX *= viewportWidth || 800;
-    }
-
-    // Shift + 滚轮：转发为横向滚动，满足宽表横移习惯
-    if (event.shiftKey && deltaX === 0 && deltaY !== 0) {
-      const maxLeft = Math.max(0, columnModel.totalWidth - viewportWidth);
-      if (maxLeft > 0) {
-        const prevLeft = currentScrollLeft;
-        const nextLeft = clamp(prevLeft + deltaY, 0, maxLeft);
-        if (nextLeft !== prevLeft) {
-          event.preventDefault();
-          currentScrollLeft = nextLeft;
-          viewportEl.scrollLeft = nextLeft;
-          scrollbarX.showActivity();
-          renderSync();
-          emit("scroll", {
-            scrollTop: virtualScrollTop,
-            scrollLeft: currentScrollLeft,
-          });
-        }
-      }
-      return;
-    }
-
-    // 若事件源自单元格内嵌套的可纵向滚动控件（如多行 textarea / 内部列表），优先放行给内部消费
-    if (canDescendantScrollY(event.target, viewportEl, deltaY)) {
-      return;
-    }
-
-    const maxTop = getMaxScrollTop();
-    if (deltaY !== 0 && maxTop > 0) {
-      const nextTop = clamp(virtualScrollTop + deltaY, 0, maxTop);
-      if (nextTop !== virtualScrollTop) {
-        event.preventDefault();
-        stopTouchInertia();
-        if (deltaX !== 0) {
-          const maxLeft = Math.max(0, columnModel.totalWidth - viewportWidth);
-          const nextLeft = clamp(currentScrollLeft + deltaX, 0, maxLeft);
-          currentScrollLeft = nextLeft;
-          viewportEl.scrollLeft = nextLeft;
-        }
-        applyVerticalScroll(nextTop, false, false);
-      }
-    }
-  };
-
-  const handleBodyTouchStart = (event: TouchEvent): void => {
-    if (event.touches.length !== 1) return;
-    stopTouchInertia();
-    const touch = event.touches[0]!;
-    touchStartY = touch.clientY;
-    touchLastY = touch.clientY;
-    touchLastTime = performance.now();
-    touchVelocityY = 0;
-    touchActive = true;
-  };
-
-  const handleBodyTouchMove = (event: TouchEvent): void => {
-    if (!touchActive || event.touches.length !== 1) return;
-    const touch = event.touches[0]!;
-    const curY = touch.clientY;
-    const dy = touchLastY - curY;
-    const now = performance.now();
-    const dt = Math.max(8, now - touchLastTime);
-    touchLastY = curY;
-    touchLastTime = now;
-    if (Math.abs(dy) > 0.5) {
-      touchVelocityY = dy / dt;
-    }
-
-    const maxTop = getMaxScrollTop();
-    if (Math.abs(curY - touchStartY) > 4 && maxTop > 0) {
-      const nextTop = clamp(virtualScrollTop + dy, 0, maxTop);
-      if (nextTop !== virtualScrollTop) {
-        event.preventDefault();
-        applyVerticalScroll(nextTop, true);
-      }
-    }
-  };
-
-  const handleBodyTouchEnd = (): void => {
-    if (!touchActive) return;
-    touchActive = false;
-    let velocity = touchVelocityY;
-    const maxTop = getMaxScrollTop();
-    if (Math.abs(velocity) <= 0.15 || maxTop <= 0) {
-      return;
-    }
-    let lastFrameTime = performance.now();
-    const tickInertia = (now: number): void => {
-      if (destroyed || touchActive) {
-        touchInertiaRaf = null;
-        return;
-      }
-      const dt = Math.min(32, Math.max(4, now - lastFrameTime));
-      lastFrameTime = now;
-      const stepDelta = velocity * dt;
-      const curMax = getMaxScrollTop();
-      const nextTop = clamp(virtualScrollTop + stepDelta, 0, curMax);
-      const hitBoundary = nextTop === virtualScrollTop;
-      if (!hitBoundary) {
-        applyVerticalScroll(nextTop, true);
-      }
-      velocity *= Math.pow(0.94, dt / 16);
-      if (hitBoundary || Math.abs(velocity) < 0.08) {
-        touchInertiaRaf = null;
-        return;
-      }
-      touchInertiaRaf = requestAnimationFrame(tickInertia);
-    };
-    touchInertiaRaf = requestAnimationFrame(tickInertia);
-  };
-
-  const isUtilityCol = (col: { def: ColumnDef<Row> } | undefined): boolean =>
-    !col || col.def.type === "checkbox" || col.def.type === "radio" || col.def.type === "expand";
+  const isUtilityCol = isUtilityColumn;
 
   const resolveCellTargetFromEvent = (target: EventTarget | null): RangePoint | null => {
     if (!(target instanceof Element)) return null;
@@ -2351,109 +1971,47 @@ export function createGrid<Row = Record<string, unknown>>(
     rootEl.classList.remove("is-range-dragging");
   };
 
-  const handleDocumentPaste = (event: ClipboardEvent): void => {
-    if (
-      destroyed ||
-      clipboardCfg.enabled === false ||
-      clipboardCfg.allowPaste === false
-    ) {
-      return;
-    }
-    const activeEl = document.activeElement;
-    if (!activeEl || !rootEl.contains(activeEl) || isEditableElement(activeEl)) return;
-    const bounds = getNormalizedRangeBounds();
-    if (!bounds) return;
-
-    const text = event.clipboardData?.getData("text/plain") ?? "";
-    if (!text) return;
-
-    event.preventDefault();
-    const rawLines = text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
-    const matrix = rawLines.map((line) => line.split("\t"));
-    const displayCols = columnModel.getDisplayColumns();
-    const entryCount = getRenderCount();
-    let updatedRows = 0;
-    const histBatch: HistoryFieldChange[] = [];
-    const flashTargets: Array<{ rowKey: RowKey; colId: string }> = [];
-
-    let dataOffset = 0;
-    for (let renderIdx = bounds.minRow; renderIdx < entryCount && dataOffset < matrix.length; renderIdx++) {
-      const item = getDataAtRenderIndex(renderIdx);
-      if (!item) continue;
-      const { row, rowKey, dataIndex } = item;
-      const lineCells = matrix[dataOffset++]!;
-      const changes: FieldChange[] = [];
-
-      for (let dc = 0; dc < lineCells.length; dc++) {
-        const targetColIdx = bounds.minCol + dc;
-        if (targetColIdx >= displayCols.length) break;
-        const col = displayCols[targetColIdx]!;
-        const field = col.def.field;
-        if (!field || isUtilityCol(col)) continue;
-
-        const rawCellText = lineCells[dc] ?? "";
-        const oldValue = getValueByPath(row, field);
-        let newValue: unknown;
-        if (clipboardCfg.parseCellValue) {
-          newValue = clipboardCfg.parseCellValue({
-            text: rawCellText,
-            row,
-            rowIndex: dataIndex,
-            colId: col.colId,
-            oldValue,
-          });
-        } else if (typeof oldValue === "number") {
-          const trimmed = rawCellText.trim();
-          const num = Number(trimmed);
-          newValue = trimmed !== "" && !Number.isNaN(num) ? num : rawCellText;
-        } else {
-          newValue = rawCellText;
-        }
-
-        if (oldValue !== newValue) {
-          recordOriginalField(rowKey, field, oldValue);
-          setValueByPath(row, field, newValue);
-          changes.push({ field, oldValue, newValue, colId: col.colId });
-          histBatch.push({ rowKey, colId: col.colId, field, oldValue, newValue });
-          flashTargets.push({ rowKey, colId: col.colId });
-        }
+  const clipboardController = new GridClipboard<Row>({
+    rootEl,
+    bodyEl,
+    columnModel,
+    rowPool,
+    historyModel,
+    getClipboardConfig: () => clipboardCfg,
+    getNormalizedRangeBounds,
+    toPublicCellRange,
+    getRenderCount,
+    getDataAtRenderIndex,
+    isDynamicHeight: () => virtualEngine.isDynamicHeight,
+    invalidateRowHeight: (renderIdx, rowKey) => {
+      virtualEngine.invalidateRow(renderIdx);
+      rowPool.clearMinHeights([rowKey]);
+    },
+    recordOriginalField,
+    markRowUpdated: (rowKey, row) => {
+      if (!insertedKeys.has(rowKey)) {
+        updatedRowMap.set(rowKey, row);
       }
-
-      if (changes.length > 0) {
-        if (!insertedKeys.has(rowKey)) {
-          updatedRowMap.set(rowKey, row);
-        }
-        if (virtualEngine.isDynamicHeight) {
-          virtualEngine.invalidateRow(renderIdx);
-          rowPool.clearMinHeights([rowKey]);
-        }
-        rowPool.markRowDirty(rowKey);
-        updatedRows++;
-        emit("row-change", {
-          row,
-          rowKey,
-          rowIndex: dataIndex,
-          changes,
-          source: "paste",
-        });
-        revalidateRowIfNeeded(row, dataIndex, rowKey);
-      }
-    }
-
-    if (updatedRows > 0) {
-      historyModel.record(histBatch);
+    },
+    revalidateRowIfNeeded,
+    onUndoRedoHistoryChange: () => {
       if (undoRedoEnabled) emitHistoryChange();
+    },
+    onDataMutated: () => {
       dataVersion += 1;
       forceRender = true;
       renderSync();
-      triggerFlashCells(flashTargets);
-      refreshStatusBar();
-    }
+    },
+    triggerFlashCells,
+    refreshStatusBar,
+    emitCopy: (payload) => emit("copy", payload),
+    emitPaste: (payload) => emit("paste", payload),
+    emitRowChange: (payload) => emit("row-change", payload),
+    isDestroyed: () => destroyed,
+  });
 
-    const range = toPublicCellRange();
-    if (range) {
-      emit("paste", { text, updatedRows, range });
-    }
+  const handleDocumentPaste = (event: ClipboardEvent): void => {
+    clipboardController.handlePaste(event);
   };
 
   const handleRootClick = (event: MouseEvent): void => {
@@ -2657,15 +2215,9 @@ export function createGrid<Row = Record<string, unknown>>(
     rowPool.updateVisualHighlightsOnly(cellBridge);
   };
 
-  viewportEl.addEventListener("scroll", handleHorizontalScroll, { passive: true });
-  viewportEl.addEventListener("wheel", handleViewportWheel, { passive: false });
   bodyEl.addEventListener("pointerdown", handleBodyPointerDown);
   bodyEl.addEventListener("pointerover", handleBodyPointerOver);
   bodyEl.addEventListener("pointerleave", handleBodyPointerLeave);
-  bodyEl.addEventListener("touchstart", handleBodyTouchStart, { passive: true });
-  bodyEl.addEventListener("touchmove", handleBodyTouchMove, { passive: false });
-  bodyEl.addEventListener("touchend", handleBodyTouchEnd);
-  bodyEl.addEventListener("touchcancel", handleBodyTouchEnd);
   window.addEventListener("pointermove", handleWindowPointerMoveRange);
   window.addEventListener("pointerup", handleWindowPointerUpRange);
   window.addEventListener("pointercancel", handleWindowPointerUpRange);
@@ -2776,27 +2328,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   /** 将当前展示矩阵导出并触发 CSV 文件下载 */
   const exportCsvData = (): void => {
-    const matrix = instance.getExportData();
-    const escapeCell = (val: string | number | boolean | null | undefined): string => {
-      if (val === null || val === undefined) return "";
-      const raw = String(val);
-      return /[,"\r\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
-    };
-    const lines = [
-      matrix.headers.map(escapeCell).join(","),
-      ...matrix.rows.map((r) => r.map(escapeCell).join(",")),
-    ];
-    const blob = new Blob([`\uFEFF${lines.join("\r\n")}`], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "utable-export.csv";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    exportMatrixToCsv(instance.getExportData());
   };
 
   /** 将当前搜索命中格定位滚动入视口 */
@@ -2864,79 +2396,6 @@ export function createGrid<Row = Record<string, unknown>>(
     },
   });
 
-  const moveFlatSourceRow = (
-    sourceKey: RowKey,
-    targetKey: RowKey,
-    position: "before" | "after",
-  ): boolean => {
-    const srcIdx = sourceRows.findIndex((r, idx) => options.getRowKey(r, idx) === sourceKey);
-    const tgtIdx = sourceRows.findIndex((r, idx) => options.getRowKey(r, idx) === targetKey);
-    if (srcIdx < 0 || tgtIdx < 0 || srcIdx === tgtIdx) return false;
-    const [moved] = sourceRows.splice(srcIdx, 1);
-    if (!moved) return false;
-    const nextTgtIdx = sourceRows.findIndex((r, idx) => options.getRowKey(r, idx) === targetKey);
-    if (nextTgtIdx < 0) return false;
-    sourceRows.splice(position === "before" ? nextTgtIdx : nextTgtIdx + 1, 0, moved);
-    return true;
-  };
-
-  const moveTreeSourceRow = (
-    sourceKey: RowKey,
-    targetKey: RowKey,
-    position: "before" | "after" | "inside",
-  ): boolean => {
-    const childrenField = options.tree?.childrenField ?? "children";
-    let detached: Row | null = null;
-
-    const detachNode = (list: Row[]): boolean => {
-      for (let i = 0; i < list.length; i++) {
-        const node = list[i]!;
-        if (options.getRowKey(node, i) === sourceKey) {
-          list.splice(i, 1);
-          detached = node;
-          return true;
-        }
-        const kids = (node as Record<string, unknown>)[childrenField];
-        if (Array.isArray(kids) && detachNode(kids as Row[])) {
-          return true;
-        }
-      }
-      return false;
-    };
-
-    const insertNode = (list: Row[]): boolean => {
-      if (!detached) return false;
-      for (let i = 0; i < list.length; i++) {
-        const node = list[i]!;
-        if (options.getRowKey(node, i) === targetKey) {
-          if (position === "inside") {
-            const obj = node as Record<string, unknown>;
-            if (!Array.isArray(obj[childrenField])) {
-              obj[childrenField] = [];
-            }
-            (obj[childrenField] as Row[]).push(detached);
-            treeModel.toggle(targetKey, true);
-          } else {
-            list.splice(position === "before" ? i : i + 1, 0, detached);
-          }
-          return true;
-        }
-        const kids = (node as Record<string, unknown>)[childrenField];
-        if (Array.isArray(kids) && insertNode(kids as Row[])) {
-          return true;
-        }
-      }
-      return false;
-    };
-
-    if (!detachNode(sourceRows) || !detached) return false;
-    if (!insertNode(sourceRows)) {
-      sourceRows.push(detached);
-      return false;
-    }
-    return true;
-  };
-
   const dragController = new DragController<Row>({
     rootEl,
     headerEl,
@@ -2971,10 +2430,18 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     onRowDrop: (sourceKey, targetKey, position) => {
       const moved = treeModel.isActive()
-        ? moveTreeSourceRow(sourceKey, targetKey, position)
+        ? moveTreeSourceRow(
+            sourceRows,
+            options.getRowKey,
+            options.tree?.childrenField ?? "children",
+            sourceKey,
+            targetKey,
+            position,
+            (key) => treeModel.toggle(key, true),
+          )
         : position === "inside"
           ? false
-          : moveFlatSourceRow(sourceKey, targetKey, position);
+          : moveFlatSourceRow(sourceRows, options.getRowKey, sourceKey, targetKey, position);
       if (!moved) return;
       applySortAndRebuild(true);
       renderSync();
@@ -3056,14 +2523,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   instance = {
     use(plugin: GridPlugin<Row>) {
-      if (destroyed || plugins.has(plugin.name)) return instance;
-      const cleanup = plugin.install({
-        grid: instance,
-        registerRowTransform: () => () => {},
-        registerLayer: () => () => {},
-        on: subscribe,
-      });
-      plugins.set(plugin.name, cleanup);
+      pluginRuntime.use(plugin);
       return instance;
     },
     on: subscribe,
@@ -3660,121 +3120,7 @@ export function createGrid<Row = Record<string, unknown>>(
       copyMode?: ClipboardCopyMode;
       includeHeaders?: boolean;
     }): Promise<string> {
-      const bounds = getNormalizedRangeBounds();
-      if (!bounds) return "";
-      const displayCols = columnModel.getDisplayColumns();
-      const selectedCols: typeof displayCols[number][] = [];
-      for (let c = bounds.minCol; c <= bounds.maxCol; c++) {
-        const col = displayCols[c];
-        if (!col || isUtilityCol(col)) continue;
-        selectedCols.push(col);
-      }
-
-      const matrix: string[][] = [];
-      const includeHeaders = copyOptions?.includeHeaders ?? clipboardCfg.includeHeaders ?? false;
-      if (includeHeaders && selectedCols.length > 0) {
-        matrix.push(
-          selectedCols.map((col) => (col.def.title || col.colId).replace(/[\t\r\n]+/g, " ")),
-        );
-      }
-
-      let dataRowCount = 0;
-      for (let r = bounds.minRow; r <= bounds.maxRow; r++) {
-        const item = getDataAtRenderIndex(r);
-        if (!item) continue;
-        const { row, rowKey, dataIndex } = item;
-        dataRowCount++;
-        const cells: string[] = [];
-        for (let c = 0; c < selectedCols.length; c++) {
-          const col = selectedCols[c]!;
-          const rawVal = col.def.field ? getValueByPath(row, col.def.field) : undefined;
-          const cellEl = rowPool.getCellElement(rowKey, col.colId);
-          const mode: ClipboardCopyMode =
-            copyOptions?.copyMode ?? col.def.copyMode ?? clipboardCfg.copyMode ?? "auto";
-
-          let baseText = "";
-          if (mode === "value") {
-            baseText = rawVal !== null && rawVal !== undefined ? String(rawVal) : "";
-          } else if (mode === "formatted") {
-            if (col.def.formatter) {
-              baseText = col.def.formatter({ value: rawVal, row, rowIndex: dataIndex });
-            } else if (rawVal !== null && rawVal !== undefined) {
-              baseText = String(rawVal);
-            }
-          } else if (mode === "textContent") {
-            if (cellEl) {
-              baseText = extractCellReadableText(cellEl);
-            } else if (col.def.formatter) {
-              baseText = col.def.formatter({ value: rawVal, row, rowIndex: dataIndex });
-            } else if (rawVal !== null && rawVal !== undefined) {
-              baseText = String(rawVal);
-            }
-          } else {
-            // "auto"：优先 formatter 或字段值，无字段自定义渲染列自动回退 DOM textContent
-            if (col.def.formatter) {
-              baseText = col.def.formatter({ value: rawVal, row, rowIndex: dataIndex });
-            } else if (col.def.field && rawVal !== null && rawVal !== undefined) {
-              baseText = String(rawVal);
-            } else if (cellEl) {
-              baseText = extractCellReadableText(cellEl);
-            }
-          }
-
-          const defaultText = baseText.replace(/[\t\r\n]+/g, " ");
-          const copyParams: ClipboardCopyParams<Row> = {
-            row,
-            rowIndex: dataIndex,
-            column: col.def,
-            colId: col.colId,
-            value: rawVal,
-            cellEl,
-            defaultText,
-          };
-
-          let resolvedText = defaultText;
-          if (col.def.copyValue) {
-            resolvedText = col.def.copyValue(copyParams);
-          } else if (clipboardCfg.copyCellValue) {
-            resolvedText = clipboardCfg.copyCellValue(copyParams);
-          }
-          cells.push(resolvedText.replace(/[\t\r\n]+/g, " "));
-        }
-        matrix.push(cells);
-      }
-
-      const range = toPublicCellRange();
-      const tsv =
-        clipboardCfg.processCopyData && range
-          ? clipboardCfg.processCopyData(matrix, range)
-          : matrix.map((line) => line.join("\t")).join("\n");
-      if (tsv && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(tsv).catch(() => {});
-      }
-
-      if (range) {
-        emit("copy", {
-          text: tsv,
-          rows: dataRowCount,
-          cols: selectedCols.length,
-          range,
-        });
-      }
-
-      if (copyFlashTimer !== null) {
-        window.clearTimeout(copyFlashTimer);
-      }
-      const flashed = bodyEl.querySelectorAll<HTMLElement>(".ut-cell.is-in-range");
-      for (let i = 0; i < flashed.length; i++) {
-        flashed[i]!.classList.add("is-copied-flash");
-      }
-      copyFlashTimer = window.setTimeout(() => {
-        copyFlashTimer = null;
-        if (destroyed) return;
-        const cur = bodyEl.querySelectorAll<HTMLElement>(".ut-cell.is-copied-flash");
-        for (let i = 0; i < cur.length; i++) cur[i]!.classList.remove("is-copied-flash");
-      }, 260);
-
-      return tsv;
+      return clipboardController.copySelection(copyOptions);
     },
     toggleTreeNode(rowKey: RowKey, expanded?: boolean): void {
       if (!treeModel.isActive()) return;
@@ -4198,16 +3544,14 @@ export function createGrid<Row = Record<string, unknown>>(
         window.clearTimeout(scrollIdleTimer);
         scrollIdleTimer = null;
       }
-      if (copyFlashTimer !== null) {
-        window.clearTimeout(copyFlashTimer);
-        copyFlashTimer = null;
-      }
+      clipboardController.destroy();
       if (cellFlashTimer !== null) {
         window.clearTimeout(cellFlashTimer);
         cellFlashTimer = null;
       }
       flashedCellEls.clear();
       emit("destroy");
+      pluginRuntime.destroy();
       scheduler.destroy();
       filterPopoverController.destroy();
       contextMenuController.destroy();
@@ -4221,19 +3565,14 @@ export function createGrid<Row = Record<string, unknown>>(
       emptyEl.remove();
       focusExpandController.destroy();
       dragController.destroy();
+      scrollInteraction.destroy();
       scrollController.destroy();
       spanLayerRenderer?.destroy();
       viewportResizeObserver?.disconnect();
       viewportResizeObserver = null;
-      viewportEl.removeEventListener("scroll", handleHorizontalScroll);
-      viewportEl.removeEventListener("wheel", handleViewportWheel);
       bodyEl.removeEventListener("pointerdown", handleBodyPointerDown);
       bodyEl.removeEventListener("pointerover", handleBodyPointerOver);
       bodyEl.removeEventListener("pointerleave", handleBodyPointerLeave);
-      bodyEl.removeEventListener("touchstart", handleBodyTouchStart);
-      bodyEl.removeEventListener("touchmove", handleBodyTouchMove);
-      bodyEl.removeEventListener("touchend", handleBodyTouchEnd);
-      bodyEl.removeEventListener("touchcancel", handleBodyTouchEnd);
       window.removeEventListener("pointermove", handleWindowPointerMoveRange);
       window.removeEventListener("pointerup", handleWindowPointerUpRange);
       window.removeEventListener("pointercancel", handleWindowPointerUpRange);
@@ -4253,82 +3592,10 @@ export function createGrid<Row = Record<string, unknown>>(
       validationModel.clear();
       historyModel.clear();
       searchModel.clear();
-      for (const cleanup of plugins.values()) cleanup();
-      plugins.clear();
       listeners.clear();
       rootEl.remove();
     },
   };
 
   return instance;
-}
-
-function extractCellReadableText(rootEl: HTMLElement): string {
-  const parts: string[] = [];
-
-  const walk = (node: Node): void => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      const text = node.textContent?.replace(/\s+/g, " ").trim();
-      if (text) parts.push(text);
-      return;
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE || node instanceof SVGElement) return;
-    const el = node as HTMLElement;
-    if (
-      el.hidden ||
-      el.style.display === "none" ||
-      el.getAttribute("aria-hidden") === "true" ||
-      el.classList.contains("ut-tree-prefix") ||
-      el.classList.contains("ut-selector-hit")
-    ) {
-      return;
-    }
-
-    if (el instanceof HTMLInputElement) {
-      if (el.type === "checkbox" || el.type === "radio") {
-        parts.push(el.checked ? "是" : "否");
-      } else {
-        const val = el.value.trim();
-        if (val) parts.push(val);
-      }
-      return;
-    }
-    if (el instanceof HTMLTextAreaElement) {
-      const val = el.value.trim();
-      if (val) parts.push(val);
-      return;
-    }
-    if (el instanceof HTMLSelectElement) {
-      const text = el.selectedOptions[0]?.textContent?.trim() || el.value.trim();
-      if (text) parts.push(text);
-      return;
-    }
-
-    const children = el.childNodes;
-    for (let i = 0; i < children.length; i++) {
-      walk(children[i]!);
-    }
-  };
-
-  walk(rootEl);
-  return parts.join(" ").replace(/\s+/g, " ").trim();
-}
-
-function buildRootClassName<Row>(options: GridOptions<Row>, maximized: boolean): string {
-  const borderMode = options.border ?? "full";
-  let cls = `ut-root ut-border-${borderMode}`;
-  if (options.highlightHoverRow !== false) cls += " ut-hover-row";
-  if ((options.rowGap ?? 0) > 0) cls += " ut-has-row-gap";
-  if (maximized) cls += " is-maximized";
-  return cls;
-}
-
-function applyContainerSize(rootEl: HTMLElement, height?: number | "auto"): void {
-  if (typeof height === "number") {
-    rootEl.style.height = `${height}px`;
-  } else if (height === "auto") {
-    rootEl.style.height = "auto";
-  } else {
-    rootEl.style.height = "100%";
-  }
 }
