@@ -27,7 +27,7 @@ import {
   type GroupConfig,
   type RowKey,
 } from "../core";
-import { getValueByPath } from "../core/utils";
+import { getValueByPath, isFunction, isObject, isRowKey, isString } from "../core/utils";
 import { createGrid } from "../dom";
 import { createVuePortalPool, type VuePortalPool } from "./portal";
 import { UTableApi } from "./tableApi";
@@ -46,10 +46,10 @@ function resolveSlotFn<TParams>(
   explicitSlot: string | ((params: TParams) => VNodeChild) | undefined,
   fallbackNames: string[],
 ): ((params: TParams) => VNodeChild) | undefined {
-  if (typeof explicitSlot === "function") {
+  if (isFunction(explicitSlot)) {
     return explicitSlot;
   }
-  if (typeof explicitSlot === "string") {
+  if (isString(explicitSlot)) {
     const matched = slots[explicitSlot];
     if (matched) {
       return (params) => matched(params as unknown as Record<string, unknown>);
@@ -110,7 +110,7 @@ function buildRowKeyResolver<Row>(
     const keyPath = opts.rowKey;
     return (row, index) => {
       const val = getValueByPath(row, keyPath);
-      if (typeof val === "string" || typeof val === "number") return val;
+      if (isRowKey(val)) return val;
       return index;
     };
   }
@@ -270,8 +270,9 @@ export const UTable = defineComponent({
       const expandSlot = slots.expand ?? slots["expand-content"];
       let expandable = restOpts.expandable;
       if (expandSlot) {
-        const baseExpand: Partial<ExpandConfig<Record<string, unknown>>> =
-          typeof expandable === "object" ? expandable : {};
+        const baseExpand: Partial<ExpandConfig<Record<string, unknown>>> = isObject(expandable)
+          ? expandable
+          : {};
         expandable = {
           ...baseExpand,
           renderer:

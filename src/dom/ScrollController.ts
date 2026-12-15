@@ -1,4 +1,4 @@
-import type { StickyHeaderConfig } from "../core";
+import { isFunction, isObject, type StickyHeaderConfig } from "../core";
 
 const scrollMemoryStore = new Map<string, { scrollTop: number; scrollLeft: number }>();
 
@@ -87,14 +87,14 @@ export class ScrollController {
 
   private getConfigObj(): StickyHeaderConfig {
     const raw = this.getStickyHeaderConfig();
-    return typeof raw === "object" ? raw : {};
+    return isObject(raw) ? raw : {};
   }
 
   /** 解析并绑定外层滚动宿主 */
   private bindStickyHost(): void {
     const cfg = this.getConfigObj();
     let host: HTMLElement | Window | null = null;
-    if (typeof cfg.scrollContainer === "function") {
+    if (isFunction(cfg.scrollContainer)) {
       host = cfg.scrollContainer();
     } else if (cfg.scrollContainer) {
       host = cfg.scrollContainer;

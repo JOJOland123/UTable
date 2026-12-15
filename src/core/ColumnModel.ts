@@ -1,4 +1,5 @@
 import type { ColumnDef, ColumnStateSnapshot } from "./types";
+import { isBoolean, isNumber } from "./utils";
 
 const DEFAULT_COLUMN_WIDTH = 120;
 const DEFAULT_MIN_COLUMN_WIDTH = 50;
@@ -192,13 +193,12 @@ export class ColumnModel<Row = Record<string, unknown>> {
     for (let i = 0; i < activeLeaves.length; i++) {
       const leaf = activeLeaves[i]!;
       const explicitWidth = leaf.widthOverride ?? leaf.def.width;
-      const base =
-        typeof explicitWidth === "number"
-          ? Math.max(leaf.minWidth, explicitWidth)
-          : Math.max(leaf.minWidth, leaf.def.minWidth ?? DEFAULT_COLUMN_WIDTH);
+      const base = isNumber(explicitWidth)
+        ? Math.max(leaf.minWidth, explicitWidth)
+        : Math.max(leaf.minWidth, leaf.def.minWidth ?? DEFAULT_COLUMN_WIDTH);
       baseWidths[i] = base;
       totalBaseWidth += base;
-      if (typeof explicitWidth !== "number") {
+      if (!isNumber(explicitWidth)) {
         flexibleIndices.push(i);
         totalFlex += leaf.flex;
       }
@@ -255,7 +255,7 @@ export class ColumnModel<Row = Record<string, unknown>> {
         width: baseWidths[i] ?? DEFAULT_COLUMN_WIDTH,
         minWidth: leaf.minWidth,
         flex: leaf.flex,
-        hasExplicitWidth: typeof explicitWidth === "number",
+        hasExplicitWidth: isNumber(explicitWidth),
         fixed: effectiveFixed,
         configuredFixed,
         stickyOffset: 0,
@@ -647,10 +647,10 @@ export class ColumnModel<Row = Record<string, unknown>> {
       const leaf = this.allLeaves[i]!;
       const snap = stateMap.get(leaf.colId);
       if (!snap) continue;
-      if (typeof snap.width === "number") {
+      if (isNumber(snap.width)) {
         leaf.widthOverride = snap.width;
       }
-      if (typeof snap.visible === "boolean") {
+      if (isBoolean(snap.visible)) {
         leaf.visibleOverride = snap.visible;
       }
       if (snap.fixed !== undefined) {

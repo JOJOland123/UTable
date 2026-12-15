@@ -1,6 +1,6 @@
 import { FenwickTree } from "./FenwickTree";
 import type { RowHeightMode } from "./types";
-import { clamp } from "./utils";
+import { clamp, isFunction, isNumber } from "./utils";
 
 /** 浏览器安全容器高度上限（超过后启用线性坐标压缩映射） */
 export const MAX_DOM_HEIGHT = 10_000_000;
@@ -69,14 +69,14 @@ export class VirtualEngine<Row = Record<string, unknown>> {
     this.measuredCount = 0;
     this.convergedDefault = keepConverged;
 
-    if (typeof rowHeightMode === "number") {
+    if (isNumber(rowHeightMode)) {
       this.isAutoMode = false;
       this.defaultRowHeight = Math.max(1, rowHeightMode);
       this.tree.reset(rows.length, this.defaultRowHeight + this.rowGap);
       return;
     }
 
-    if (typeof rowHeightMode === "function") {
+    if (isFunction(rowHeightMode)) {
       this.isAutoMode = false;
       this.defaultRowHeight = DEFAULT_ROW_HEIGHT;
       const heights = new Float64Array(rows.length);

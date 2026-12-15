@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { FieldChange, RenderRow } from "../src/core";
 import { UTABLE_VERSION } from "../src";
-import { UTABLE_VERSION as CORE_VERSION, getValueByPath, setValueByPath } from "../src/core";
+import {
+  UTABLE_VERSION as CORE_VERSION,
+  getValueByPath,
+  isBoolean,
+  isFunction,
+  isNumber,
+  isObject,
+  isRowKey,
+  isString,
+  setValueByPath,
+} from "../src/core";
 import { createPluginRegistry } from "../src/plugins";
 import { createVueMountAdapter } from "../src/vue";
 
@@ -56,5 +66,23 @@ describe("UTable scaffold exports", () => {
     expect(getValueByPath(row, "order.buyer.name")).toBe("Alice");
     setValueByPath(row, "order.buyer.city", "Shanghai");
     expect(getValueByPath(row, "order.buyer.city")).toBe("Shanghai");
+  });
+
+  it("verifies core runtime type-guard utilities", () => {
+    expect(isString("abc")).toBe(true);
+    expect(isString(123)).toBe(false);
+    expect(isNumber(0)).toBe(true);
+    expect(isNumber("0")).toBe(false);
+    expect(isBoolean(false)).toBe(true);
+    expect(isBoolean(0)).toBe(false);
+    expect(isFunction(() => 1)).toBe(true);
+    expect(isFunction({})).toBe(false);
+    expect(isObject({})).toBe(true);
+    expect(isObject(null)).toBe(false);
+    expect(isObject("str")).toBe(false);
+    expect(isObject(123)).toBe(false);
+    expect(isRowKey("k1")).toBe(true);
+    expect(isRowKey(100)).toBe(true);
+    expect(isRowKey(null)).toBe(false);
   });
 });

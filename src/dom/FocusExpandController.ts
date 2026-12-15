@@ -1,4 +1,4 @@
-import type { FocusExpandConfig, ResolvedColumn } from "../core";
+import { isObject, type FocusExpandConfig, type ResolvedColumn } from "../core";
 
 export interface FocusExpandControllerOptions<Row> {
   rootEl: HTMLElement;
@@ -83,8 +83,8 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     const globalCfg = this.getGlobalConfig();
     if (!colCfg && !globalCfg) return null;
 
-    const gObj = typeof globalCfg === "object" ? globalCfg : undefined;
-    const cObj = typeof colCfg === "object" ? colCfg : undefined;
+    const gObj = isObject(globalCfg) ? globalCfg : undefined;
+    const cObj = isObject(colCfg) ? colCfg : undefined;
 
     return {
       minWidth: cObj?.minWidth ?? gObj?.minWidth ?? 260,

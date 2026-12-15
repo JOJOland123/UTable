@@ -1,11 +1,12 @@
-import type {
-  ContextMenuConfig,
-  ContextMenuContext,
-  ContextMenuItem,
-  ContextMenuZone,
-  GridInstance,
-  ResolvedColumn,
-  RowKey,
+import {
+  isObject,
+  type ContextMenuConfig,
+  type ContextMenuContext,
+  type ContextMenuItem,
+  type ContextMenuZone,
+  type GridInstance,
+  type ResolvedColumn,
+  type RowKey,
 } from "../core";
 
 export interface ContextMenuControllerOptions<Row> {
@@ -77,7 +78,7 @@ export class ContextMenuController<Row = Record<string, unknown>> {
     if (!target || target.closest("[data-ut-grid-id]") !== this.opts.rootEl) return;
 
     const raw = this.opts.getConfig();
-    if (!raw || (typeof raw === "object" && raw.enabled === false)) return;
+    if (!raw || (isObject(raw) && raw.enabled === false)) return;
 
     let zone: ContextMenuZone = "body";
     if (this.opts.headerEl.contains(target)) {
@@ -119,7 +120,7 @@ export class ContextMenuController<Row = Record<string, unknown>> {
     };
 
     const defaults = this.buildDefaultItems(ctx, resolvedCol);
-    const items = typeof raw === "object" && raw.items ? raw.items(ctx, defaults) : defaults;
+    const items = isObject(raw) && raw.items ? raw.items(ctx, defaults) : defaults;
     if (!items || items.length === 0) return;
 
     event.preventDefault();

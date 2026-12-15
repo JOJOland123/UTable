@@ -5,6 +5,7 @@ import type {
   ValidationErrorLocation,
   ValidationErrorMap,
 } from "./types";
+import { isFunction } from "./utils";
 
 const EMPTY_ROW_ERRORS: Record<string, string> = Object.freeze({}) as Record<string, string>;
 
@@ -107,7 +108,7 @@ export class ValidationModel<Row = Record<string, unknown>> {
     const validator = this.validator;
     if (!validator) return null;
 
-    if (typeof validator === "function") {
+    if (isFunction(validator)) {
       const res = validator(row, rowIndex);
       if (res instanceof Promise) {
         return res.then((resolved) => normalizeRowErrors(resolved));

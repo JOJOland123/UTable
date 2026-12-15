@@ -6,7 +6,7 @@ import type {
   RowKey,
   VirtualEngine,
 } from "../core";
-import { DEFAULT_ROW_HEIGHT } from "../core";
+import { isFunction, isNumber, DEFAULT_ROW_HEIGHT } from "../core";
 import type { PluginRuntime } from "./PluginRuntime";
 import type { RenderEntry } from "./RowPool";
 import { resolveConfiguredHeight } from "./gridHelpers";
@@ -60,13 +60,12 @@ export function buildGridBodyPipeline<Row>(input: BodyPipelineInput<Row>): Rende
     rowIndexMap,
   } = input;
 
-  const fallbackDataHeight =
-    typeof rowHeightMode === "number"
-      ? rowHeightMode
-      : preserveDefaultHeight
-        ? virtualEngine.getDefaultRowHeight()
-        : DEFAULT_ROW_HEIGHT;
-  const isFixedRowMode = typeof rowHeightMode === "number" || typeof rowHeightMode === "function";
+  const fallbackDataHeight = isNumber(rowHeightMode)
+    ? rowHeightMode
+    : preserveDefaultHeight
+      ? virtualEngine.getDefaultRowHeight()
+      : DEFAULT_ROW_HEIGHT;
+  const isFixedRowMode = isNumber(rowHeightMode) || isFunction(rowHeightMode);
   const hasFlattenPlugins = pluginRuntime.hasStageTransforms("flatten");
 
   // 1. 分组模式管线（无 flatten 插件时直出定长 Float64Array）

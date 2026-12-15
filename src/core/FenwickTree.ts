@@ -1,3 +1,5 @@
+import { isBoolean } from "./utils";
+
 /**
  * 基于树状数组（Fenwick Tree）的 O(log N) 动态行高前缀和索引。
  * 用于在数万行不固定行高下实现微秒级的行坐标定位与高度更新。
@@ -56,7 +58,7 @@ export class FenwickTree {
     this.heights = new Float64Array(safeCount);
     this.tree = new Float64Array(safeCount + 1);
     this.measured = new Uint8Array(safeCount);
-    if (typeof markMeasured === "boolean") {
+    if (isBoolean(markMeasured)) {
       if (markMeasured) this.measured.fill(1);
     } else {
       const copyLen = Math.min(safeCount, markMeasured.length);

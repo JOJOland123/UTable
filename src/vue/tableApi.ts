@@ -14,7 +14,7 @@ import type {
   SortItem,
   ValidationErrorMap,
 } from "../core";
-import { getValueByPath } from "../core/utils";
+import { getValueByPath, isFunction, isObject, isRowKey } from "../core/utils";
 import type {
   UTableApiCallbacks,
   UTableFetchParams,
@@ -24,7 +24,7 @@ import type {
 
 function extractFetchedRows<Row>(res: unknown, fetchField?: string): Row[] {
   if (Array.isArray(res)) return res as Row[];
-  if (res === null || res === undefined || typeof res !== "object") return [];
+  if (!isObject(res)) return [];
   if (fetchField) {
     const custom = getValueByPath(res, fetchField);
     if (Array.isArray(custom)) return custom as Row[];
@@ -34,7 +34,7 @@ function extractFetchedRows<Row>(res: unknown, fetchField?: string): Row[] {
   for (let i = 0; i < candidates.length; i++) {
     const item = candidates[i];
     if (Array.isArray(item)) return item as Row[];
-    if (item && typeof item === "object") {
+    if (isObject(item)) {
       const nested = item as Record<string, unknown>;
       if (Array.isArray(nested.records)) return nested.records as Row[];
       if (Array.isArray(nested.list)) return nested.list as Row[];
@@ -97,7 +97,7 @@ export class UTableApi<Row = Record<string, unknown>> {
       | ((prev: UTableProps<Row>) => Partial<UTableProps<Row>>),
   ): void {
     const prev = this.state.value;
-    const patch = typeof stateOrFn === "function" ? stateOrFn(prev) : stateOrFn;
+    const patch = isFunction(stateOrFn) ? stateOrFn(prev) : stateOrFn;
     this.state.value = { ...prev, ...patch };
   }
 
@@ -162,7 +162,7 @@ export class UTableApi<Row = Record<string, unknown>> {
         if (getRowKey) return getRowKey(row, idx);
         if (rowKeyField) {
           const val = getValueByPath(row, rowKeyField);
-          if (typeof val === "string" || typeof val === "number") return val;
+          if (isRowKey(val)) return val;
         }
         return idx;
       });

@@ -1,6 +1,6 @@
 import type { ResolvedColumn } from "./ColumnModel";
 import type { GroupAggregator, GroupConfig, RowKey } from "./types";
-import { getValueByPath } from "./utils";
+import { getValueByPath, isFunction, isNumber } from "./utils";
 
 /** 分组头展平项 */
 export interface GroupFlattenedHeader<Row> {
@@ -45,7 +45,7 @@ function computeAggregate<Row>(
   field: string,
   agg: GroupAggregator<Row>,
 ): string | number {
-  if (typeof agg === "function") {
+  if (isFunction(agg)) {
     return agg(rows, field);
   }
   if (agg === "count") {
@@ -59,7 +59,7 @@ function computeAggregate<Row>(
 
   for (let i = 0; i < rows.length; i++) {
     const raw = getValueByPath(rows[i]!, field);
-    if (typeof raw !== "number" || !Number.isFinite(raw)) continue;
+    if (!isNumber(raw) || !Number.isFinite(raw)) continue;
     numCount++;
     sum += raw;
     if (raw < min) min = raw;

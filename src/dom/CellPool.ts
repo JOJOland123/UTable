@@ -1,5 +1,5 @@
 import type { ResolvedColumn } from "../core";
-import { getValueByPath } from "../core";
+import { getValueByPath, isBoolean, isNumber, isString } from "../core";
 import type {
   CellContext,
   CellRenderParams,
@@ -114,8 +114,8 @@ export interface CellRenderBridge<Row> {
 
 function formatCellValue(value: unknown): string {
   if (value === null || value === undefined) return "";
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (isString(value)) return value;
+  if (isNumber(value) || isBoolean(value)) return String(value);
   return String(value);
 }
 

@@ -1,4 +1,4 @@
-import { clamp, getValueByPath } from "../core";
+import { clamp, getValueByPath, isFunction, isNumber, isObject } from "../core";
 import type {
   ClipboardConfig,
   ColumnDef,
@@ -14,7 +14,7 @@ export function compareCellValues(a: unknown, b: unknown): number {
   if (a === b) return 0;
   if (a === null || a === undefined) return -1;
   if (b === null || b === undefined) return 1;
-  if (typeof a === "number" && typeof b === "number") return a - b;
+  if (isNumber(a) && isNumber(b)) return a - b;
   return String(a).localeCompare(String(b), "zh-CN");
 }
 
@@ -67,7 +67,7 @@ export function isUtilityColumn<Row>(col: { def: ColumnDef<Row> } | undefined): 
 export function normalizeClipboardConfig<Row>(
   cfg: boolean | ClipboardConfig<Row> | undefined,
 ): ClipboardConfig<Row> {
-  return typeof cfg === "object" && cfg !== null
+  return isObject(cfg)
     ? { ...cfg, enabled: cfg.enabled !== false, allowPaste: cfg.allowPaste !== false }
     : { enabled: cfg !== false, allowPaste: cfg !== false };
 }
@@ -78,8 +78,8 @@ export function resolveConfiguredHeight<Row>(
   dataIndex: number,
   fallback: number,
 ): number {
-  if (typeof mode === "number") return Math.max(1, mode);
-  if (typeof mode === "function") return Math.max(1, Math.round(mode(row, dataIndex)));
+  if (isNumber(mode)) return Math.max(1, mode);
+  if (isFunction(mode)) return Math.max(1, Math.round(mode(row, dataIndex)));
   return fallback;
 }
 
@@ -164,7 +164,7 @@ export function buildRootClassName<Row>(options: GridOptions<Row>, maximized: bo
 }
 
 export function applyContainerSize(rootEl: HTMLElement, height?: number | "auto"): void {
-  if (typeof height === "number") {
+  if (isNumber(height)) {
     rootEl.style.height = `${height}px`;
   } else if (height === "auto") {
     rootEl.style.height = "auto";

@@ -1,13 +1,14 @@
-import type {
-  ContextMenuConfig,
-  FlashConfig,
-  GridInstance,
-  GridLayerSlot,
-  GridPlugin,
-  RowKey,
-  SearchConfig,
-  StatusBarConfig,
-  UndoRedoConfig,
+import {
+  isNumber,
+  type ContextMenuConfig,
+  type FlashConfig,
+  type GridInstance,
+  type GridLayerSlot,
+  type GridPlugin,
+  type RowKey,
+  type SearchConfig,
+  type StatusBarConfig,
+  type UndoRedoConfig,
 } from "../core";
 
 export type { GridPlugin, GridPluginContext } from "../core";
@@ -39,7 +40,7 @@ export function createStatusBarPlugin<Row = Record<string, unknown>>(
       }
       const bar = document.createElement("div");
       bar.className = "ut-plugin-status-bar";
-      if (typeof config?.height === "number") {
+      if (isNumber(config?.height)) {
         bar.style.height = `${config.height}px`;
       }
 

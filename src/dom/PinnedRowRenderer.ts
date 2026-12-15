@@ -1,5 +1,5 @@
 import type { ResolvedColumn, RowKey } from "../core";
-import { setValueByPath } from "../core";
+import { isNumber, setValueByPath } from "../core";
 import type { CellRenderBridge } from "./CellPool";
 import { CellPool } from "./CellPool";
 
@@ -345,7 +345,7 @@ function toSummaryColumn<Row>(col: ResolvedColumn<Row>): ResolvedColumn<Row> {
           const val = col.def.field
             ? value
             : (row as Record<string, unknown>)[col.colId];
-          if (col.def.formatter && typeof val === "number") {
+          if (col.def.formatter && isNumber(val)) {
             return col.def.formatter({ value: val, row, rowIndex });
           }
           return val === null || val === undefined ? "" : String(val);

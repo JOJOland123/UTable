@@ -6,7 +6,7 @@ import type {
   ColumnFilterOption,
   ColumnFilterValue,
 } from "./types";
-import { getValueByPath } from "./utils";
+import { getValueByPath, isBoolean, isNumber, isObject, isString } from "./utils";
 
 function isFilterEmpty(value: ColumnFilterValue | null | undefined): boolean {
   if (!value) return true;
@@ -17,8 +17,8 @@ function isFilterEmpty(value: ColumnFilterValue | null | undefined): boolean {
     return !value.selectedValues || value.selectedValues.length === 0;
   }
   if (value.type === "number") {
-    const hasMin = typeof value.min === "number" && Number.isFinite(value.min);
-    const hasMax = typeof value.max === "number" && Number.isFinite(value.max);
+    const hasMin = isNumber(value.min) && Number.isFinite(value.min);
+    const hasMax = isNumber(value.max) && Number.isFinite(value.max);
     return !hasMin && !hasMax;
   }
   return true;
@@ -136,8 +136,9 @@ export class FilterModel<Row = Record<string, unknown>> {
   }
 
   private matchesColumn(row: Row, colDef: ColumnDef<Row>, cond: ColumnFilterValue): boolean {
-    const filterCfg: ColumnFilterConfig<Row> | undefined =
-      typeof colDef.filter === "object" ? colDef.filter : undefined;
+    const filterCfg: ColumnFilterConfig<Row> | undefined = isObject(colDef.filter)
+      ? colDef.filter
+      : undefined;
 
     if (filterCfg?.predicate) {
       return filterCfg.predicate(row, cond, colDef);
@@ -182,12 +183,12 @@ export class FilterModel<Row = Record<string, unknown>> {
     }
 
     if (cond.type === "number") {
-      const num = typeof primaryVal === "number" ? primaryVal : Number(primaryVal);
+      const num = isNumber(primaryVal) ? primaryVal : Number(primaryVal);
       if (!Number.isFinite(num)) return false;
-      if (typeof cond.min === "number" && Number.isFinite(cond.min) && num < cond.min) {
+      if (isNumber(cond.min) && Number.isFinite(cond.min) && num < cond.min) {
         return false;
       }
-      if (typeof cond.max === "number" && Number.isFinite(cond.max) && num > cond.max) {
+      if (isNumber(cond.max) && Number.isFinite(cond.max) && num > cond.max) {
         return false;
       }
       return true;
@@ -260,7 +261,7 @@ export class FilterModel<Row = Record<string, unknown>> {
       const key = String(raw);
       if (seen.has(key)) continue;
       seen.add(key);
-      if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
+      if (isString(raw) || isNumber(raw) || isBoolean(raw)) {
         options.push({ label: key, value: raw });
       } else {
         options.push({ label: key, value: key });

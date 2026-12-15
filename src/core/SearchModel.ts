@@ -1,6 +1,6 @@
 import type { ResolvedColumn } from "./ColumnModel";
 import type { RowKey, SearchMatch, SearchResult } from "./types";
-import { getValueByPath } from "./utils";
+import { getValueByPath, isString } from "./utils";
 
 const makeMatchKey = (rowKey: RowKey, colId: string): string => `${String(rowKey)}:${colId}`;
 
@@ -110,7 +110,7 @@ export class SearchModel<Row = Record<string, unknown>> {
               if (hay.includes(needle)) hit = true;
             }
           } else if (rawVal !== undefined && rawVal !== null) {
-            const text = typeof rawVal === "string" ? rawVal : String(rawVal);
+            const text = isString(rawVal) ? rawVal : String(rawVal);
             const hay = caseSensitive ? text : text.toLowerCase();
             if (hay.includes(needle)) hit = true;
           }

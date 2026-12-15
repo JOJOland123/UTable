@@ -24,7 +24,17 @@ export type { TreeRebuildResult } from "./TreeModel";
 export { ValidationModel } from "./ValidationModel";
 export { DEFAULT_ROW_HEIGHT, MAX_DOM_HEIGHT, VirtualEngine } from "./VirtualEngine";
 export type { MeasuredHeightResult, VisibleYRange } from "./VirtualEngine";
-export { clamp, getValueByPath, setValueByPath } from "./utils";
+export {
+  clamp,
+  getValueByPath,
+  isBoolean,
+  isFunction,
+  isNumber,
+  isObject,
+  isRowKey,
+  isString,
+  setValueByPath,
+} from "./utils";
 
 export type {
   CellContext,

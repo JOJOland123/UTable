@@ -1,5 +1,7 @@
 import {
   DEFAULT_LOCALE,
+  isNumber,
+  isObject,
   type ColumnFilterConfig,
   type ColumnFilterOption,
   type ColumnFilterType,
@@ -46,8 +48,9 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
     const col = this.opts.getColumn(colId);
     if (!col || !col.def.filter) return;
 
-    const filterCfg: ColumnFilterConfig<Row> =
-      typeof col.def.filter === "object" ? col.def.filter : {};
+    const filterCfg: ColumnFilterConfig<Row> = isObject(col.def.filter)
+      ? col.def.filter
+      : {};
     const filterType: ColumnFilterType = filterCfg.type ?? "text";
 
     this.ensureMounted();
@@ -179,7 +182,7 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
       minInput.type = "number";
       minInput.className = "ut-filter-input";
       minInput.placeholder = loc.filterMinPlaceholder;
-      if (typeof curVal?.min === "number") minInput.value = String(curVal.min);
+      if (isNumber(curVal?.min)) minInput.value = String(curVal.min);
 
       const sep = document.createElement("span");
       sep.className = "ut-filter-range-sep";
@@ -189,7 +192,7 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
       maxInput.type = "number";
       maxInput.className = "ut-filter-input";
       maxInput.placeholder = loc.filterMaxPlaceholder;
-      if (typeof curVal?.max === "number") maxInput.value = String(curVal.max);
+      if (isNumber(curVal?.max)) maxInput.value = String(curVal.max);
 
       const submitOnEnter = (e: KeyboardEvent): void => {
         if (e.key === "Enter") {

@@ -1,4 +1,10 @@
-import { DEFAULT_LOCALE, type GridLocale, type SearchConfig, type SearchResult } from "../core";
+import {
+  DEFAULT_LOCALE,
+  isObject,
+  type GridLocale,
+  type SearchConfig,
+  type SearchResult,
+} from "../core";
 
 export interface SearchBarControllerOptions {
   rootEl: HTMLElement;
@@ -37,7 +43,7 @@ export class SearchBarController {
 
   private getAllowReplace(): boolean {
     const raw = this.opts.getConfig();
-    if (typeof raw === "object") return raw.allowReplace !== false;
+    if (isObject(raw)) return raw.allowReplace !== false;
     return true;
   }
 

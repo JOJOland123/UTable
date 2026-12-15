@@ -1,6 +1,7 @@
-import type {
-  DataRenderRow,
-  GridEventMap,
+import {
+  isRowKey,
+  type DataRenderRow,
+  type GridEventMap,
   GridInstance,
   GridLayerSlot,
   GridPlugin,
@@ -226,7 +227,7 @@ export class PluginRuntime<Row> {
           const normalizedAgg: Record<string, string | number> = {};
           if (item.aggValues) {
             for (const [k, v] of Object.entries(item.aggValues)) {
-              if (typeof v === "string" || typeof v === "number") {
+              if (isRowKey(v)) {
                 normalizedAgg[k] = v;
               }
             }

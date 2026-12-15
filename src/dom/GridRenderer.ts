@@ -10,6 +10,11 @@ import {
   VirtualEngine,
   clamp,
   getValueByPath,
+  isBoolean,
+  isFunction,
+  isNumber,
+  isObject,
+  isString,
   mergeLocale,
   setValueByPath,
 } from "../core";
@@ -255,27 +260,27 @@ export function createGrid<Row = Record<string, unknown>>(
   let visibleColMapVersion = -1;
   let scrollInteraction: GridScrollInteraction | null = null;
 
-  const undoRedoObj = typeof options.undoRedo === "object" ? options.undoRedo : undefined;
+  const undoRedoObj = isObject(options.undoRedo) ? options.undoRedo : undefined;
   const undoRedoEnabled = Boolean(
     options.undoRedo && (options.undoRedo === true || options.undoRedo.enabled !== false),
   );
   const showDirtyIndicator = undoRedoEnabled && undoRedoObj?.showDirtyIndicator !== false;
   const historyModel = new HistoryModel(undoRedoEnabled, undoRedoObj?.maxHistory ?? 100);
 
-  const statusBarObj = typeof options.statusBar === "object" ? options.statusBar : undefined;
+  const statusBarObj = isObject(options.statusBar) ? options.statusBar : undefined;
   const statusBarEnabled = Boolean(
     options.statusBar && (options.statusBar === true || options.statusBar.enabled !== false),
   );
   const statusBarMaxSample = Math.max(100, statusBarObj?.maxSampleCells ?? 20_000);
 
-  const searchObj = typeof options.search === "object" ? options.search : undefined;
+  const searchObj = isObject(options.search) ? options.search : undefined;
   const searchEnabled = Boolean(
     options.search && (options.search === true || options.search.enabled !== false),
   );
   const searchMaxMatches = Math.max(100, searchObj?.maxMatches ?? 20_000);
   const searchModel = new SearchModel<Row>();
 
-  const flashObj = typeof options.flashChanges === "object" ? options.flashChanges : undefined;
+  const flashObj = isObject(options.flashChanges) ? options.flashChanges : undefined;
   const flashEnabled = Boolean(
     options.flashChanges &&
       (options.flashChanges === true || options.flashChanges.enabled !== false),
@@ -858,9 +863,9 @@ export function createGrid<Row = Record<string, unknown>>(
         rangeCellCount++;
         const raw = col.def.field ? getValueByPath(item.row, col.def.field) : undefined;
         let numVal: number | null = null;
-        if (typeof raw === "number" && Number.isFinite(raw)) {
+        if (isNumber(raw) && Number.isFinite(raw)) {
           numVal = raw;
-        } else if (typeof raw === "string") {
+        } else if (isString(raw)) {
           const trimmed = raw.trim();
           if (trimmed !== "" && /^-?\d+(\.\d+)?$/.test(trimmed)) {
             const parsed = Number(trimmed);
@@ -1518,8 +1523,7 @@ export function createGrid<Row = Record<string, unknown>>(
       getRowHeight: (idx) => virtualEngine.getRowHeight(idx),
       isRowMeasured: (idx) => virtualEngine.isRowMeasured(idx),
       isRowManualHeight: (key) => manualRowHeightKeys.has(key),
-      isFixedDataRowMode:
-        typeof options.rowHeight === "number" || typeof options.rowHeight === "function",
+      isFixedDataRowMode: isNumber(options.rowHeight) || isFunction(options.rowHeight),
       totalWidth,
       leftCols,
       centerCols,
@@ -2348,7 +2352,7 @@ export function createGrid<Row = Record<string, unknown>>(
     const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const regex = new RegExp(escaped, caseSensitive ? "g" : "gi");
     const nextStr = baseText.replace(regex, replacement);
-    if (typeof oldValue === "number") {
+    if (isNumber(oldValue)) {
       const trimmed = nextStr.trim();
       const num = Number(trimmed);
       if (trimmed !== "" && !Number.isNaN(num) && Number.isFinite(num)) {
@@ -2505,7 +2509,7 @@ export function createGrid<Row = Record<string, unknown>>(
   if (expandedRowKeys.size > 0) {
     rebuildBodyEntries(false);
   }
-  const stickyCfgObj = typeof options.stickyHeader === "object" ? options.stickyHeader : undefined;
+  const stickyCfgObj = isObject(options.stickyHeader) ? options.stickyHeader : undefined;
   if (stickyCfgObj?.rememberScrollKey) {
     const saved = ScrollController.loadMemory(stickyCfgObj.rememberScrollKey);
     if (saved) {
@@ -3005,9 +3009,9 @@ export function createGrid<Row = Record<string, unknown>>(
               return col.def.formatter({ value: rawVal, row, rowIndex });
             }
             if (
-              typeof rawVal === "string" ||
-              typeof rawVal === "number" ||
-              typeof rawVal === "boolean" ||
+              isString(rawVal) ||
+              isNumber(rawVal) ||
+              isBoolean(rawVal) ||
               rawVal === null ||
               rawVal === undefined
             ) {

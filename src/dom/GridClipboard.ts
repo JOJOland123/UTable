@@ -1,4 +1,4 @@
-import { getValueByPath, setValueByPath } from "../core";
+import { getValueByPath, isNumber, setValueByPath } from "../core";
 import type {
   CellRange,
   ClipboardConfig,
@@ -234,7 +234,7 @@ export class GridClipboard<Row> {
             colId: col.colId,
             oldValue,
           });
-        } else if (typeof oldValue === "number") {
+        } else if (isNumber(oldValue)) {
           const trimmed = rawCellText.trim();
           const num = Number(trimmed);
           newValue = trimmed !== "" && !Number.isNaN(num) ? num : rawCellText;
