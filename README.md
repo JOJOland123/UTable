@@ -14,7 +14,8 @@
 | **编辑/校验/历史** | 多字段联合编辑、`row-change`、CRUD `getRecordset()`、Zod/全表校验与自动消红、撤销重做 | [docs/editing-validation-history.md](./docs/editing-validation-history.md) |
 | **排序/筛选/查找** | 仅点图标触发多列排序、仅点漏斗图标列筛选（文本/枚举/数值/自定义/服务端）、Ctrl+F 查找替换 | [docs/filter-sort-search.md](./docs/filter-sort-search.md) |
 | **交互与主题** | `FocusExpand` 窄列原地放大、整页吸顶与吸底横向滚动条、行/行高拖拽、右键菜单、状态栏、暗黑模式 | [docs/interaction-and-theme.md](./docs/interaction-and-theme.md) |
-| **Vue 3 胶水层** | `const [Table, tableApi] = useTable(options)`（及 `UseTable`）、`<Teleport>` 池化插槽、`v-model`、远程 `api` | [docs/vue-use-table.md](./docs/vue-use-table.md) |
+| **Vue 3 胶水层** | `const [Table, tableApi] = useTable(options)`（及 `UseTable`）、`<Teleport>` 池化插槽、单向 `data` + `tableApi`、`#empty` 插槽、远程 `api` | [docs/vue-use-table.md](./docs/vue-use-table.md) |
+| **全量参数与 API 手册** | `rowKey` 是否必填、表格/列/子配置全部参数、Vue Props 与插槽、事件、实例方法 | [docs/api-reference.md](./docs/api-reference.md) |
 | **性能压测报告** | Node + Chromium 真实 **50,000 × 500** 核心与 Vue 胶水层压测指标与优化说明 | [docs/performance.md](./docs/performance.md) |
 
 ---
@@ -86,7 +87,7 @@ import { UseTable, useTable, UTable, UTableApi } from "utable/vue";
 pnpm install
 pnpm run dev        # 启动开发服务器：原生工作台 (/) 与 Vue useTable 演示页 (/vue-demo.html)
 pnpm run typecheck  # TypeScript 严格类型检查
-pnpm run test:run   # 运行全部功能与 50k×500 性能测试用例（14 个测试文件 / 45 条用例）
+pnpm run test:run   # 运行全部功能与 50k×500 性能测试用例（15 个测试文件 / 47 条用例）
 pnpm run build      # 打包 ESM 多入口与 .d.ts 类型声明
 ```
 

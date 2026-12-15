@@ -1,0 +1,535 @@
+# UTable 全量参数与 API 手册
+
+> 本文档与源码类型一一对应：核心类型见 `src/core/types.ts`，Vue 胶水层见 `src/vue/types.ts`、`src/vue/UTable.ts`、`src/vue/tableApi.ts`。
+
+## 目录
+
+1. [行主键 rowKey / getRowKey 是否必须](#1-行主键-rowkey--getrowkey-是否必须)
+2. [表格参数 GridOptions](#2-表格参数-gridoptions)
+3. [列参数 ColumnDef / VueColumnDef](#3-列参数-columndef--vuecolumndef)
+4. [子配置对象](#4-子配置对象)
+5. [Vue 3 专属参数、Props 与插槽](#5-vue-3-专属参数props-与插槽)
+6. [事件 GridEventMap](#6-事件-grideventmap)
+7. [实例方法 GridInstance / UTableApi](#7-实例方法-gridinstance--utableapi)
+
+---
+
+## 1. 行主键 rowKey / getRowKey 是否必须
+
+| 使用方式 | 参数 | 是否必填 | 未传时行为 |
+| :---------------------------------------------- | :--------------------------------------------------- | :----------- | :--------------------- |
+| Vue：`useTable` / `UseTable` / `<UTable>` | `rowKey?: string`（支持点路径，如 `'meta.uid'`） | 否 | 回退为行下标 `index` |
+| Vue：`useTable` / `UseTable` / `<UTable>` | `getRowKey?: (row, index) => RowKey` | 否 | 优先级高于 `rowKey` |
+| 原生：`createGrid` | `getRowKey: (row, index) => RowKey` | **是** | — |
+
+Vue 侧解析优先级：`getRowKey` > `rowKey` > 行下标 `index`。若 `rowKey` 指向的值不是 `string | number`，该行同样回退为下标。
+
+**什么时候可以不传**：纯展示、只读、数据不会增删和重排的静态表格。
+
+**什么时候必须传**：只要用到下面任意能力，都应传入稳定唯一的业务主键，否则下标会随排序/筛选/增删变化，导致状态串行：
+
+- 多选 / 单选（`selection`、`type: "checkbox" | "radio"`）
+- 排序、筛选后仍需保持选中、展开、校验状态
+- 编辑、`updateRow`、`applyTransaction`、`getRecordset`、撤销重做、脏标
+- 全表校验 `validate` / `rowSchema`
+- 展开行 `expandable`、树形 `tree`、行拖拽 `rowDrag`、手动行高 `rowResizable`
+- 含内部状态的 Vue 插槽（输入框、下拉等），主键决定插槽实例是否复用
+
+```ts
+// Vue：推荐写法
+const [Table, tableApi] = useTable<OrderRow>({ rowKey: "id", columns });
+
+// Vue：复合主键
+const [Table2] = useTable<OrderRow>({ getRowKey: (row) => `${row.orderNo}-${row.lineNo}`, columns });
+
+// 原生：必填
+createGrid(el, { columns, data, getRowKey: (row) => row.id });
+```
+
+---
+
+## 2. 表格参数 GridOptions
+
+`GridOptions<Row>` 为原生 `createGrid` 的配置；Vue 的 `UTableProps<Row>` 继承了除 `columns` / `data` / `getRowKey` 以外的全部字段（这三个字段在 Vue 侧有各自的增强版本，见第 5 节）。
+
+### 2.1 数据与行高
+
+| 参数             | 类型                                         | 必填       | 默认值     | 说明                                                   |
+| :--------------- | :------------------------------------------- | :--------- | :--------- | :----------------------------------------------------- |
+| `columns`      | `ColumnDef<Row>[]`                         | 是         | —         | 列定义，见第 3 节                                      |
+| `data`         | `Row[]`                                    | 否         | `[]`     | 初始数据源                                             |
+| `getRowKey`    | `(row, index) => RowKey`                   | 是（原生） | —         | 行主键提取函数，见第 1 节                              |
+| `height`       | `number \| "auto"`                          | 否         | 跟随容器   | 容器高度：固定像素，或 `"auto"` 随内容撑开           |
+| `rowHeight`    | `number \| "auto" \| (row, index) => number` | 否         | `"auto"` | 行高模式：固定像素、内容自适应、按行计算               |
+| `rowGap`       | `number`                                   | 否         | `0`      | 卡片式行间距（计入行步长，不产生额外 DOM）             |
+| `rowResizable` | `boolean`                                  | 否         | `false`  | 允许拖拽行底边调整行高（拖动时只显示辅助线，松手生效） |
+
+### 2.2 外观与主题
+
+| 参数 | 类型 | 必填 | 默认值 | 说明 |
+| :---------------------- | :----------------------------------------------- | :--- | :---------- | :--------------------------------------------------- |
+| `theme` | `"light" \| "dark"` | 否 | `"light"` | 颜色主题 |
+| `stripe` | `boolean` | 否 | `false` | 斑马纹 |
+| `border` | `"full" \| "inner" \| "outer" \| "none"` | 否 | `"full"` | 边框模式 |
+| `highlightHoverRow` | `boolean` | 否 | `true` | 鼠标悬停高亮整行 |
+| `highlightCurrentRow` | `boolean` | 否 | `false` | 点击高亮当前行 |
+| `highlightCrosshair` | `boolean` | 否 | `false` | 宽表十字高亮（行列交叉） |
+| `rowClassName` | `(row, index) => string` | 否 | — | 自定义行类名 |
+| `rowStyle` | `(row, index) => Record<string, string>` | 否 | — | 自定义行内联样式 |
+| `cellClassName` | `(ctx: CellContext) => string` | 否 | — | 自定义单元格类名 |
+| `cellStyle` | `(ctx: CellContext) => Record<string, string>` | 否 | — | 自定义单元格内联样式 |
+| `headerCellClassName` | `(params: HeaderRenderParams) => string` | 否 | — | 自定义表头单元格类名 |
+| `locale` | `Partial<GridLocale>` | 否 | 简体中文 | 国际化文案覆盖，见 [4.16](#416-gridlocale-国际化文案) |
+| `emptyRenderer` | `CustomMountAdapter<{ filtered; grid }>` | 否 | 内置空状态 | 自定义空状态；`filtered=true` 表示筛选后为空 |
+
+### 2.3 滚动与交互
+
+| 参数                   | 类型                                 | 必填 | 默认值       | 说明                               |
+| :--------------------- | :----------------------------------- | :--- | :----------- | :--------------------------------- |
+| `stickyHeader`       | `boolean \| StickyHeaderConfig`     | 否   | `false`    | 整页滚动时表头吸顶、横向滚动条吸底 |
+| `scrollbarXPosition` | `"bottom" \| "top"`                 | 否   | `"bottom"` | 横向滚动条位置                     |
+| `columnDraggable`    | `boolean`                          | 否   | `false`    | 拖拽表头调整列顺序                 |
+| `rowDrag`            | `boolean \| RowDragConfig<Row>`     | 否   | `false`    | 行顺序 / 树节点跨级拖拽            |
+| `focusExpand`        | `boolean \| FocusExpandConfig`      | 否   | `false`    | 窄列点击/聚焦时原地放大            |
+| `rangeSelection`     | `boolean`                          | 否   | `true`     | Excel 风格单元格框选               |
+| `clipboard`          | `boolean \| ClipboardConfig<Row>`   | 否   | 开启         | Ctrl/Cmd+C 复制、Ctrl/Cmd+V 粘贴   |
+| `contextMenu`        | `boolean \| ContextMenuConfig<Row>` | 否   | `false`    | 右键菜单                           |
+| `search`             | `boolean \| SearchConfig`           | 否   | `false`    | Ctrl+F 表内查找替换                |
+| `statusBar`          | `boolean \| StatusBarConfig`        | 否   | `false`    | 底部聚合状态栏                     |
+| `undoRedo`           | `boolean \| UndoRedoConfig`         | 否   | `false`    | 撤销重做与脏单元格标记             |
+| `flashChanges`       | `boolean \| FlashConfig`            | 否   | `false`    | 值变化时单元格闪烁                 |
+
+### 2.4 选择、树、分组、合并、展开、固定行
+
+| 参数                 | 类型                                                                     | 必填 | 默认值     | 说明                                       |
+| :------------------- | :----------------------------------------------------------------------- | :--- | :--------- | :----------------------------------------- |
+| `selection`        | `SelectionConfig<Row>`                                                 | 否   | —         | 多选 / 单选行为                            |
+| `tree`             | `TreeConfig<Row>`                                                      | 否   | —         | 树形数据                                   |
+| `grouping`         | `GroupConfig<Row>`                                                     | 否   | —         | 多级分组与聚合小计                         |
+| `spanMethod`       | `(params: SpanMethodParams) => SpanResult \| [rowspan, colspan] \| void` | 否   | —         | 单元格合并（左/中/右三区各自合并，不跨区） |
+| `expandable`       | `ExpandConfig<Row>`                                                    | 否   | —         | 展开行                                     |
+| `getRowBefore`     | `(row, index) => FullWidthRowConfig \| null`                            | 否   | —         | 在数据行上方插入通栏附属行                 |
+| `getRowAfter`      | `(row, index) => FullWidthRowConfig \| null`                            | 否   | —         | 在数据行下方插入通栏附属行                 |
+| `pinnedTopRows`    | `Row[]`                                                                | 否   | `[]`     | 置顶行（表头下方常驻）                     |
+| `pinnedBottomRows` | `Row[]`                                                                | 否   | `[]`     | 置底行                                     |
+| `showSummary`      | `boolean`                                                              | 否   | `false`  | 根据列 `summary` 生成表尾汇总行          |
+| `summaryLabel`     | `string`                                                               | 否   | `"合计"` | 汇总行首列文案                             |
+
+### 2.5 校验与筛选
+
+| 参数               | 类型                  | 必填 | 默认值    | 说明                                                                                    |
+| :----------------- | :-------------------- | :--- | :-------- | :-------------------------------------------------------------------------------------- |
+| `rowSchema`      | `RowValidator<Row>` | 否   | —        | 行校验：Zod 风格 `safeParseAsync` 对象，或返回 `{ 字段: 错误信息 }` 的同步/异步函数 |
+| `remoteFilter`   | `boolean`           | 否   | `false` | `true` 时只派发 `filter-change`，不在本地过滤                                       |
+| `defaultFilters` | `ColumnFilterMap`   | 否   | —        | 初始生效的筛选条件                                                                      |
+
+---
+
+## 3. 列参数 ColumnDef / VueColumnDef
+
+| 参数                | 类型                                                                              | 必填 | 默认值     | 说明                                                 |
+| :------------------ | :-------------------------------------------------------------------------------- | :--- | :--------- | :--------------------------------------------------- |
+| `id`              | `string`                                                                        | 是   | —         | 列唯一标识                                           |
+| `title`           | `string`                                                                        | 是   | —         | 列标题                                               |
+| `type`            | `"checkbox" \| "radio" \| "expand" \| "drag"`                                      | 否   | —         | 内置功能列：多选 / 单选 / 展开 / 行拖拽手柄          |
+| `field`           | `string`                                                                        | 否   | —         | 取值字段，支持点路径 `'order.buyer.name'`          |
+| `fields`          | `string[]`                                                                      | 否   | —         | 一格多表单关联的字段，用于校验定位与 `errors` 下发 |
+| `titleHelp`       | `string`                                                                        | 否   | —         | 表头问号提示                                         |
+| `width`           | `number`                                                                        | 否   | 自动分配   | 列宽（px）；不设置时按剩余空间分配                   |
+| `minWidth`        | `number`                                                                        | 否   | `50`     | 最小列宽，拖拽列宽时到此值停住                       |
+| `flex`            | `number`                                                                        | 否   | —         | 总列宽小于容器时的撑满权重                           |
+| `fixed`           | `"left" \| "right"`                                                              | 否   | —         | 固定列                                               |
+| `visible`         | `boolean`                                                                       | 否   | `true`   | 是否显示                                             |
+| `wrap`            | `boolean`                                                                       | 否   | `false`  | 多行折行并参与测高（默认单行省略）                   |
+| `align`           | `"left" \| "center" \| "right"`                                                   | 否   | `"left"` | 水平对齐                                             |
+| `sortable`        | `boolean`                                                                       | 否   | `false`  | 可排序（仅点击排序图标触发）                         |
+| `filter`          | `boolean \| ColumnFilterConfig<Row>`                                             | 否   | —         | 列筛选（仅点击漏斗图标触发）                         |
+| `resizable`       | `boolean`                                                                       | 否   | 可调       | 是否允许拖拽列宽                                     |
+| `draggable`       | `boolean`                                                                       | 否   | 可拖       | 开启 `columnDraggable` 时该列能否被拖动            |
+| `focusExpand`     | `boolean \| FocusExpandConfig`                                                   | 否   | 继承表格   | 列级覆盖窄列放大配置                                 |
+| `formatter`       | `({ value, row, rowIndex }) => string`                                          | 否   | —         | 纯文本格式化                                         |
+| `cellRenderer`    | `CustomMountAdapter<CellRenderParams<Row>>`                                     | 否   | —         | 单元格自定义渲染（原生 DOM 或框架胶水）              |
+| `headerRenderer`  | `CustomMountAdapter<HeaderRenderParams<Row>>`                                   | 否   | —         | 表头自定义渲染                                       |
+| `copyMode`        | `"auto" \| "formatted" \| "value" \| "textContent"`                                | 否   | 继承表格   | 列级复制取值策略                                     |
+| `copyValue`       | `(params: ClipboardCopyParams) => string`                                       | 否   | —         | 列级自定义复制文本（优先级最高）                     |
+| `summary`         | `(rows: Row[]) => string \| number`                                              | 否   | —         | 表尾汇总计算                                         |
+| `children`        | `ColumnDef<Row>[]`                                                              | 否   | —         | 多级分组表头子列                                     |
+| `slots`（仅 Vue） | `{ default?: string \| (params) => VNode; header?: string \| (params) => VNode }` | 否   | —         | Vue 插槽：传渲染函数或模板插槽名                     |
+
+**单元格渲染参数 `CellRenderParams<Row>`**（`cellRenderer` / Vue `slots.default` 收到的参数）：
+
+| 字段                                | 说明                                                                  |
+| :---------------------------------- | :-------------------------------------------------------------------- |
+| `row` / `rowKey` / `rowIndex` | 当前行数据、主键、展平视图下标                                        |
+| `column` / `colId` / `value`  | 当前列定义、列 ID、字段值                                             |
+| `setValue(field, value)`          | 写入单字段，自动处理脏标、消红与 `row-change`                       |
+| `setValues(patch)`                | 批量写入多字段，只触发一次 `row-change`                             |
+| `errors`                          | 当前行 `{ 字段: 错误信息 }`，用于一格多表单精确标红                 |
+| `grid`                            | 表格实例                                                              |
+| `checked` / `disabled`          | 仅多选/单选列插槽：勾选态、禁用态                                     |
+| `treeMeta`                        | 仅树形：`{ level, parentKey, hasChildren, isExpanded, childCount }` |
+
+> 一格内放多个输入控件时，给控件加 `data-field="字段名"`，校验出错时会自动加 `is-field-invalid` 类并显示该字段的错误提示。
+
+---
+
+## 4. 子配置对象
+
+### 4.1 SelectionConfig 选择
+
+| 参数                       | 类型                           | 默认值    | 说明                  |
+| :------------------------- | :----------------------------- | :-------- | :-------------------- |
+| `checkable`              | `(row, rowIndex) => boolean` | 全部可选  | 判断某行能否勾选/单选 |
+| `selectOnRowClick`       | `boolean`                    | `false` | 点击整行时切换勾选    |
+| `defaultSelectedRowKeys` | `RowKey[]`                   | —        | 默认多选的行主键      |
+| `defaultRadioRowKey`     | `RowKey \| null`              | —        | 默认单选的行主键      |
+
+### 4.2 FocusExpandConfig 窄列放大
+
+| 参数 | 类型 | 默认值 | 说明 |
+| :------------------------ | :---------- | :----------------- | :----------------------------------------------------------- |
+| `minWidth` | `number` | `260` | 放大后最小宽度 |
+| `maxWidth` | `number` | `520` | 放大后最大宽度 |
+| `readonly` | `boolean` | `true` | 只读格点击时弹出可读/可复制浮层 |
+| `editable` | `boolean` | `true` | 可编辑格聚焦时原地放大输入框 |
+| `onlyWhenOverflow` | `boolean` | `true` | 仅当内容溢出或宽度不足时触发 |
+| `ignoreOutsideSelector` | `string` | 内置常用组件库弹层 | 点击匹配的外部弹层时不收起（如挂载到 body 的下拉、日期面板） |
+
+### 4.3 StickyHeaderConfig 整页吸顶
+
+| 参数                  | 类型                                                         | 默认值   | 说明                                           |
+| :-------------------- | :----------------------------------------------------------- | :------- | :--------------------------------------------- |
+| `offsetTop`         | `number`                                                   | `0`    | 吸顶时距滚动容器顶部偏移（如固定导航栏高度）   |
+| `offsetBottom`      | `number`                                                   | `0`    | 吸底横向滚动条距底部偏移                       |
+| `scrollContainer`   | `HTMLElement \| Window \| () => HTMLElement \| Window \| null` | 自动查找 | 外层滚动容器                                   |
+| `rememberScrollKey` | `string`                                                   | —       | KeepAlive 失活/重建时记忆并恢复滚动位置的键    |
+| `scaleCompat`       | `boolean`                                                  | `true` | 自动补偿微前端父容器 `transform: scale` 偏差 |
+
+### 4.4 ClipboardConfig 剪贴板
+
+| 参数                | 类型                                                      | 默认值     | 说明                                                            |
+| :------------------ | :-------------------------------------------------------- | :--------- | :-------------------------------------------------------------- |
+| `enabled`         | `boolean`                                               | `true`   | 开启复制                                                        |
+| `allowPaste`      | `boolean`                                               | `true`   | 开启粘贴回填                                                    |
+| `copyMode`        | `"auto" \| "formatted" \| "value" \| "textContent"`        | `"auto"` | 复制取值策略；`auto` 优先格式化值/字段值，无字段时取 DOM 文本 |
+| `includeHeaders`  | `boolean`                                               | `false`  | 复制时首行带列标题                                              |
+| `copyCellValue`   | `(params) => string`                                    | —         | 自定义单格复制文本（低于列级 `copyValue`）                    |
+| `processCopyData` | `(matrix, range) => string`                             | —         | 自定义最终复制文本序列化                                        |
+| `parseCellValue`  | `({ text, row, rowIndex, colId, oldValue }) => unknown` | —         | 自定义粘贴文本解析                                              |
+
+### 4.5 TreeConfig 树形
+
+| 参数 | 类型 | 默认值 | 说明 |
+| :---------------------- | :------------------- | :------------- | :--------------------- |
+| `childrenField` | `string` | `"children"` | 子节点字段 |
+| `treeColId` | `string` | 首个非选择列 | 显示缩进与折叠箭头的列 |
+| `indentSize` | `number` | `18` | 每层缩进像素 |
+| `defaultExpandAll` | `boolean` | `false` | 默认展开全部 |
+| `defaultExpandedKeys` | `RowKey[]` | — | 默认展开的节点 |
+| `cascadeSelection` | `boolean` | `true` | 勾选父节点时级联子孙 |
+| `hasChildren` | `(row) => boolean` | — | 自定义判断是否有子节点 |
+
+### 4.6 GroupConfig 分组
+
+| 参数 | 类型 | 默认值 | 说明 |
+| :-------------------- | :--------------------------------------------------------------------------------------------- | :------- | :--------------------------------- |
+| `fields` | `string[]` | — | 依次分组的字段（必填，支持点路径） |
+| `defaultExpandAll` | `boolean` | `true` | 默认展开全部分组 |
+| `stickyGroupHeader` | `boolean` | `true` | 滚动时当前分组头吸顶 |
+| `groupRowHeight` | `number` | `38` | 分组头行高 |
+| `aggregators` | `Record<string, "sum" \| "avg" \| "count" \| "min" \| "max" \| (rows, field) => string \| number>` | — | 按字段或列 ID 配置聚合方式 |
+| `labelFormatter` | `({ field, value, count, level, aggValues }) => string` | — | 自定义分组头文案 |
+
+### 4.7 ExpandConfig 展开行
+
+| 参数 | 类型 | 默认值 | 说明 |
+| :------------------------- | :-------------------------------------------- | :--------- | :---------------------------------------------------- |
+| `renderer` | `CustomMountAdapter<FullWidthRenderParams>` | — | 展开内容渲染（必填；Vue 中可用 `#expand` 插槽代替） |
+| `rowExpandable` | `(row, index) => boolean` | 全部可展开 | 判断某行能否展开 |
+| `defaultExpandedRowKeys` | `RowKey[]` | — | 默认展开的行 |
+| `defaultExpandAll` | `boolean` | `false` | 默认展开全部 |
+| `accordion` | `boolean` | `false` | 手风琴模式（同时只展开一行） |
+| `height` | `number \| "auto" \| (row, index) => number` | `"auto"` | 展开行高度 |
+| `className` | `string` | — | 展开行附加类名 |
+
+### 4.8 RowDragConfig 行拖拽
+
+| 参数 | 类型 | 默认值 | 说明 |
+| :---------------- | :-------------------------------------------------- | :------- | :--------------------------------------------------- |
+| `enabled` | `boolean` | `true` | 启用行拖拽 |
+| `allowTreeDrop` | `boolean` | `true` | 树形时允许拖入节点内部变更层级 |
+| `canDrag` | `(row, rowIndex) => boolean` | — | 某行能否被拖起 |
+| `canDrop` | `({ sourceRow, targetRow, position }) => boolean` | — | 能否放到目标行的 `before` / `after` / `inside` |
+
+### 4.9 ColumnFilterConfig 列筛选
+
+| 参数 | 类型 | 默认值 | 说明 |
+| :-------------- | :------------------------------- | :------------- | :------------------------------- |
+| `type` | `"text" \| "select" \| "number"` | `"text"` | 筛选面板类型 |
+| `placeholder` | `string` | — | 输入框占位 |
+| `options` | `{ label; value }[]` | 从数据去重采集 | `select` 类型的候选项 |
+| `predicate` | `(row, value, col) => boolean` | — | 自定义过滤逻辑（优先于内置比对） |
+
+筛选值 `ColumnFilterValue`：`{ type, text?, textMode?: "contains" \| "equals" \| "startsWith", selectedValues?, min?, max? }`。
+
+### 4.10 StatusBarConfig 状态栏
+
+| 参数               | 类型        | 默认值    | 说明                     |
+| :----------------- | :---------- | :-------- | :----------------------- |
+| `enabled`        | `boolean` | `true`  | 开启状态栏               |
+| `height`         | `number`  | `32`    | 高度                     |
+| `maxSampleCells` | `number`  | `20000` | 超大框选区聚合的采样上限 |
+
+### 4.11 UndoRedoConfig 撤销重做
+
+| 参数 | 类型 | 默认值 | 说明 |
+| :--------------------- | :---------- | :------- | :--------------------------- |
+| `enabled` | `boolean` | `true` | 启用 Ctrl+Z / Ctrl+Y |
+| `maxHistory` | `number` | `100` | 最多保留步数 |
+| `showDirtyIndicator` | `boolean` | `true` | 修改过的单元格右上角显示脏标 |
+
+### 4.12 ContextMenuConfig 右键菜单
+
+| 参数 | 类型 | 默认值 | 说明 |
+| :---------- | :------------------------------------------- | :------- | :----------------------------------------- |
+| `enabled` | `boolean` | `true` | 启用右键菜单 |
+| `items` | `(ctx, defaultItems) => ContextMenuItem[]` | 内置菜单 | 返回最终菜单，可基于 `defaultItems` 增删 |
+
+菜单项 `ContextMenuItem`：`{ id?, type?: "item" \| "separator", label?, shortcut?, disabled?, danger?, action?(ctx) }`；`ctx` 含 `zone`、`row`、`rowKey`、`rowIndex`、`column`、`colId`、`grid`。
+
+### 4.13 SearchConfig 查找替换
+
+| 参数 | 类型 | 默认值 | 说明 |
+| :--------------- | :---------- | :-------- | :----------- |
+| `enabled` | `boolean` | `true` | 启用 Ctrl+F |
+| `allowReplace` | `boolean` | `true` | 允许替换 |
+| `maxMatches` | `number` | `20000` | 最多命中条数 |
+
+### 4.14 FlashConfig 变更闪烁
+
+| 参数           | 类型        | 默认值   | 说明       |
+| :------------- | :---------- | :------- | :--------- |
+| `enabled`    | `boolean` | `true` | 启用闪烁   |
+| `durationMs` | `number`  | `550`  | 持续毫秒数 |
+
+### 4.15 FullWidthRowConfig 通栏行（附属行 / 空行）
+
+| 参数          | 类型                                          | 默认值    | 说明                                                       |
+| :------------ | :-------------------------------------------- | :-------- | :--------------------------------------------------------- |
+| `height`    | `number \| "auto" \| (row, index) => number`  | —        | 行高（必填）                                               |
+| `sticky`    | `boolean`                                   | `false` | 滚动经过时吸顶                                             |
+| `className` | `string`                                    | —        | 附加类名                                                   |
+| `renderer`  | `CustomMountAdapter<FullWidthRenderParams>` | —        | 内容渲染；Vue 中可用 `#row-before` / `#row-after` 插槽 |
+
+### 4.16 GridLocale 国际化文案
+
+内置预设：`ZH_CN_LOCALE`（默认）、`EN_US_LOCALE`，可用 `mergeLocale` 合并。传入 `locale` 时只需覆盖需要修改的键。
+
+| 分类          | 键                                                                                                                                                                                                                                                                                               |
+| :------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 空状态 / 加载 | `emptyText`、`emptyFilteredText`、`loadingText`                                                                                                                                                                                                                                            |
+| 排序 / 全屏   | `sortAsc`、`sortDesc`、`clearSort`、`exitFullscreen`                                                                                                                                                                                                                                     |
+| 列筛选        | `filterTitle`、`filterSearchPlaceholder`、`filterTextPlaceholder`、`filterMinPlaceholder`、`filterMaxPlaceholder`、`filterSelectAll`、`filterClearSelection`、`filterEmptyOptions`、`filterReset`、`filterApply`、`filterContains`、`filterEquals`、`filterStartsWith` |
+| 查找替换      | `searchPlaceholder`、`replacePlaceholder`、`replace`、`replaceAll`                                                                                                                                                                                                                       |
+| 状态栏        | `statusTotal`、`statusSelected`、`statusRange`、`statusCount`、`statusSum`、`statusAvg`、`statusMin`、`statusMax`、`statusHint`                                                                                                                                                |
+
+### 4.17 CustomMountAdapter 自定义渲染契约
+
+| 成员                           | 说明                                                                                                                        |
+| :----------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| `mount(container, params)`   | 首次挂载                                                                                                                    |
+| `update?(container, params)` | 参数变化时原地更新                                                                                                          |
+| `unmount?(container)`        | 出池或销毁时释放                                                                                                            |
+| `reuseOnRecycle?: boolean`   | 默认 `false`，按 `rowKey:colId` 卸载重建以隔离组件状态；纯原生无状态渲染可设为 `true`，滚动时直接 `update` 复用 DOM |
+
+---
+
+## 5. Vue 3 专属参数、Props 与插槽
+
+### 5.1 UTableProps（`useTable(options)` / `UseTable(options)` 的参数）
+
+继承第 2 节全部参数（除 `columns` / `data` / `getRowKey`），并扩展：
+
+| 参数            | 类型                                                          | 必填 | 默认值    | 说明                                                                                                                         |
+| :-------------- | :------------------------------------------------------------ | :--- | :-------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| `rowKey`      | `string`                                                    | 否   | —        | 行主键字段名，支持点路径，见第 1 节                                                                                          |
+| `getRowKey`   | `(row, index) => RowKey`                                    | 否   | —        | 行主键函数，优先于 `rowKey`                                                                                                |
+| `columns`     | `MaybeRefOrGetter<VueColumnDef<Row>[]>`                     | 否   | —        | 列定义，可传数组、`ref`、`computed` 或 getter                                                                            |
+| `data`        | `MaybeRefOrGetter<Row[]>`                                   | 否   | —        | **单向**数据源（不支持 `v-model`），修改数据请用 `tableApi`                                                        |
+| `api`         | `(params: UTableFetchParams) => Promise<unknown> \| unknown` | 否   | —        | 远程请求函数，配合 `reload()`                                                                                              |
+| `immediate`   | `boolean`                                                   | 否   | `true`  | 配置了 `api` 时挂载后立即请求                                                                                              |
+| `searchInfo`  | `Record<string, unknown>`                                   | 否   | —        | 请求附加参数                                                                                                                 |
+| `beforeFetch` | `(params) => params \| Promise<params>`                      | 否   | —        | 请求前处理参数                                                                                                               |
+| `afterFetch`  | `(result) => Row[] \| Promise<Row[]>`                        | 否   | —        | 请求结果转换为行数组                                                                                                         |
+| `fetchField`  | `string`                                                    | 否   | 自动识别  | 从返回对象读取行数组的路径（如 `'data.records'`）；不传时依次尝试 `records` / `list` / `rows` / `items` / `data` |
+| `loading`     | `boolean`                                                   | 否   | `false` | 加载状态                                                                                                                     |
+| `tableApi`    | `UTableApi<Row>`                                            | 否   | —        | 由 `useTable` 自动注入                                                                                                     |
+
+请求参数 `UTableFetchParams`：`{ currentPage?, pageSize?, sorts?, filters?, ...任意字段 }`。`reload()` 会自动带上当前 `sorts` 与 `filters`，再依次合并 `searchInfo` 与 `reload(params)` 传入的参数。
+
+### 5.2 `<Table>` / `<UTable>` 组件动态 Props
+
+下列 props 修改后会实时同步到表格，无需重建：
+
+| Prop                                     | 类型                                    | 说明                                   |
+| :--------------------------------------- | :-------------------------------------- | :------------------------------------- |
+| `data`                                 | `Row[] \| Ref \| getter`                | 数据源（按引用变化更新，O(1) 监听）    |
+| `columns`                              | `VueColumnDef[] \| Ref \| getter`       | 列定义                                 |
+| `rowKey` / `getRowKey`               | 见第 1 节                               | 行主键                                 |
+| `height`                               | `number \| "auto"`                     | 高度                                   |
+| `theme`                                | `"light" \| "dark"`                    | 主题                                   |
+| `stripe`                               | `boolean`                             | 斑马纹                                 |
+| `border`                               | `"full" \| "inner" \| "outer" \| "none"` | 边框                                   |
+| `highlightCrosshair`                   | `boolean`                             | 十字高亮                               |
+| `scrollbarXPosition`                   | `"bottom" \| "top"`                    | 横向滚动条位置                         |
+| `grouping`                             | `GroupConfig`                         | 分组                                   |
+| `locale`                               | `Partial<GridLocale>`                 | 国际化                                 |
+| `loading`                              | `boolean`                             | 加载状态                               |
+| `pinnedTopRows` / `pinnedBottomRows` | `Row[]`                               | 置顶 / 置底行                          |
+| `tableApi`                             | `UTableApi`                           | 直接使用 `<UTable>` 时手动传入控制器 |
+
+事件以 `@事件名` 监听，见第 6 节，例如 `@row-click`、`@selection-change`。
+
+### 5.3 插槽
+
+| 插槽 | 参数 | 说明 |
+| :-------------------------------- | :------------------------ | :------------------------------------------------------- |
+| `#empty` | `{ filtered, grid }` | 空状态；`filtered=true` 表示筛选后为空 |
+| `#expand` / `#expand-content` | `FullWidthRenderParams` | 展开行内容 |
+| `#row-before` / `#row-after` | `FullWidthRenderParams` | 前置 / 后置附属行内容 |
+| `#列插槽名` | `CellRenderParams` | 列配置 `slots: { default: "插槽名" }` 指定的单元格插槽 |
+| `#表头插槽名` | `HeaderRenderParams` | 列配置 `slots: { header: "插槽名" }` 指定的表头插槽 |
+
+`FullWidthRenderParams`：`{ row, rowKey, rowIndex, grid }`；`HeaderRenderParams`：`{ column, colId, sortOrder, grid }`。
+
+---
+
+## 6. 事件 GridEventMap
+
+原生用 `grid.on("事件名", handler)` 订阅（返回取消函数）；Vue 用 `@事件名`。
+
+| 事件                       | 参数                                                          | 触发时机                                   |
+| :------------------------- | :------------------------------------------------------------ | :----------------------------------------- |
+| `row-click`              | `{ row, rowKey, rowIndex, event }`                          | 单击数据行                                 |
+| `cell-click`             | `{ row, rowKey, rowIndex, column, colId, event }`           | 单击单元格                                 |
+| `selection-change`       | `{ state: SelectionState }`                                 | 多选勾选变化                               |
+| `radio-change`           | `{ rowKey, row }`                                           | 单选变化                                   |
+| `row-change`             | `{ row, rowKey, rowIndex, changes: FieldChange[], source }` | 行内字段变更（同一行多个字段聚合一次触发） |
+| `sort-change`            | `{ sorts, triggerColId, order }`                            | 排序变化                                   |
+| `filter-change`          | `{ filters, activeCount, triggerColId }`                    | 筛选变化                                   |
+| `scroll`                 | `{ scrollTop, scrollLeft }`                                 | 滚动                                       |
+| `range-selection-change` | `{ range: CellRange \| null }`                               | 框选范围变化                               |
+| `copy`                   | `{ text, rows, cols, range }`                               | 复制                                       |
+| `paste`                  | `{ text, updatedRows, range }`                              | 粘贴                                       |
+| `tree-expand-change`     | `{ rowKey, expanded, expandedKeys }`                        | 树节点展开/收起                            |
+| `expand-change`          | `{ rowKey, expanded, expandedRowKeys }`                     | 展开行变化                                 |
+| `group-expand-change`    | `{ groupKey, expanded, expandedGroupKeys }`                 | 分组展开/收起                              |
+| `validation-change`      | `{ errors: ValidationErrorMap, errorCount }`                | 校验错误变化                               |
+| `column-reorder`         | `{ sourceColId, targetColId, position, columnOrder }`       | 列顺序拖拽完成                             |
+| `row-drag-end`           | `{ sourceKey, targetKey, position, data }`                  | 行拖拽放置完成                             |
+| `row-resize`             | `{ rowKey, rowIndex, height }`                              | 行高拖拽完成                               |
+| `history-change`         | `HistorySnapshot`                                           | 撤销栈或脏格数变化                         |
+| `search-change`          | `SearchResult`                                              | 查找关键词或当前命中变化                   |
+| `destroy`                | —                                                            | 表格销毁                                   |
+
+`row-change` 的 `source` 取值：`"user" | "api" | "paste" | "undo" | "redo"`；`FieldChange`：`{ field, oldValue, newValue, colId? }`。
+
+---
+
+## 7. 实例方法 GridInstance / UTableApi
+
+原生 `createGrid` 返回 `GridInstance`；Vue 的 `tableApi` 封装了常用方法，未封装的可通过 `tableApi.getGrid()` 拿到原生实例调用。表格挂载前调用 `tableApi` 方法不会报错（无实例时返回空值）。
+
+### 7.1 Vue `UTableApi` 专属
+
+| 成员                                                                      | 说明                                                              |
+| :------------------------------------------------------------------------ | :---------------------------------------------------------------- |
+| `loading`                                                               | `Ref<boolean>`，加载状态                                        |
+| `selectedKeys` / `selectedRows`                                       | `ShallowRef`，勾选主键 / 行数据镜像，选中变化时自动同步         |
+| `reload(params?)`                                                       | 配置了 `api` 时重新请求（自动带当前排序与筛选），否则刷新可见行 |
+| `setProps(props)` / `setState(patch)`                                 | 更新配置并同步到表格                                              |
+| `setLoading(loading)`                                                   | 设置加载状态                                                      |
+| `getDataSource()` / `setData(rows)`                                   | 读取 / 整体替换数据                                               |
+| `insert(records)` / `remove(rowKeys)`                                 | 增量新增 / 按主键删除                                             |
+| `setTableColumns(columns)`                                              | 更新列定义（支持 Vue 插槽配置）                                   |
+| `getSelectRowKeys()` / `getSelectRows()`                              | 读取勾选主键 / 行数据                                             |
+| `setSelectedRowKeys(keys, checked = true)` / `clearSelectedRowKeys()` | 批量设置 / 清空勾选                                               |
+| `getGrid()` / `getTableInstance()`                                    | 获取原生 `GridInstance`                                         |
+
+### 7.2 数据与事务
+
+| 方法                                             | 说明                                                          |
+| :----------------------------------------------- | :------------------------------------------------------------ |
+| `getData()` / `setData(rows)`                | 读取数据浅拷贝 / 整体替换                                     |
+| `updateRow(rowKey, patch, source?)`            | 按主键局部更新字段                                            |
+| `applyTransaction({ add?, update?, remove? })` | 增量新增、更新、删除，不丢失输入焦点                          |
+| `refreshRows(rowKeys?)`                        | 刷新指定行或全部可见行                                        |
+| `getRecordset()`                               | 获取 `{ insertRecords, updateRecords, removeRecords }` 差量 |
+| `revertData(rowKeys?)`                         | 回滚未保存修改                                                |
+| `getExportData()`                              | 按当前可见列和筛选结果导出 `{ headers, rows }`              |
+
+### 7.3 列与状态
+
+| 方法                                                  | 说明                                        |
+| :---------------------------------------------------- | :------------------------------------------ |
+| `setColumns(columns)`                               | 更新列定义                                  |
+| `getColumnState()` / `applyColumnState(state)`    | 导出 / 恢复列宽、显隐、固定、顺序、排序状态 |
+| `reorderColumn(sourceColId, targetColId, position)` | 调整列顺序                                  |
+
+### 7.4 选择与框选
+
+| 方法                                                                  | 说明                      |
+| :-------------------------------------------------------------------- | :------------------------ |
+| `isRowSelected(rowKey)` / `toggleRowSelection(rowKey, checked?)`  | 判断 / 切换某行勾选       |
+| `toggleAllSelection(checked?)` / `clearSelection()`               | 全选（O(1)） / 清空       |
+| `getSelectionState()` / `getSelectedRows()`                       | 选择状态快照 / 已选行数据 |
+| `getRadioRowKey()` / `getRadioRow()` / `setRadioRowKey(rowKey)` | 单选读写                  |
+| `getSelectedRange()` / `setSelectedRange(range)`                  | 框选范围读写              |
+| `copySelection({ copyMode?, includeHeaders? })`                     | 复制当前选区并返回文本    |
+| `setClipboardConfig(config)`                                        | 动态更新剪贴板配置        |
+
+### 7.5 排序与筛选
+
+| 方法                                                         | 说明                |
+| :----------------------------------------------------------- | :------------------ |
+| `getSorts()`                                               | 当前排序条件        |
+| `setFilter(colId, value \| null)` / `setFilters(filters)` | 设置单列 / 全部筛选 |
+| `clearFilters(colId?)` / `getFilters()`                  | 清除 / 读取筛选     |
+
+### 7.6 校验与历史
+
+| 方法                                                      | 说明                                                  |
+| :-------------------------------------------------------- | :---------------------------------------------------- |
+| `validate(rowKeys?, { scrollToError? })`                | 校验全表或指定行，失败返回错误映射，通过返回 `null` |
+| `clearValidation(rowKeys?)` / `getValidationErrors()` | 清除 / 读取校验错误                                   |
+| `undo()` / `redo()`                                   | 撤销 / 重做                                           |
+| `getHistoryState()` / `clearHistory()`                | 撤销栈快照 / 清空历史与脏标                           |
+
+### 7.7 树、分组、展开、查找
+
+| 方法 | 说明 |
+| :------------------------------------------------------------------------------------------------------------------------ | :------------------ |
+| `toggleRowExpand(rowKey, expanded?)` / `expandAllRows()` / `collapseAllRows()` / `getExpandedRowKeys()` | 展开行 |
+| `toggleTreeNode(rowKey, expanded?)` / `expandAllTreeNodes()` / `collapseAllTreeNodes()` / `getExpandedTreeKeys()` | 树形节点 |
+| `setGrouping(config \| null)` / `toggleGroup(groupKey, expanded?)` / `expandAllGroups()` / `collapseAllGroups()` | 分组 |
+| `openSearch(query?)` / `closeSearch()` | 打开 / 关闭查找面板 |
+| `find(query, { caseSensitive?, jumpToFirst? })` / `findNext()` / `findPrev()` | 查找 |
+| `replaceActive(text)` / `replaceAll(text)` | 替换当前 / 全部命中 |
+
+### 7.8 滚动、外观与生命周期
+
+| 方法 | 说明 |
+| :--------------------------------------------------------------------------- | :----------------------- |
+| `scrollToCell(rowKey?, colId?)` | 滚动到指定单元格 |
+| `getScrollPosition()` / `setScrollPosition({ scrollTop?, scrollLeft? })` | 滚动位置读写 |
+| `setPinnedTopRows(rows)` / `setPinnedBottomRows(rows)` | 动态更新置顶 / 置底行 |
+| `setTheme(theme)` / `getTheme()` | 主题 |
+| `setHeight(height)` / `setStripe(enabled)` / `setBorder(border)` | 高度、斑马纹、边框 |
+| `setLocale(locale)` | 合并更新国际化文案 |
+| `setHighlightCrosshair(enabled)` / `setScrollbarXPosition(pos)` | 十字高亮、横向滚动条位置 |
+| `toggleMaximize(force?)` | 全屏 |
+| `flashCells([{ rowKey, colId }])` | 让指定单元格闪烁 |
+| `getStatusBarSummary()` | 状态栏统计快照 |
+| `on(event, handler)` | 订阅事件，返回取消函数 |
+| `use(plugin)` | 挂载插件 |
+| `destroy()` | 销毁并释放全部监听与资源 |
