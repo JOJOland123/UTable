@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import pkg from "../package.json";
 import type { FieldChange, RenderRow } from "../src/core";
 import { UTABLE_VERSION } from "../src";
 import {
@@ -17,7 +18,7 @@ import { createVueMountAdapter } from "../src/vue";
 
 describe("UTable scaffold exports", () => {
   it("exports consistent version across root and core subpaths", () => {
-    expect(UTABLE_VERSION).toBe("0.1.0");
+    expect(UTABLE_VERSION).toBe(pkg.version);
     expect(CORE_VERSION).toBe(UTABLE_VERSION);
   });
 

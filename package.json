@@ -58,11 +58,13 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && tsc -p tsconfig.build.json --emitDeclarationOnly",
+    "build:site": "vite build --config vite.site.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:unit": "vitest run --exclude tests/performance.test.ts",
     "test:perf": "vitest run tests/performance.test.ts",
-    "test:run": "pnpm run test:unit && pnpm run test:perf"
+    "test:run": "pnpm run test:unit && pnpm run test:perf",
+    "release": "bumpp package.json src/core/index.ts"
   },
   "peerDependencies": {
     "vue": ">=3.3.0"
@@ -74,6 +76,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "bumpp": "^12.3.0",
     "happy-dom": "^21.0.4",
     "typescript": "^5.8.2",
     "vite": "^6.2.0",

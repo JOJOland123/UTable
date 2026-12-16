@@ -2,6 +2,11 @@
 
 > 高性能纯原生 JS/TS DOM 数据表格引擎（零框架依赖），支持 **50,000 × 500** 双向双池虚拟滚动、内容自适应动态行高、原生 `sticky` 固定列、整页吸顶吸底与暗黑主题，并提供 `[Table, tableApi] = useTable(options)` 组合式风格的 Vue 3 胶水层。
 
+- **在线文档与全量参数手册**：https://jojoland123.github.io/UTable/docs.html
+- **原生 50,000 × 500 演示工作台**：https://jojoland123.github.io/UTable/
+- **Vue 3 `useTable` 交互演示**：https://jojoland123.github.io/UTable/vue-demo.html
+- **安装**：`pnpm add utable-grid` 或 `npm install utable-grid`
+
 ## 核心能力与特性文档
 
 | 主题 | 核心能力概览 | 文档 |
