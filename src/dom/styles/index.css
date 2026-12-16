@@ -757,7 +757,7 @@ body.ut-resizing-col {
 }
 
 .ut-cell:not(.ut-cell--selector):focus-within {
-  box-shadow: inset 0 0 0 1.5px rgba(33, 150, 243, 0.55);
+  box-shadow: inset 0 0 0 2px rgba(33, 150, 243, 0.55);
 }
 
 /* 树形缩进前缀与折叠展开箭头 */
@@ -853,19 +853,19 @@ body.ut-resizing-col {
 }
 
 .ut-cell.is-range-top {
-  --ut-rt: inset 0 1.5px 0 0 var(--ut-primary-color);
+  --ut-rt: inset 0 2px 0 0 var(--ut-primary-color);
 }
 
 .ut-cell.is-range-right {
-  --ut-rr: inset -1.5px 0 0 0 var(--ut-primary-color);
+  --ut-rr: inset -2px 0 0 0 var(--ut-primary-color);
 }
 
 .ut-cell.is-range-bottom {
-  --ut-rb: inset 0 -1.5px 0 0 var(--ut-primary-color);
+  --ut-rb: inset 0 -2px 0 0 var(--ut-primary-color);
 }
 
 .ut-cell.is-range-left {
-  --ut-rl: inset 1.5px 0 0 0 var(--ut-primary-color);
+  --ut-rl: inset 2px 0 0 0 var(--ut-primary-color);
 }
 
 .ut-cell.is-range-focus {
@@ -1236,7 +1236,7 @@ body.ut-resizing-row {
 
 .ut-row.is-drop-inside {
   background-color: rgba(33, 150, 243, 0.12) !important;
-  box-shadow: inset 0 0 0 1.5px var(--ut-primary-color);
+  box-shadow: inset 0 0 0 2px var(--ut-primary-color);
 }
 
 .ut-row-resizer {
@@ -1637,14 +1637,14 @@ body.ut-resizing-row {
 
 .ut-cell.is-search-active {
   background-color: rgba(245, 158, 11, 0.34);
-  box-shadow: inset 0 0 0 1.5px #d97706;
+  box-shadow: inset 0 0 0 2px #d97706;
 }
 
 /* 6. 变更瞬间高亮闪现 */
 @keyframes ut-cell-flash {
   0% {
     background-color: rgba(16, 185, 129, 0.34);
-    box-shadow: inset 0 0 0 1.5px rgba(5, 150, 105, 0.65);
+    box-shadow: inset 0 0 0 2px rgba(5, 150, 105, 0.65);
   }
   100% {
     background-color: transparent;
@@ -2004,7 +2004,7 @@ body.ut-resizing-row {
 
 .ut-root[data-theme="dark"] .ut-cell.is-search-active {
   background-color: rgba(245, 158, 11, 0.32);
-  box-shadow: inset 0 0 0 1.5px #f59e0b;
+  box-shadow: inset 0 0 0 2px #f59e0b;
 }
 
 .ut-root[data-theme="dark"] .ut-cell.is-focus-expanded,
