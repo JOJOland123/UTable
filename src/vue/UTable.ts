@@ -480,6 +480,7 @@ export const UTable = defineComponent({
           }
           if (patch.data !== undefined) {
             grid.setData(toValue(patch.data));
+            activeApi.syncSelectionFromGrid();
           }
           if (patch.theme !== undefined) {
             grid.setTheme(patch.theme);
@@ -543,6 +544,7 @@ export const UTable = defineComponent({
       (nextRows) => {
         if (!grid || nextRows === undefined) return;
         grid.setData(nextRows);
+        activeApi.syncSelectionFromGrid();
       },
     );
 

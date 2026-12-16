@@ -196,6 +196,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | :------------------------- | :----------------------------- | :-------- | :-------------------- |
 | `checkable`              | `(row, rowIndex) => boolean` | 全部可选  | 判断某行能否勾选/单选 |
 | `selectOnRowClick`       | `boolean`                    | `false` | 点击整行时切换勾选    |
+| `reserveSelection`       | `boolean`                    | `false` | 跨页/刷新时保留已消失主键的勾选态，表头三态仅按当前页统计 |
 | `defaultSelectedRowKeys` | `RowKey[]`                   | —        | 默认多选的行主键      |
 | `defaultRadioRowKey`     | `RowKey \| null`              | —        | 默认单选的行主键      |
 

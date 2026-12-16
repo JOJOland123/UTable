@@ -76,4 +76,80 @@ describe("SelectionModel", () => {
     expect(model.getRadioKey()).toBeNull();
     expect(model.getState().selectedCount).toBe(0);
   });
+
+  it("retains surviving keys and resets selectAllMode on data replace when reserveSelection is false", () => {
+    const page1: DemoRow[] = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    const model = new SelectionModel<DemoRow>();
+    model.syncRows(page1, (r) => r.id);
+
+    // 勾选 id=1, 2 并选中单选 id=1
+    model.toggleRow(1, true);
+    model.toggleRow(2, true);
+    model.setRadioKey(1);
+
+    // 刷新数据后 id=2 保留、id=1 移除，不应出现幽灵 selectedCount=2 或误全选
+    const page2: DemoRow[] = [{ id: 2 }, { id: 4 }];
+    model.reconcileOnDataReplace(page1, page2, (r) => r.id);
+    model.syncRows(page2, (r) => r.id);
+
+    expect(model.isSelected(2)).toBe(true);
+    expect(model.isSelected(1)).toBe(false);
+    expect(model.getRadioKey()).toBeNull();
+    expect(model.getState()).toMatchObject({
+      selectedCount: 1,
+      headerState: "indeterminate",
+      selectAllMode: false,
+    });
+
+    // 若点过全选再替换全新数据，不应自动把新数据全部选中
+    model.toggleAll(true);
+    expect(model.getState().selectAllMode).toBe(true);
+    const page3: DemoRow[] = [{ id: 10 }, { id: 11 }];
+    model.reconcileOnDataReplace(page2, page3, (r) => r.id);
+    model.syncRows(page3, (r) => r.id);
+    expect(model.getState()).toMatchObject({
+      selectedCount: 0,
+      headerState: "none",
+      selectAllMode: false,
+    });
+    expect(model.isSelected(10)).toBe(false);
+  });
+
+  it("supports cross-page retention and per-page headerState when reserveSelection is true", () => {
+    const page1: DemoRow[] = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    const model = new SelectionModel<DemoRow>({ reserveSelection: true });
+    model.syncRows(page1, (r) => r.id);
+
+    model.toggleRow(1, true);
+    model.toggleRow(2, true);
+    expect(model.getState().headerState).toBe("indeterminate");
+
+    // 翻至第 2 页：保留第 1 页的 id=1,2，但第 2 页自身表头三态应为 none（非错误全选）
+    const page2: DemoRow[] = [{ id: 4 }, { id: 5 }];
+    model.reconcileOnDataReplace(page1, page2, (r) => r.id);
+    model.syncRows(page2, (r) => r.id);
+
+    expect(model.getState()).toMatchObject({
+      selectedCount: 2,
+      headerState: "none",
+      selectAllMode: false,
+    });
+    expect(model.getState().selectedKeys).toEqual([1, 2]);
+
+    // 在第 2 页点全选，只选中第 2 页并保留第 1 页
+    model.toggleAll(true);
+    expect(model.getState()).toMatchObject({
+      selectedCount: 4,
+      headerState: "all",
+    });
+    expect(model.getState().selectedKeys).toEqual([1, 2, 4, 5]);
+
+    // 取消第 2 页全选，第 1 页 id=1,2 依然保留
+    model.toggleAll(false);
+    expect(model.getState()).toMatchObject({
+      selectedCount: 2,
+      headerState: "none",
+    });
+    expect(model.getState().selectedKeys).toEqual([1, 2]);
+  });
 });

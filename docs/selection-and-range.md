@@ -16,6 +16,7 @@ const grid = createGrid(container, {
   selection: {
     checkable: (row) => !row.locked,      // 按行禁用勾选/单选
     selectOnRowClick: false,              // 点击行是否联动勾选
+    reserveSelection: false,              // 跨页多选可设为 true，在 reload/翻页后继续记住未在当前页的主键
     defaultSelectedRowKeys: [101, 102],
     defaultRadioRowKey: 101,
   },

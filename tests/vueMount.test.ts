@@ -335,4 +335,74 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     expect(headerEl.style.display).toBe("");
     expect(rootEl.classList.contains("ut-no-header")).toBe(false);
   });
+
+  it("reconciles selection quietly on reload/setData without emitting selection-change", async () => {
+    let selectionChangeCalls = 0;
+    let page = 1;
+    const columns: VueColumnDef<EmployeeRow>[] = [
+      { id: "chk", type: "checkbox", title: "", width: 44 },
+      { id: "name", field: "name", title: "姓名", width: 120 },
+      { id: "role", field: "role", title: "角色", width: 120 },
+    ];
+
+    const [Table, tableApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      rowHeight: 40,
+      height: 220,
+      columns,
+      immediate: false,
+      data: [
+        { id: 1, name: "张伟", role: "架构师" },
+        { id: 2, name: "李娜", role: "前端" },
+      ],
+      api: async () => {
+        if (page === 1) {
+          return [
+            { id: 2, name: "李娜-更新后", role: "资深前端" },
+            { id: 3, name: "王五", role: "全栈" },
+          ];
+        }
+        return [{ id: 10, name: "新成员", role: "研发" }];
+      },
+    });
+
+    mountVue(() =>
+      createApp({
+        render: () =>
+          h(Table, {
+            onSelectionChange: () => {
+              selectionChangeCalls += 1;
+            },
+          }),
+      }),
+    );
+    await nextTick();
+    await nextTick();
+
+    // 勾选 id=1, 2 -> 触发 2 次 selection-change
+    tableApi.setSelectedRowKeys([1, 2], true);
+    expect(selectionChangeCalls).toBe(2);
+    expect(tableApi.getSelectRowKeys()).toEqual([1, 2]);
+
+    // reload 返回 [2(更新字段), 3]：不触发 selection-change，但 id=2 保留且 selectedRows 镜像更新为新数据，已消失的 id=1 自动踢除
+    await tableApi.reload();
+    expect(selectionChangeCalls).toBe(2);
+    expect(tableApi.getSelectRowKeys()).toEqual([2]);
+    expect(tableApi.selectedRows.value[0]?.name).toBe("李娜-更新后");
+    expect(tableApi.getSelectRows()[0]?.name).toBe("李娜-更新后");
+
+    // 之前全选后切换全新数据（id=10）：不应把新数据自动选中
+    tableApi.toggleAllSelection(true);
+    expect(selectionChangeCalls).toBe(3);
+    page = 2;
+    await tableApi.reload();
+    expect(selectionChangeCalls).toBe(3);
+    expect(tableApi.getSelectRowKeys()).toEqual([]);
+    expect(tableApi.selectedRows.value).toEqual([]);
+
+    // tableApi.setData 同样静默同步 selectedRows/selectedKeys 且不额外抛 selection-change
+    tableApi.setData([{ id: 10, name: "新成员-二改", role: "研发" }]);
+    expect(selectionChangeCalls).toBe(3);
+    expect(tableApi.getSelectRowKeys()).toEqual([]);
+  });
 });

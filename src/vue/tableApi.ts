@@ -186,6 +186,7 @@ export class UTableApi<Row = Record<string, unknown>> {
   setData(rows: Row[]): void {
     this.setState({ data: rows });
     this.grid?.setData(rows);
+    this.syncSelectionFromGrid();
   }
 
   /** 增量新增行 */

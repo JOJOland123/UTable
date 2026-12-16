@@ -140,6 +140,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   let sourceRows: Row[] = [...(options.data ?? [])];
   let displayRows: Row[] = [...sourceRows];
+  let lastTreeAllNodes: Row[] = [];
   let renderEntries: RenderEntry<Row>[] | null = null;
   const rowIndexMap = new Map<RowKey, number>();
   const expandedRowKeys = new Set<RowKey>(options.expandable?.defaultExpandedRowKeys ?? []);
@@ -688,7 +689,10 @@ export function createGrid<Row = Record<string, unknown>>(
     }
   };
 
-  const applySortAndRebuild = (preserveDefaultHeight = false): void => {
+  const applySortAndRebuild = (
+    preserveDefaultHeight = false,
+    prevDataRows?: readonly Row[],
+  ): void => {
     const sortComparator = buildSortComparator(sorts, columnModel);
     const hasFilterTransforms = pluginRuntime.hasStageTransforms("filter");
     const hasSortTransforms = pluginRuntime.hasStageTransforms("sort");
@@ -710,6 +714,10 @@ export function createGrid<Row = Record<string, unknown>>(
       }
       const rebuilt = treeModel.rebuild(treeInput, getRowKey, sortComparator);
       displayRows = rebuilt.displayRows;
+      lastTreeAllNodes = rebuilt.allNodes;
+      if (prevDataRows !== undefined) {
+        selectionModel.reconcileOnDataReplace(prevDataRows, rebuilt.allNodes, getRowKey);
+      }
       selectionModel.syncRows(rebuilt.allNodes, getRowKey);
     } else {
       let baseRows = useFilter
@@ -723,6 +731,9 @@ export function createGrid<Row = Record<string, unknown>>(
         nextDisplay = pluginRuntime.applyDataStage("sort", nextDisplay, getRowKey);
       }
       displayRows = nextDisplay;
+      if (prevDataRows !== undefined) {
+        selectionModel.reconcileOnDataReplace(prevDataRows, sourceRows, getRowKey);
+      }
       selectionModel.syncRows(displayRows, getRowKey);
     }
 
@@ -2780,6 +2791,7 @@ export function createGrid<Row = Record<string, unknown>>(
       return [...displayRows];
     },
     setData(nextRows: Row[]) {
+      const prevRowsForSelection = treeModel.isActive() ? lastTreeAllNodes : sourceRows;
       focusExpandController.close();
       sourceRows = [...nextRows];
       insertedKeys.clear();
@@ -2802,7 +2814,7 @@ export function createGrid<Row = Record<string, unknown>>(
           expandedRowKeys.add(options.expandable.defaultExpandedRowKeys[i]!);
         }
       }
-      applySortAndRebuild();
+      applySortAndRebuild(false, prevRowsForSelection);
       initDefaultExpandedRows();
       if (expandedRowKeys.size > 0) {
         rebuildBodyEntries(false);
