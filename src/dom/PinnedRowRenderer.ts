@@ -2,6 +2,7 @@ import type { ResolvedColumn, RowKey } from "../core";
 import { isNumber, setValueByPath } from "../core";
 import type { CellRenderBridge } from "./CellPool";
 import { CellPool } from "./CellPool";
+import { isUtilityColumn } from "./gridHelpers";
 
 interface PinnedRowSlot<Row> {
   el: HTMLDivElement;
@@ -69,9 +70,7 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
 
     for (let i = 0; i < displayCols.length; i++) {
       const col = displayCols[i]!;
-      const isSelector =
-        col.def.type === "checkbox" || col.def.type === "radio" || col.def.type === "expand";
-      if (isSelector) continue;
+      if (isUtilityColumn(col) && !col.def.summary) continue;
 
       if (col.def.summary) {
         const val = col.def.summary(dataRows as Row[]);
@@ -322,24 +321,12 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
 }
 
 function toSummaryColumn<Row>(col: ResolvedColumn<Row>): ResolvedColumn<Row> {
-  const isSelector =
-    col.def.type === "checkbox" || col.def.type === "radio" || col.def.type === "expand";
-  if (isSelector) {
-    return {
-      ...col,
-      def: {
-        ...col.def,
-        type: undefined,
-        cellRenderer: undefined,
-        formatter: () => "",
-      },
-    };
-  }
   if (col.def.summary) {
     return {
       ...col,
       def: {
         ...col.def,
+        type: undefined,
         cellRenderer: undefined,
         formatter: ({ value, row, rowIndex }) => {
           const val = col.def.field
@@ -348,8 +335,19 @@ function toSummaryColumn<Row>(col: ResolvedColumn<Row>): ResolvedColumn<Row> {
           if (col.def.formatter && isNumber(val)) {
             return col.def.formatter({ value: val, row, rowIndex });
           }
-          return val === null || val === undefined ? "" : String(val);
+          return String(val ?? "");
         },
+      },
+    };
+  }
+  if (isUtilityColumn(col)) {
+    return {
+      ...col,
+      def: {
+        ...col.def,
+        type: undefined,
+        cellRenderer: undefined,
+        formatter: () => "",
       },
     };
   }

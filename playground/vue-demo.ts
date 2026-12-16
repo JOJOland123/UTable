@@ -1,6 +1,6 @@
-import { createApp, defineComponent, h, onMounted, ref } from "vue";
+import { createApp, defineComponent, h, onMounted, ref, Teleport } from "vue";
 import "../src/dom/styles/index.css";
-import { EN_US_LOCALE, ZH_CN_LOCALE, type GridDensity, type GridTheme } from "../src/core";
+import { EN_US_LOCALE, ZH_CN_LOCALE, isNumber, type GridDensity, type GridTheme } from "../src/core";
 import { UseTable, type VueColumnDef } from "../src/vue";
 
 interface VueEmployeeRow {
@@ -32,7 +32,13 @@ declare global {
   }
 }
 
-const DEPARTMENTS = ["基础架构组", "交互设计部", "数据可视化组", "工程效能部", "核心研发组"];
+const DEPARTMENTS = [
+  "基础架构 · 核心研发平台组",
+  "交互设计 · 体验工程中心",
+  "数据可视化 · 渲染引擎组",
+  "工程效能 · 持续交付部",
+  "核心研发 · 高并发底座组",
+];
 const NAMES = ["张伟", "李娜", "王浩然", "陈思雨", "刘一凡", "赵明轩", "孙佳琪", "周雨桐"];
 const STATUSES: Array<VueEmployeeRow["status"]> = ["在职", "试用期", "晋升中"];
 
@@ -56,6 +62,7 @@ function buildVueColumns(extraCols: number): VueColumnDef<VueEmployeeRow>[] {
   const cols: VueColumnDef<VueEmployeeRow>[] = [
     { id: "select", type: "checkbox", title: "", width: 42, fixed: "left" },
     { id: "expand", type: "expand", title: "详情", width: 54, fixed: "left" },
+    { id: "seq", type: "seq", title: "#", fixed: "left" },
     {
       id: "empNo",
       field: "empNo",
@@ -87,12 +94,37 @@ function buildVueColumns(extraCols: number): VueColumnDef<VueEmployeeRow>[] {
     {
       id: "department",
       field: "department",
-      title: "所属部门",
-      width: 150,
+      title: "所属部门（自定义 Tooltip 插槽）",
+      width: 118,
       sortable: true,
       filter: {
         type: "select",
         options: DEPARTMENTS.map((d) => ({ label: d, value: d })),
+      },
+      slots: {
+        tooltip: ({ row, value }) =>
+          h("div", { class: "vue-custom-tooltip-card", style: "display:flex;flex-direction:column;gap:4px;" }, [
+            h("div", { style: "font-weight:600;font-size:12.5px;" }, String(value ?? "")),
+            h(
+              "div",
+              { style: "font-size:11.5px;opacity:.85;" },
+              row ? `成员：${row.name}（${row.empNo}）· 状态：${row.status}` : "",
+            ),
+            h("div", { style: "display:flex;justify-content:flex-end;margin-top:2px;" }, [
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: "vue-btn vue-tip-copy-btn",
+                  style: "height:22px;padding:0 8px;font-size:11px;",
+                  onClick: () => {
+                    void navigator.clipboard?.writeText(String(value ?? ""));
+                  },
+                },
+                "复制部门",
+              ),
+            ]),
+          ]),
       },
     },
     {
@@ -166,6 +198,7 @@ const VueDemoApp = defineComponent({
     const localeMode = ref<"zh" | "en">("zh");
     const isEmptyDemo = ref(false);
     const showAttached = ref(false);
+    const modalOpen = ref(false);
     const currentScale = ref("1000x20");
     const logText = ref("已通过 useTable / UseTable 挂载：支持 Teleport 池化插槽、远程 reload、校验、撤销重做");
     const perfText = ref("点击「运行 Vue 50k×500 性能压测」测量真实渲染与滚动帧率");
@@ -187,9 +220,9 @@ const VueDemoApp = defineComponent({
       clipboard: true,
       rangeSelection: true,
       selection: { selectOnRowClick: false },
-      columns: buildVueColumns(11),
+      columns: buildVueColumns(10),
       api: async (params) => {
-        const count = typeof params.rowCount === "number" ? params.rowCount : 1000;
+        const count = isNumber(params.rowCount) ? params.rowCount : 1000;
         return { list: buildVueRows(count) };
       },
       afterFetch: (res) => (res as { list: VueEmployeeRow[] }).list,
@@ -210,7 +243,7 @@ const VueDemoApp = defineComponent({
     });
 
     const applyScale = async (rowCount: number, totalCols: number, label: string): Promise<void> => {
-      const extraCols = Math.max(0, totalCols - 9);
+      const extraCols = Math.max(0, totalCols - 10);
       const t0 = performance.now();
       currentScale.value = label;
       tableApi.setTableColumns(buildVueColumns(extraCols));
@@ -222,7 +255,7 @@ const VueDemoApp = defineComponent({
 
     const runPerfBenchmark = async (): Promise<void> => {
       perfText.value = "正在执行 50,000 × 500 Vue 压测...";
-      const extraCols = 500 - 9;
+      const extraCols = 500 - 10;
       const cols500 = buildVueColumns(extraCols);
       const rows50k = buildVueRows(50000);
       await nextFrame();
@@ -312,6 +345,76 @@ const VueDemoApp = defineComponent({
       };
       logText.value = `布局密度已切换为：${labelMap[next]}`;
     };
+
+    const popperState = ref<{
+      open: boolean;
+      top: number;
+      left: number;
+      rowId: number | null;
+      currentVal: VueEmployeeRow["status"];
+      setValue: ((field: string, value: unknown) => void) | null;
+    }>({
+      open: false,
+      top: 0,
+      left: 0,
+      rowId: null,
+      currentVal: "在职",
+      setValue: null,
+    });
+
+    const [ModalTable] = UseTable<VueEmployeeRow>({
+      rowKey: "id",
+      rowHeight: 40,
+      height: 240,
+      border: "full",
+      stripe: true,
+      focusExpand: { minWidth: 220 },
+      columns: [
+        { id: "seq", type: "seq", title: "#" },
+        { id: "empNo", field: "empNo", title: "工号", width: 100, filter: true },
+        {
+          id: "status",
+          field: "status",
+          title: "状态（body 下拉）",
+          width: 112,
+          slots: {
+            default: ({ row, value, setValue }) =>
+              h(
+                "div",
+                {
+                  class: "el-select",
+                  style: "width:100%;display:flex;align-items:center;",
+                },
+                [
+                  h("input", {
+                    class: "vue-slot-input modal-el-select-input",
+                    role: "combobox",
+                    readonly: true,
+                    value: String(value ?? ""),
+                    "aria-label": "模拟 Element Plus 下拉",
+                    style: "cursor:pointer;",
+                    onClick: (e: MouseEvent) => {
+                      const target = e.currentTarget as HTMLElement;
+                      const rect = target.getBoundingClientRect();
+                      popperState.value = {
+                        open: true,
+                        top: Math.round(rect.bottom + 4),
+                        left: Math.round(rect.left),
+                        rowId: row.id,
+                        currentVal: row.status,
+                        setValue,
+                      };
+                    },
+                  }),
+                ],
+              ),
+          },
+        },
+        { id: "name", field: "name", title: "姓名", width: 80 },
+        { id: "note", field: "note", title: "工作摘要（高 z-index 弹框内溢出提示）", minWidth: 180, flex: 1 },
+      ],
+      data: buildVueRows(12),
+    });
 
     const simulateLoading = (): void => {
       tableApi.setLoading(true);
@@ -442,6 +545,18 @@ const VueDemoApp = defineComponent({
               },
               theme.value === "light" ? "暗黑模式" : "浅色模式",
             ),
+            h(
+              "button",
+              {
+                id: "btn-vue-modal",
+                type: "button",
+                class: "vue-btn",
+                onClick: () => {
+                  modalOpen.value = true;
+                },
+              },
+              "弹框内嵌测试",
+            ),
           ]),
         ]),
         h("div", { id: "vue-perf-output", class: "vue-perf-banner" }, perfText.value),
@@ -502,6 +617,89 @@ const VueDemoApp = defineComponent({
                 ),
             },
           ),
+        ]),
+        modalOpen.value
+          ? h(
+              "div",
+              {
+                id: "vue-modal-overlay",
+                style:
+                  "position:fixed;inset:0;z-index:30000;background:rgba(15,23,42,0.52);display:flex;align-items:center;justify-content:center;",
+                onClick: (e: MouseEvent) => {
+                  if (e.target === e.currentTarget) {
+                    modalOpen.value = false;
+                    popperState.value = { ...popperState.value, open: false };
+                  }
+                },
+              },
+              [
+                h(
+                  "div",
+                  {
+                    id: "vue-modal-dialog",
+                    style:
+                      "width:560px;max-width:92vw;border-radius:10px;padding:14px 16px;background:var(--ut-bg,#fff);color:var(--ut-text-color,#181d1f);box-shadow:0 20px 50px rgba(0,0,0,0.35);",
+                  },
+                  [
+                    h(
+                      "div",
+                      {
+                        style:
+                          "display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;",
+                      },
+                      [
+                        h("strong", { style: "font-size:14px;" }, "高层级弹框内嵌 UTable (z-index: 30000)"),
+                        h(
+                          "button",
+                          {
+                            id: "btn-vue-modal-close",
+                            type: "button",
+                            class: "vue-btn",
+                            onClick: () => {
+                              modalOpen.value = false;
+                              popperState.value = { ...popperState.value, open: false };
+                            },
+                          },
+                          "关闭",
+                        ),
+                      ],
+                    ),
+                    h(ModalTable, { theme: theme.value }),
+                  ],
+                ),
+              ],
+            )
+          : null,
+        h(Teleport, { to: "body" }, [
+          popperState.value.open
+            ? h(
+                "div",
+                {
+                  id: "demo-el-popper",
+                  class: "el-popper el-select-dropdown",
+                  style: `position:fixed;top:${popperState.value.top}px;left:${popperState.value.left}px;z-index:30020;min-width:128px;padding:4px;border-radius:6px;background:var(--ut-bg,#fff);color:var(--ut-text-color,#181d1f);border:1px solid rgba(148,163,184,0.3);box-shadow:0 8px 24px rgba(15,23,42,0.2);`,
+                },
+                STATUSES.map((opt) =>
+                  h(
+                    "div",
+                    {
+                      class: "el-select-dropdown__item",
+                      "data-opt": opt,
+                      style: `padding:6px 10px;font-size:12px;border-radius:4px;cursor:pointer;${
+                        opt === popperState.value.currentVal
+                          ? "color:#2196f3;font-weight:600;background:rgba(33,150,243,0.08);"
+                          : ""
+                      }`,
+                      onClick: () => {
+                        popperState.value.setValue?.("status", opt);
+                        popperState.value = { ...popperState.value, open: false };
+                      },
+                    },
+                    opt,
+                  ),
+                ),
+              )
+            : null,
         ]),
       ]);
   },

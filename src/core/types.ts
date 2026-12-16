@@ -608,16 +608,51 @@ export interface GridThemeTokens {
   customVars?: Record<string, string>;
 }
 
+/** 单元格/表头内容溢出显示模式：false 折行；'ellipsis' 仅省略号；true / 'tooltip' 省略号并悬停提示 */
+export type OverflowMode = boolean | "ellipsis" | "tooltip";
+
+/** 单元格或表头 Tooltip 自定义内容上下文参数 */
+export interface CellTooltipRenderParams<Row = Record<string, unknown>> {
+  /** 当前行原始数据对象（表头提示时为 null） */
+  row: Row | null;
+  /** 当前行唯一主键（表头提示时为 null） */
+  rowKey: RowKey | null;
+  /** 当前行在展平视图中的索引（表头或未知行时为 -1） */
+  rowIndex: number;
+  /** 当前列定义 */
+  column: ColumnDef<Row>;
+  /** 当前列唯一 ID */
+  colId: string;
+  /** 当前列按 field 读取到的原始字段值（表头时为 col.title） */
+  value: unknown;
+  /** 按默认策略提取出的纯文本内容 */
+  defaultText: string;
+  /** 是否为表头标题触发的 Tooltip */
+  isHeader: boolean;
+  /** 触发提示的目标锚点 DOM 元素 */
+  anchorEl: HTMLElement;
+  /** 所属表格实例 */
+  grid: GridInstance<Row>;
+}
+
 /** 省略文本悬停提示浮层配置 */
-export interface CellTooltipConfig {
+export interface CellTooltipConfig<Row = Record<string, unknown>> {
   /** 是否启用省略文本悬停 tooltip（默认 true） */
   enabled?: boolean;
+  /** 鼠标是否可移入 tooltip 内部进行选中复制或交互（默认 true） */
+  enterable?: boolean;
   /** 悬停触发延迟毫秒数（默认 120） */
   showDelay?: number;
+  /** 移出单元格/气泡后的延时关闭毫秒数（仅 enterable=true 生效，默认 150） */
+  hideDelay?: number;
   /** 气泡最大像素宽度（默认 380） */
   maxWidth?: number;
-  /** 是否同时对溢出的表头标题显示 tooltip（默认 true） */
+  /** 是否同时对溢出的表头标题显示 tooltip（默认 true，受 showHeaderOverflow 协同控制） */
   includeHeader?: boolean;
+  /** 全局自定义纯文本格式化回调（返回 null / 空串可按行/按列抑制弹出） */
+  formatter?: (params: CellTooltipRenderParams<Row>) => string | null | undefined;
+  /** 全局自定义富内容挂载适配器（优先级低于列级 tooltipRenderer） */
+  renderer?: CustomMountAdapter<CellTooltipRenderParams<Row>>;
 }
 
 /** 表头列筛选类型 */
@@ -666,8 +701,10 @@ export interface ColumnFilterConfig<Row = Record<string, unknown>> {
 export interface ColumnDef<Row = Record<string, unknown>> {
   /** 列唯一标识 */
   id: string;
-  /** 内置功能列类型（checkbox 多选列 / radio 单选列 / expand 展开列 / drag 行拖拽手柄列） */
-  type?: "checkbox" | "radio" | "expand" | "drag";
+  /** 内置功能列类型（checkbox 多选列 / radio 单选列 / expand 展开列 / drag 行拖拽手柄列 / seq 序号列） */
+  type?: "checkbox" | "radio" | "expand" | "drag" | "seq";
+  /** 内置序号列起始值（仅 `type: 'seq'` 生效，默认 1，后端分页可传 `(page - 1) * pageSize + 1`） */
+  seqStartIndex?: number;
   /** 支持点路径读取与回写，如 'order.buyer.name' */
   field?: string;
   /** 声明一格多表单关联的多个字段，供全表校验精确定位该列与下发 errors */
@@ -700,8 +737,16 @@ export interface ColumnDef<Row = Record<string, unknown>> {
   align?: "left" | "center" | "right";
   /** 列级覆盖窄列点击/聚焦原地扩宽配置 */
   focusExpand?: boolean | FocusExpandConfig;
-  /** 是否在内容溢出省略时悬停展示完整 tooltip（默认跟随全局 tooltip 配置） */
+  /** 内容溢出控制策略（覆盖全局 showOverflow；false 折行，'ellipsis' 仅省略，true/'tooltip' 省略并弹出提示） */
+  showOverflow?: OverflowMode;
+  /** 表头标题溢出控制策略（覆盖全局 showHeaderOverflow） */
+  showHeaderOverflow?: OverflowMode;
+  /** 是否在内容溢出省略时悬停展示完整 tooltip（兼容配置，推荐使用 showOverflow） */
   showOverflowTooltip?: boolean;
+  /** 列级自定义 Tooltip 纯文本格式化函数（返回 null / 空串可抑制弹出） */
+  tooltipFormatter?: (params: CellTooltipRenderParams<Row>) => string | null | undefined;
+  /** 列级自定义 Tooltip 富内容挂载适配器 */
+  tooltipRenderer?: CustomMountAdapter<CellTooltipRenderParams<Row>>;
   /** 单元格自定义渲染（原生 DOM 或外部框架胶水） */
   cellRenderer?: CustomMountAdapter<CellRenderParams<Row>>;
   /** 表头自定义渲染 */
@@ -1036,8 +1081,16 @@ export interface GridOptions<Row = Record<string, unknown>> {
   density?: GridDensity;
   /** 可配置化 CSS 变量主题（覆盖内置 --ut-* 配色、字号、圆角、行高与间距） */
   themeTokens?: GridThemeTokens;
+  /** 全局数据单元格内容溢出显示模式（默认 'tooltip'：自动单行省略并在溢出时弹出可移入 Tooltip） */
+  showOverflow?: OverflowMode;
+  /** 全局表头标题内容溢出显示模式（默认 'tooltip'） */
+  showHeaderOverflow?: OverflowMode;
   /** 单元格/表头内容溢出省略时悬停显示完整文本浮层（默认开启） */
-  tooltip?: boolean | CellTooltipConfig;
+  tooltip?: boolean | CellTooltipConfig<Row>;
+  /** 浮层挂载宿主容器（适用于特殊滚动/全屏或隔离弹框场景；默认自动穿透 <dialog> 与全屏，回退 document.body） */
+  popupContainer?: HTMLElement | (() => HTMLElement | null);
+  /** 显式覆盖内置浮层基准 z-index（不传则自动探测祖先弹框最大层级并抬升防遮挡） */
+  popupZIndex?: number;
   /** 是否将表头筛选交由服务端处理（true 时仅派发 filter-change 不在本地过滤行） */
   remoteFilter?: boolean;
   /** 初始默认生效的表头筛选条件 */

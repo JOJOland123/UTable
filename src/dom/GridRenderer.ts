@@ -24,6 +24,7 @@ import type {
   ClipboardCopyMode,
   ColumnDef,
   ColumnFilterMap,
+  ColumnFilterOption,
   ColumnFilterValue,
   ColumnStateSnapshot,
   ExportMatrix,
@@ -69,6 +70,7 @@ import { ScrollController } from "./ScrollController";
 import { SearchBarController } from "./SearchBarController";
 import { SpanLayerRenderer } from "./SpanLayerRenderer";
 import { StatusBarRenderer } from "./StatusBarRenderer";
+import type { PopupLayerOptions } from "./popupLayer";
 import {
   applyContainerSize,
   applyThemeTokens,
@@ -76,6 +78,8 @@ import {
   buildSortComparator,
   createRowKeyGetter,
   exportMatrixToCsv,
+  getCellOverflowMode,
+  getHeaderOverflowMode,
   isEditableElement,
   isInteractiveElement,
   isUtilityColumn,
@@ -404,18 +408,30 @@ export function createGrid<Row = Record<string, unknown>>(
   canvasEl.appendChild(pinnedBottomEl);
   viewportEl.appendChild(canvasEl);
 
+  const getPopupLayerOptions = (): PopupLayerOptions => ({
+    popupContainer: options.popupContainer,
+    popupZIndex: options.popupZIndex,
+  });
+
   const pinnedRowRenderer = new PinnedRowRenderer<Row>(pinnedTopEl, pinnedBottomEl);
   const spanLayerRenderer = options.spanMethod ? new SpanLayerRenderer<Row>(bodyEl) : null;
   const statusBarRenderer = new StatusBarRenderer(rootEl, () => currentLocale);
   const errorTooltipController = new ErrorTooltipController({
+    rootEl,
     bodyEl,
     getTheme: () => currentTheme,
+    getPopupLayerOptions,
   });
   const cellTooltipController = new CellTooltipController<Row>({
     rootEl,
     getTheme: () => currentTheme,
     getConfig: () => options.tooltip,
+    getGlobalShowOverflow: () => options.showOverflow,
+    getGlobalShowHeaderOverflow: () => options.showHeaderOverflow,
+    getPopupLayerOptions,
     getColumn: (colId) => columnModel.getColumn(colId),
+    getRowContext: (anchor) => getTooltipRowContext(anchor),
+    getGrid: () => gridProxy,
   });
 
   rootEl.appendChild(exitMaxBtn);
@@ -470,6 +486,34 @@ export function createGrid<Row = Record<string, unknown>>(
       rowKey: getRowKey(row, renderIndex),
       dataIndex: renderIndex,
     };
+  };
+
+  const getTooltipRowContext = (
+    anchor: HTMLElement,
+  ): { row: Row; rowKey: RowKey; rowIndex: number } | null => {
+    if (anchor.classList.contains("ut-span-cell") && anchor.dataset.rowIndex !== undefined) {
+      const idx = Number(anchor.dataset.rowIndex);
+      const entry = getDataAtRenderIndex(idx);
+      return entry ? { row: entry.row, rowKey: entry.rowKey, rowIndex: entry.dataIndex } : null;
+    }
+    const rowEl = anchor.closest<HTMLElement>(".ut-row");
+    if (!rowEl) return null;
+    if (rowEl.dataset.rowIndex !== undefined) {
+      const idx = Number(rowEl.dataset.rowIndex);
+      const entry = getDataAtRenderIndex(idx);
+      return entry ? { row: entry.row, rowKey: entry.rowKey, rowIndex: entry.dataIndex } : null;
+    }
+    if (pinnedTopEl.contains(rowEl)) {
+      const idx = Array.prototype.indexOf.call(pinnedTopEl.children, rowEl);
+      const pRow = pinnedTopRows[idx];
+      return pRow ? { row: pRow, rowKey: getRowKey(pRow, idx), rowIndex: -1 - idx } : null;
+    }
+    if (pinnedBottomEl.contains(rowEl)) {
+      const idx = Array.prototype.indexOf.call(pinnedBottomEl.children, rowEl);
+      const pRow = pinnedBottomRows[idx];
+      return pRow ? { row: pRow, rowKey: getRowKey(pRow, idx), rowIndex: -1 - idx } : null;
+    }
+    return null;
   };
 
   const isRowExpandable = (row: Row, dataIndex: number): boolean => {
@@ -537,6 +581,7 @@ export function createGrid<Row = Record<string, unknown>>(
     rowPool.setDynamicHeightEnabled(virtualEngine.isDynamicHeight);
     rowPool.markAllDirty();
     if (bumpDataVersion) {
+      cancelAsyncSearch();
       dataVersion += 1;
     }
     forceRender = true;
@@ -949,12 +994,33 @@ export function createGrid<Row = Record<string, unknown>>(
     });
   };
 
+  let cancelActiveAsyncSearch: (() => void) | null = null;
+  const cancelAsyncSearch = (): void => {
+    if (cancelActiveAsyncSearch) {
+      cancelActiveAsyncSearch();
+      cancelActiveAsyncSearch = null;
+    }
+  };
+  const distinctOptionsCache = new Map<string, ColumnFilterOption[]>();
+  let distinctOptionsCacheVersion = -1;
+
   const filterPopoverController = new FilterPopoverController<Row>({
     rootEl,
     getColumn: (colId) => columnModel.getColumn(colId),
     getFilterValue: (colId) => filterModel.getFilter(colId),
-    getDistinctOptions: (col) => filterModel.collectDistinctOptions(sourceRows, col),
+    getDistinctOptions: (col) => {
+      if (distinctOptionsCacheVersion !== dataVersion) {
+        distinctOptionsCache.clear();
+        distinctOptionsCacheVersion = dataVersion;
+      }
+      const cached = distinctOptionsCache.get(col.colId);
+      if (cached) return cached;
+      const computed = filterModel.collectDistinctOptions(sourceRows, col);
+      distinctOptionsCache.set(col.colId, computed);
+      return computed;
+    },
     getLocale: () => currentLocale,
+    getPopupLayerOptions,
     onApply: (colId, val) => {
       instance.setFilter(colId, val);
     },
@@ -965,6 +1031,8 @@ export function createGrid<Row = Record<string, unknown>>(
     grid: gridProxy,
     getLocale: () => currentLocale,
     headerCellClassName: options.headerCellClassName,
+    getHeaderOverflowMode: (col) =>
+      getHeaderOverflowMode(col.def, options.showHeaderOverflow, options.tooltip),
     onToggleAllSelection: () => {
       instance.toggleAllSelection();
     },
@@ -1155,6 +1223,7 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     cellClassName: options.cellClassName,
     cellStyle: options.cellStyle,
+    getCellOverflowMode: (col) => getCellOverflowMode(col.def, options.showOverflow, options.tooltip),
   };
 
   const syncScrollbars = (
@@ -1712,7 +1781,7 @@ export function createGrid<Row = Record<string, unknown>>(
     if (destroyed) return;
     const wasFastDragging = isFastDragging;
     isFastDragging = false;
-    if (wasFastDragging) {
+    if (wasFastDragging && virtualEngine.isDynamicHeight) {
       forceRender = true;
       scheduleRender();
     }
@@ -1726,15 +1795,17 @@ export function createGrid<Row = Record<string, unknown>>(
     const deltaY = Math.abs(clampedTop - virtualScrollTop);
     virtualScrollTop = clampedTop;
 
-    if (fromDrag || deltaY >= 150) {
-      isFastDragging = true;
-      suppressAnchorCompensationUntil = performance.now() + 180;
-    }
+    if (virtualEngine.isDynamicHeight) {
+      if (fromDrag || deltaY >= 150) {
+        isFastDragging = true;
+        suppressAnchorCompensationUntil = performance.now() + 180;
+      }
 
-    if (scrollIdleTimer !== null) {
-      window.clearTimeout(scrollIdleTimer);
+      if (scrollIdleTimer !== null) {
+        window.clearTimeout(scrollIdleTimer);
+      }
+      scrollIdleTimer = window.setTimeout(handleScrollIdle, 140);
     }
-    scrollIdleTimer = window.setTimeout(handleScrollIdle, 140);
 
     scrollbarY.showActivity();
     if (immediate) {
@@ -1758,10 +1829,13 @@ export function createGrid<Row = Record<string, unknown>>(
     onDragStateChange: (dragging) => {
       if (dragging) {
         stopTouchInertia();
-        isFastDragging = true;
-        suppressAnchorCompensationUntil = performance.now() + 180;
+        if (virtualEngine.isDynamicHeight) {
+          isFastDragging = true;
+          suppressAnchorCompensationUntil = performance.now() + 180;
+        }
         return;
       }
+      if (!virtualEngine.isDynamicHeight) return;
       suppressAnchorCompensationUntil = performance.now() + 120;
       if (scrollIdleTimer === null && !destroyed) {
         handleScrollIdle();
@@ -1799,6 +1873,7 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     applyVerticalScroll,
     renderSync,
+    scheduleRender,
     showScrollbarXActivity: () => scrollbarX.showActivity(),
     emitScroll: (scrollTop, scrollLeft) => emit("scroll", { scrollTop, scrollLeft }),
   });
@@ -2275,6 +2350,7 @@ export function createGrid<Row = Record<string, unknown>>(
     getGlobalConfig: () => options.focusExpand,
     getColumn: (colId) => columnModel.getColumn(colId),
     isRangeDragging: () => isRangeDragging,
+    onExpand: () => cellTooltipController.hide(),
   });
 
   /** 统一执行一批撤销或重做变更并同步校验、闪现与状态栏 */
@@ -2407,6 +2483,7 @@ export function createGrid<Row = Record<string, unknown>>(
     pinnedBottomEl,
     grid: gridProxy,
     getConfig: () => options.contextMenu,
+    getPopupLayerOptions,
     getColumn: (colId) => columnModel.getColumn(colId),
     getDataByRenderIndex: (idx) => getDataAtRenderIndex(idx),
     canUndo: () => historyModel.getSnapshot().canUndo,
@@ -2423,8 +2500,45 @@ export function createGrid<Row = Record<string, unknown>>(
     rootEl,
     getConfig: () => options.search,
     getLocale: () => currentLocale,
-    onSearch: (query, caseSensitive) =>
-      instance.find(query, { caseSensitive, jumpToFirst: true }),
+    getRowCount: () => getRenderCount(),
+    onSearch: (query, caseSensitive) => {
+      if (getRenderCount() <= 5000) {
+        return instance.find(query, { caseSensitive, jumpToFirst: true });
+      }
+      cancelAsyncSearch();
+      let jumpedFirst = false;
+      cancelActiveAsyncSearch = searchModel.searchAsync(
+        {
+          query,
+          caseSensitive,
+          maxMatches: searchMaxMatches,
+          getRowCount: () => getRenderCount(),
+          getItemAtRenderIndex: (r) => getDataAtRenderIndex(r),
+          columns: columnModel.getDisplayColumns(),
+        },
+        {
+          onProgress: (res) => {
+            if (destroyed) return;
+            searchBarController.syncResult(res);
+            if (!jumpedFirst && res.activeMatch) {
+              jumpedFirst = true;
+              rowPool.updateVisualHighlightsOnly(cellBridge);
+              scrollToSearchMatch(res.activeMatch);
+            }
+          },
+          onComplete: (res) => {
+            cancelActiveAsyncSearch = null;
+            if (destroyed) return;
+            searchBarController.syncResult(res);
+            rowPool.updateVisualHighlightsOnly(cellBridge);
+            if (!jumpedFirst && res.activeMatch) {
+              scrollToSearchMatch(res.activeMatch);
+            }
+            emit("search-change", res);
+          },
+        },
+      );
+    },
     onNext: () => instance.findNext(),
     onPrev: () => instance.findPrev(),
     onReplaceActive: (replacement) => {
@@ -3267,6 +3381,7 @@ export function createGrid<Row = Record<string, unknown>>(
       searchBarController.open(initialQuery);
     },
     closeSearch(): void {
+      cancelAsyncSearch();
       if (searchBarController.isOpen()) {
         searchBarController.close();
       }
@@ -3278,6 +3393,7 @@ export function createGrid<Row = Record<string, unknown>>(
       query: string,
       opts?: { caseSensitive?: boolean; jumpToFirst?: boolean },
     ): SearchResult {
+      cancelAsyncSearch();
       const res = searchModel.search({
         query,
         caseSensitive: opts?.caseSensitive,
@@ -3661,6 +3777,8 @@ export function createGrid<Row = Record<string, unknown>>(
       measuredHeightByKey.clear();
       validationModel.clear();
       historyModel.clear();
+      cancelAsyncSearch();
+      distinctOptionsCache.clear();
       searchModel.clear();
       listeners.clear();
       rootEl.remove();

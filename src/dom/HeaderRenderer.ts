@@ -6,6 +6,7 @@ import type {
   HeaderRenderParams,
   SortItem,
 } from "../core";
+import type { NormalizedOverflowMode } from "./gridHelpers";
 
 interface PooledHeaderGroupCell {
   el: HTMLDivElement;
@@ -42,6 +43,7 @@ export interface HeaderRendererOptions<Row> {
   grid: GridInstance<Row>;
   getLocale?: () => GridLocale;
   headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
+  getHeaderOverflowMode?: (col: ResolvedColumn<Row>) => NormalizedOverflowMode;
   onSortClick?: (colId: string, shiftKey: boolean) => void;
   onFilterClick?: (colId: string, anchorEl: HTMLElement) => void;
   /** 列宽拖拽松手后一次性提交最终宽度（拖拽过程中不会调用） */
@@ -79,6 +81,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
   private readonly headerEl: HTMLElement;
   private readonly grid: GridInstance<Row>;
   private readonly headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
+  private readonly getHeaderOverflowMode?: (col: ResolvedColumn<Row>) => NormalizedOverflowMode;
   private readonly getLocale: () => GridLocale;
   private readonly onSortClick?: (colId: string, shiftKey: boolean) => void;
   private readonly onFilterClick?: (colId: string, anchorEl: HTMLElement) => void;
@@ -119,6 +122,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     this.grid = options.grid;
     this.getLocale = options.getLocale ?? (() => DEFAULT_LOCALE);
     this.headerCellClassName = options.headerCellClassName;
+    this.getHeaderOverflowMode = options.getHeaderOverflowMode;
     this.onSortClick = options.onSortClick;
     this.onFilterClick = options.onFilterClick;
     this.onColumnResize = options.onColumnResize;
@@ -256,6 +260,9 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     else if (sortOrder === "desc") cls += " is-sort-desc";
     if (col.def.align === "center" || (!col.def.align && col.def.type)) cls += " is-align-center";
     else if (col.def.align === "right") cls += " is-align-right";
+    if (this.getHeaderOverflowMode && this.getHeaderOverflowMode(col) === "none") {
+      cls += " ut-header-cell--wrap";
+    }
     if (this.activeResizeColId === col.colId) cls += " is-resizing";
 
     const params: HeaderRenderParams<Row> = {
@@ -326,7 +333,12 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       if (slot.checkboxHitEl) slot.checkboxHitEl.style.display = "none";
       if (slot.customHost) slot.customHost.style.display = "none";
       slot.titleEl.style.display = "";
-      const titleText = col.def.type === "radio" ? col.def.title || "单选" : col.def.title;
+      const titleText =
+        col.def.type === "radio"
+          ? col.def.title || "单选"
+          : col.def.type === "seq"
+            ? col.def.title || "#"
+            : col.def.title;
       if (slot.titleNode.nodeValue !== titleText) {
         slot.titleNode.nodeValue = titleText;
       }

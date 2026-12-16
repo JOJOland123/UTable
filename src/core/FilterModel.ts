@@ -252,13 +252,18 @@ export class FilterModel<Row = Record<string, unknown>> {
   ): ColumnFilterOption[] {
     const field = col.def.field;
     if (!field) return [];
+    const directKey = field.includes(".") ? null : field;
     const seen = new Set<string>();
     const options: ColumnFilterOption[] = [];
 
     for (let i = 0; i < rows.length && options.length < maxOptions; i++) {
-      const raw = getValueByPath(rows[i], field);
+      const row = rows[i];
+      const raw =
+        directKey !== null && row
+          ? (row as Record<string, unknown>)[directKey]
+          : getValueByPath(row, field);
       if (raw === null || raw === undefined || raw === "") continue;
-      const key = String(raw);
+      const key = isString(raw) ? raw : String(raw);
       if (seen.has(key)) continue;
       seen.add(key);
       if (isString(raw) || isNumber(raw) || isBoolean(raw)) {

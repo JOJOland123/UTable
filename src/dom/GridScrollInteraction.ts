@@ -14,6 +14,7 @@ export interface GridScrollInteractionOptions {
   setHorizontalOffset: (nextLeft: number) => void;
   applyVerticalScroll: (nextTop: number, fromDrag: boolean, immediate?: boolean) => void;
   renderSync: () => void;
+  scheduleRender: () => void;
   showScrollbarXActivity: () => void;
   emitScroll: (scrollTop: number, scrollLeft: number) => void;
 }
@@ -86,7 +87,7 @@ export class GridScrollInteraction {
           this.opts.setHorizontalOffset(nextLeft);
           this.opts.viewportEl.scrollLeft = nextLeft;
           this.opts.showScrollbarXActivity();
-          this.opts.renderSync();
+          this.opts.scheduleRender();
           this.opts.emitScroll(this.opts.getVirtualScrollTop(), this.opts.getCurrentScrollLeft());
         }
       }

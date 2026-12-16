@@ -153,10 +153,12 @@ export class ColumnModel<Row = Record<string, unknown>> {
         continue;
       }
 
+      const defaultMinW =
+        col.type && col.type !== "seq" ? 48 : DEFAULT_MIN_COLUMN_WIDTH;
       const leaf: InternalLeaf<Row> = {
         colId: col.id,
         def: effectiveFixed && col.fixed !== effectiveFixed ? { ...col, fixed: effectiveFixed } : col,
-        minWidth: col.minWidth ?? DEFAULT_MIN_COLUMN_WIDTH,
+        minWidth: col.minWidth ?? defaultMinW,
         flex: col.flex ?? 1,
         headerAncestors: ancestors,
       };
@@ -193,12 +195,15 @@ export class ColumnModel<Row = Record<string, unknown>> {
     for (let i = 0; i < activeLeaves.length; i++) {
       const leaf = activeLeaves[i]!;
       const explicitWidth = leaf.widthOverride ?? leaf.def.width;
+      const utilityDefaultWidth = leaf.def.type === "seq" ? 56 : 48;
       const base = isNumber(explicitWidth)
         ? Math.max(leaf.minWidth, explicitWidth)
-        : Math.max(leaf.minWidth, leaf.def.minWidth ?? DEFAULT_COLUMN_WIDTH);
+        : leaf.def.type
+          ? Math.max(leaf.minWidth, leaf.def.minWidth ?? utilityDefaultWidth)
+          : Math.max(leaf.minWidth, leaf.def.minWidth ?? DEFAULT_COLUMN_WIDTH);
       baseWidths[i] = base;
       totalBaseWidth += base;
-      if (!isNumber(explicitWidth)) {
+      if (!isNumber(explicitWidth) && (!leaf.def.type || isNumber(leaf.def.flex))) {
         flexibleIndices.push(i);
         totalFlex += leaf.flex;
       }

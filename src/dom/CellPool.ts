@@ -9,6 +9,8 @@ import type {
   TreeRowMeta,
 } from "../core";
 
+import { supportsBlockAlignContent, type NormalizedOverflowMode } from "./gridHelpers";
+
 /** 单元格框选边框标记 */
 export interface CellRangeFlags {
   inRange: boolean;
@@ -22,6 +24,7 @@ export interface CellRangeFlags {
 /** 单元格复用槽位（缓存上次 DOM 属性以跳过冗余写入） */
 interface PooledCellSlot<Row> {
   el: HTMLDivElement;
+  textEl: HTMLSpanElement | null;
   textNode: Text | null;
   selectorInput: HTMLInputElement | null;
   selectorLabel: HTMLLabelElement | null;
@@ -36,8 +39,14 @@ interface PooledCellSlot<Row> {
   treeToggleBtn: HTMLButtonElement | null;
   treeSpacerEl: HTMLSpanElement | null;
   contentHost: HTMLDivElement | null;
+  boundRow: Row | null;
   boundRowKey: RowKey | null;
   boundRowIndex: number;
+  boundDataIndex: number;
+  boundColId: string;
+  boundBridge: CellRenderBridge<Row> | null;
+  boundSetValue: ((field: string, value: unknown) => void) | null;
+  boundSetValues: ((patch: Partial<Row>) => void) | null;
   lastRowKey: RowKey | null;
   lastColId: string;
   lastFixed: "left" | "right" | null;
@@ -110,6 +119,7 @@ export interface CellRenderBridge<Row> {
   ) => void;
   cellClassName?: (params: CellContext<Row>) => string;
   cellStyle?: (params: CellContext<Row>) => Partial<CSSStyleDeclaration> | Record<string, string>;
+  getCellOverflowMode?: (col: ResolvedColumn<Row>) => NormalizedOverflowMode;
 }
 
 function formatCellValue(value: unknown): string {
@@ -146,6 +156,11 @@ export class CellPool<Row = Record<string, unknown>> {
   private lastRightSpacerWidth = -1;
   private lastLeftFixedVisible = false;
   private lastRightFixedVisible = false;
+  private lastCenterColsRef: readonly ResolvedColumn<Row>[] | null = null;
+  private lastStartCol = -1;
+  private lastEndCol = -1;
+  private orderedCenterSlots: PooledCellSlot<Row>[] = [];
+  private readonly neededColIds = new Set<string>();
 
   constructor(rowEl: HTMLDivElement) {
     this.rowEl = rowEl;
@@ -174,6 +189,7 @@ export class CellPool<Row = Record<string, unknown>> {
     el.className = className;
     return {
       el,
+      textEl: null,
       textNode: null,
       selectorInput: null,
       selectorLabel: null,
@@ -188,8 +204,14 @@ export class CellPool<Row = Record<string, unknown>> {
       treeToggleBtn: null,
       treeSpacerEl: null,
       contentHost: null,
+      boundRow: null,
       boundRowKey: null,
       boundRowIndex: -1,
+      boundDataIndex: -1,
+      boundColId: "",
+      boundBridge: null,
+      boundSetValue: null,
+      boundSetValues: null,
       lastRowKey: null,
       lastColId: "",
       lastFixed: null,
@@ -322,7 +344,8 @@ export class CellPool<Row = Record<string, unknown>> {
       slot.mountedKey = null;
       slot.mountedContainer = null;
       host.textContent = "";
-      if (host === slot.el) {
+      if (host === slot.el || host === slot.contentHost) {
+        slot.textEl = null;
         slot.textNode = null;
         slot.lastText = "";
       }
@@ -355,6 +378,38 @@ export class CellPool<Row = Record<string, unknown>> {
     }
   }
 
+  private ensureSlotMutators(slot: PooledCellSlot<Row>): {
+    setValue: (field: string, value: unknown) => void;
+    setValues: (patch: Partial<Row>) => void;
+  } {
+    if (!slot.boundSetValue) {
+      slot.boundSetValue = (field, val) => {
+        if (!slot.boundBridge || !slot.boundRow || slot.boundRowKey === null) return;
+        slot.boundBridge.setValue(
+          slot.boundRow,
+          slot.boundRowKey,
+          slot.boundDataIndex,
+          slot.boundColId,
+          field,
+          val,
+        );
+      };
+    }
+    if (!slot.boundSetValues) {
+      slot.boundSetValues = (patch) => {
+        if (!slot.boundBridge || !slot.boundRow || slot.boundRowKey === null) return;
+        slot.boundBridge.setValues(
+          slot.boundRow,
+          slot.boundRowKey,
+          slot.boundDataIndex,
+          slot.boundColId,
+          patch,
+        );
+      };
+    }
+    return { setValue: slot.boundSetValue, setValues: slot.boundSetValues };
+  }
+
   private bindSlot(
     slot: PooledCellSlot<Row>,
     col: ResolvedColumn<Row>,
@@ -376,7 +431,12 @@ export class CellPool<Row = Record<string, unknown>> {
       slot.lastWidth = col.width;
     }
 
+    slot.boundRow = row;
+    slot.boundRowKey = rowKey;
     slot.boundRowIndex = rowIndex;
+    slot.boundDataIndex = dataIndex;
+    slot.boundColId = col.colId;
+    slot.boundBridge = bridge;
     const nextSpanHidden = Boolean(bridge.isCellCoveredBySpan?.(rowIndex, col.colId));
     if (slot.lastSpanHidden !== nextSpanHidden) {
       el.style.visibility = nextSpanHidden ? "hidden" : "";
@@ -400,13 +460,20 @@ export class CellPool<Row = Record<string, unknown>> {
       col.def.type === "radio" ||
       col.def.type === "expand" ||
       col.def.type === "drag";
+    const isSeq = col.def.type === "seq";
     const hasSelectorSlot = isSelector && Boolean(col.def.cellRenderer);
     const treeMeta = bridge.treeColId === col.colId ? bridge.getTreeMeta(rowKey) : null;
     const hasHooks = Boolean(
       bridge.cellClassName || bridge.cellStyle || col.def.cellRenderer || treeMeta,
     );
 
-    const rawValue = col.def.field ? getValueByPath(row, col.def.field) : undefined;
+    const rawValue = isSeq
+      ? dataIndex >= 0
+        ? (col.def.seqStartIndex ?? 1) + dataIndex
+        : null
+      : col.def.field
+        ? getValueByPath(row, col.def.field)
+        : undefined;
     const cellCtx: CellContext<Row> | null = hasHooks
       ? {
           row,
@@ -424,11 +491,26 @@ export class CellPool<Row = Record<string, unknown>> {
     } else if (col.fixed === "right") {
       className += isFirstRightFixed ? " is-fixed-right is-fixed-right-first" : " is-fixed-right";
     }
-    if (col.def.wrap) className += " ut-cell--wrap";
+    const useBlockEllipsis = supportsBlockAlignContent();
+    const overflowMode = bridge.getCellOverflowMode
+      ? bridge.getCellOverflowMode(col)
+      : col.def.wrap
+        ? "none"
+        : "tooltip";
+    if (overflowMode === "none") {
+      className += " ut-cell--wrap";
+    } else if (useBlockEllipsis && !isSelector && !col.def.cellRenderer && treeMeta === null) {
+      className += " ut-cell--text";
+    }
     if (isSelector) {
       className += hasSelectorSlot ? " ut-cell--selector ut-cell--selector-slot" : " ut-cell--selector";
+    } else if (isSeq) {
+      className += " ut-cell--seq";
     }
-    if (col.def.align === "center" || (!col.def.align && isSelector && !hasSelectorSlot)) {
+    if (
+      col.def.align === "center" ||
+      (!col.def.align && ((isSelector && !hasSelectorSlot) || isSeq))
+    ) {
       className += " is-align-center";
     } else if (col.def.align === "right") {
       className += " is-align-right";
@@ -466,6 +548,10 @@ export class CellPool<Row = Record<string, unknown>> {
         this.unmountSlot(slot);
         slot.contentHost.remove();
         slot.contentHost = null;
+      }
+      if (slot.textEl) {
+        slot.textEl.remove();
+        slot.textEl = null;
       }
       if (slot.textNode) {
         slot.textNode.remove();
@@ -593,11 +679,12 @@ export class CellPool<Row = Record<string, unknown>> {
             slot.el.appendChild(host);
           }
           const nextKey = `${String(rowKey)}:${col.colId}`;
+          const mutators = this.ensureSlotMutators(slot);
           const params: CellRenderParams<Row> = {
             ...cellCtx,
             treeMeta: bridge.getTreeMeta(rowKey),
-            setValue: (field, val) => bridge.setValue(row, rowKey, dataIndex, col.colId, field, val),
-            setValues: (patch) => bridge.setValues(row, rowKey, dataIndex, col.colId, patch),
+            setValue: mutators.setValue,
+            setValues: mutators.setValues,
             errors: bridge.getErrors(rowKey),
             grid: bridge.grid,
           };
@@ -634,7 +721,9 @@ export class CellPool<Row = Record<string, unknown>> {
         slot.expandSpacer = null;
       }
 
-      if (!slot.selectorInput || !slot.selectorLabel || slot.lastSelectorType !== col.def.type) {
+      const selectorType: "checkbox" | "radio" =
+        col.def.type === "radio" ? "radio" : "checkbox";
+      if (!slot.selectorInput || !slot.selectorLabel || slot.lastSelectorType !== selectorType) {
         slot.el.textContent = "";
         slot.selectorSlotHost = null;
         const label = document.createElement("label");
@@ -642,9 +731,9 @@ export class CellPool<Row = Record<string, unknown>> {
         label.dataset.gridInteractive = "1";
 
         const input = document.createElement("input");
-        input.type = col.def.type!;
-        input.className = col.def.type === "checkbox" ? "ut-checkbox-input" : "ut-radio-input";
-        if (col.def.type === "radio") {
+        input.type = selectorType;
+        input.className = selectorType === "checkbox" ? "ut-checkbox-input" : "ut-radio-input";
+        if (selectorType === "radio") {
           input.name = `${bridge.gridId}-radio`;
         }
         input.addEventListener("change", () => {
@@ -658,7 +747,7 @@ export class CellPool<Row = Record<string, unknown>> {
         label.appendChild(input);
         slot.selectorLabel = label;
         slot.selectorInput = input;
-        slot.lastSelectorType = col.def.type!;
+        slot.lastSelectorType = selectorType;
         slot.el.appendChild(label);
       }
 
@@ -679,13 +768,14 @@ export class CellPool<Row = Record<string, unknown>> {
           slot.el.appendChild(host);
         }
         const nextKey = `${String(rowKey)}:${col.colId}`;
+        const mutators = this.ensureSlotMutators(slot);
         const params: CellRenderParams<Row> = {
           ...cellCtx,
           checked,
           disabled,
           treeMeta: bridge.getTreeMeta(rowKey),
-          setValue: (field, val) => bridge.setValue(row, rowKey, rowIndex, col.colId, field, val),
-          setValues: (patch) => bridge.setValues(row, rowKey, rowIndex, col.colId, patch),
+          setValue: mutators.setValue,
+          setValues: mutators.setValues,
           errors: bridge.getErrors(rowKey),
           grid: bridge.grid,
         };
@@ -744,6 +834,10 @@ export class CellPool<Row = Record<string, unknown>> {
     if (treeMeta !== null) {
       if (!slot.treePrefixEl) {
         this.unmountSlot(slot);
+        if (slot.textEl) {
+          slot.textEl.remove();
+          slot.textEl = null;
+        }
         if (slot.textNode) {
           slot.textNode.remove();
           slot.textNode = null;
@@ -806,6 +900,10 @@ export class CellPool<Row = Record<string, unknown>> {
       }
       if (slot.contentHost) {
         this.unmountSlot(slot);
+        if (slot.textEl) {
+          slot.textEl.remove();
+          slot.textEl = null;
+        }
         if (slot.textNode) {
           slot.textNode.remove();
           slot.textNode = null;
@@ -819,11 +917,12 @@ export class CellPool<Row = Record<string, unknown>> {
     const renderer = col.def.cellRenderer;
     if (renderer && cellCtx) {
       const nextKey = `${String(rowKey)}:${col.colId}`;
+      const mutators = this.ensureSlotMutators(slot);
       const params: CellRenderParams<Row> = {
         ...cellCtx,
         treeMeta,
-        setValue: (field, val) => bridge.setValue(row, rowKey, dataIndex, col.colId, field, val),
-        setValues: (patch) => bridge.setValues(row, rowKey, dataIndex, col.colId, patch),
+        setValue: mutators.setValue,
+        setValues: mutators.setValues,
         errors: bridge.getErrors(rowKey),
         grid: bridge.grid,
       };
@@ -837,6 +936,7 @@ export class CellPool<Row = Record<string, unknown>> {
       } else {
         this.unmountSlot(slot);
         renderTarget.textContent = "";
+        slot.textEl = null;
         slot.textNode = null;
         slot.lastText = "";
         slot.mountedKey = nextKey;
@@ -852,14 +952,40 @@ export class CellPool<Row = Record<string, unknown>> {
       this.unmountSlot(slot);
     }
 
-    const text = col.def.formatter
-      ? col.def.formatter({ value: rawValue, row, rowIndex: dataIndex })
-      : formatCellValue(rawValue);
+    const text =
+      isSeq && rawValue === null
+        ? ""
+        : col.def.formatter
+          ? col.def.formatter({ value: rawValue, row, rowIndex: dataIndex })
+          : formatCellValue(rawValue);
 
-    if (!slot.textNode || slot.textNode.parentNode !== renderTarget) {
+    if (useBlockEllipsis || treeMeta !== null) {
+      if (slot.textEl) {
+        slot.textEl.remove();
+        slot.textEl = null;
+        slot.textNode = null;
+        slot.lastText = "";
+      }
+      if (!slot.textNode || slot.textNode.parentNode !== renderTarget) {
+        slot.textNode?.remove();
+        const tn = document.createTextNode(text);
+        renderTarget.appendChild(tn);
+        slot.textNode = tn;
+        slot.lastText = text;
+      } else if (slot.lastText !== text) {
+        slot.textNode.nodeValue = text;
+        slot.lastText = text;
+      }
+    } else if (!slot.textEl || slot.textEl.parentNode !== renderTarget || !slot.textNode) {
+      slot.textEl?.remove();
       slot.textNode?.remove();
-      slot.textNode = document.createTextNode(text);
-      renderTarget.appendChild(slot.textNode);
+      const span = document.createElement("span");
+      span.className = "ut-cell-text";
+      const tn = document.createTextNode(text);
+      span.appendChild(tn);
+      renderTarget.appendChild(span);
+      slot.textEl = span;
+      slot.textNode = tn;
       slot.lastText = text;
     } else if (slot.lastText !== text) {
       slot.textNode.nodeValue = text;
@@ -957,52 +1083,83 @@ export class CellPool<Row = Record<string, unknown>> {
     }
 
     const centerCount = endCol >= startCol ? endCol - startCol + 1 : 0;
-    const neededColIds = new Set<string>();
-    for (let i = 0; i < centerCount; i++) {
-      neededColIds.add(centerCols[startCol + i]!.colId);
-    }
+    const sameCenterSlice =
+      this.lastCenterColsRef === centerCols &&
+      this.lastStartCol === startCol &&
+      this.lastEndCol === endCol &&
+      this.orderedCenterSlots.length === centerCount;
 
-    for (const [colId, slot] of this.centerByColId) {
-      if (!neededColIds.has(colId)) {
-        this.centerByColId.delete(colId);
-        if (!slot.mountedAdapter?.reuseOnRecycle) {
-          this.unmountSlot(slot);
-        }
-        slot.el.style.display = "none";
-        slot.visible = false;
-        slot.lastRowKey = null;
-        this.freeCenterSlots.push(slot);
+    if (sameCenterSlice) {
+      // 纯纵向滚动高速路径：跳过 Set 构建、淘汰遍历与 DOM 兄弟顺序校验，零额外内存分配
+      for (let i = 0; i < centerCount; i++) {
+        this.bindSlot(
+          this.orderedCenterSlots[i]!,
+          centerCols[startCol + i]!,
+          row,
+          rowKey,
+          rowIndex,
+          bridge,
+          false,
+          false,
+          forceUpdate,
+          dataIndex,
+        );
       }
-    }
+    } else {
+      const needed = this.neededColIds;
+      needed.clear();
+      for (let i = 0; i < centerCount; i++) {
+        needed.add(centerCols[startCol + i]!.colId);
+      }
 
-    const orderedCenterSlots: PooledCellSlot<Row>[] = new Array(centerCount);
-    for (let i = 0; i < centerCount; i++) {
-      const col = centerCols[startCol + i]!;
-      let slot = this.centerByColId.get(col.colId);
-      if (!slot) {
-        slot = this.freeCenterSlots.pop();
+      for (const [colId, slot] of this.centerByColId) {
+        if (!needed.has(colId)) {
+          this.centerByColId.delete(colId);
+          if (!slot.mountedAdapter?.reuseOnRecycle) {
+            this.unmountSlot(slot);
+          }
+          slot.el.style.display = "none";
+          slot.visible = false;
+          slot.lastRowKey = null;
+          this.freeCenterSlots.push(slot);
+        }
+      }
+
+      if (this.orderedCenterSlots.length !== centerCount) {
+        this.orderedCenterSlots.length = centerCount;
+      }
+      for (let i = 0; i < centerCount; i++) {
+        const col = centerCols[startCol + i]!;
+        let slot = this.centerByColId.get(col.colId);
         if (!slot) {
-          slot = this.createSlot(false);
-          this.allCenterSlots.push(slot);
-          this.rowEl.insertBefore(slot.el, this.rightSpacer);
+          slot = this.freeCenterSlots.pop();
+          if (!slot) {
+            slot = this.createSlot(false);
+            this.allCenterSlots.push(slot);
+            this.rowEl.insertBefore(slot.el, this.rightSpacer);
+          }
+          if (!slot.visible) {
+            slot.el.style.display = "";
+            slot.visible = true;
+          }
+          this.centerByColId.set(col.colId, slot);
         }
-        if (!slot.visible) {
-          slot.el.style.display = "";
-          slot.visible = true;
-        }
-        this.centerByColId.set(col.colId, slot);
+        this.orderedCenterSlots[i] = slot;
+        this.bindSlot(slot, col, row, rowKey, rowIndex, bridge, false, false, forceUpdate, dataIndex);
       }
-      orderedCenterSlots[i] = slot;
-      this.bindSlot(slot, col, row, rowKey, rowIndex, bridge, false, false, forceUpdate, dataIndex);
-    }
 
-    let anchor: Node = this.rightSpacer;
-    for (let i = centerCount - 1; i >= 0; i--) {
-      const slot = orderedCenterSlots[i]!;
-      if (nextVisibleSibling(slot.el) !== anchor) {
-        this.rowEl.insertBefore(slot.el, anchor);
+      let anchor: Node = this.rightSpacer;
+      for (let i = centerCount - 1; i >= 0; i--) {
+        const slot = this.orderedCenterSlots[i]!;
+        if (nextVisibleSibling(slot.el) !== anchor) {
+          this.rowEl.insertBefore(slot.el, anchor);
+        }
+        anchor = slot.el;
       }
-      anchor = slot.el;
+
+      this.lastCenterColsRef = centerCols;
+      this.lastStartCol = startCol;
+      this.lastEndCol = endCol;
     }
 
     if (this.lastRightSpacerWidth !== rightSpacerWidth) {
@@ -1117,6 +1274,11 @@ export class CellPool<Row = Record<string, unknown>> {
     this.centerByColId.clear();
     this.freeCenterSlots.length = 0;
     this.allCenterSlots.length = 0;
+    this.orderedCenterSlots.length = 0;
+    this.neededColIds.clear();
+    this.lastCenterColsRef = null;
+    this.lastStartCol = -1;
+    this.lastEndCol = -1;
     this.rightSlots.length = 0;
   }
 }

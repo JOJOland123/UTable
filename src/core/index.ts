@@ -1,4 +1,4 @@
-export const UTABLE_VERSION = "0.0.0";
+export const UTABLE_VERSION = "0.1.0";
 
 export { ColumnModel } from "./ColumnModel";
 export type {
@@ -41,6 +41,7 @@ export type {
   CellRange,
   CellRenderParams,
   CellTooltipConfig,
+  CellTooltipRenderParams,
   ClipboardConfig,
   ClipboardCopyMode,
   ClipboardCopyParams,
@@ -81,6 +82,7 @@ export type {
   HeaderRenderParams,
   HistoryFieldChange,
   HistorySnapshot,
+  OverflowMode,
   RenderRow,
   RenderRowType,
   RowChangeSource,

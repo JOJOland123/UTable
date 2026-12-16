@@ -72,7 +72,11 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `density` | `"compact" \| "default" \| "comfortable"` | 否 | `"default"` | 布局紧凑度密度预设 |
 | `themeTokens` | `GridThemeTokens` | 否 | — | 样式 Token 化配置（覆盖内置 `--ut-*` 配色、字号、圆角、行高、内边距或 `customVars`） |
 | `loading` | `boolean` | 否 | `false` | 是否展示内置半透明加载中遮罩 |
-| `tooltip` | `boolean \| CellTooltipConfig` | 否 | `true` | 单元格 / 表头溢出省略时悬停显示完整文本气泡 |
+| `showOverflow` | `boolean \| "ellipsis" \| "tooltip"` | 否 | `"tooltip"` | 全局数据单元格溢出模式：`false` 折行、`"ellipsis"` 仅显示 `...`、`true`/`"tooltip"` 显示 `...` 并在溢出时弹出可移入 Tooltip |
+| `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip"` | 否 | `"tooltip"` | 全局表头标题溢出模式 |
+| `tooltip` | `boolean \| CellTooltipConfig<Row>` | 否 | `true` | 溢出 Tooltip 行为与全局自定义配置（含 `enterable` 默认 `true`、`hideDelay`、`formatter`、`renderer` 等） |
+| `popupContainer` | `HTMLElement \| (() => HTMLElement \| null)` | 否 | 自动探测 | 全部内置浮层（Tooltip、筛选面板、右键菜单等）的挂载容器；默认自动兼容 `<dialog open>` Top Layer 与原生全屏，回退 `document.body` |
+| `popupZIndex` | `number` | 否 | 自动抬升 | 显式指定浮层基准 `z-index`；不传时自动探测祖先链弹框最大层级并顺延覆盖，避免被弹框遮挡 |
 | `stripe` | `boolean` | 否 | `false` | 斑马纹 |
 | `border` | `"full" \| "inner" \| "outer" \| "none"` | 否 | `"full"` | 边框模式 |
 | `highlightHoverRow` | `boolean` | 否 | `true` | 鼠标悬停高亮整行 |
@@ -135,7 +139,8 @@ createGrid(el, { columns, data, rowKey: "id" });
 | :------------------ | :-------------------------------------------------------------------------------- | :--- | :--------- | :--------------------------------------------------- |
 | `id`              | `string`                                                                        | 是   | —         | 列唯一标识                                           |
 | `title`           | `string`                                                                        | 是   | —         | 列标题                                               |
-| `type`            | `"checkbox" \| "radio" \| "expand" \| "drag"`                                      | 否   | —         | 内置功能列：多选 / 单选 / 展开 / 行拖拽手柄          |
+| `type`            | `"checkbox" \| "radio" \| "expand" \| "drag" \| "seq"`                            | 否   | —         | 内置功能列：多选 / 单选 / 展开 / 行拖拽手柄 / 序号列 |
+| `seqStartIndex`   | `number`                                                                        | 否   | `1`       | 内置序号列起始值（仅 `type: "seq"` 生效，分页场景可传 `(page - 1) * pageSize + 1`） |
 | `field`           | `string`                                                                        | 否   | —         | 取值字段，支持点路径 `'order.buyer.name'`          |
 | `fields`          | `string[]`                                                                      | 否   | —         | 一格多表单关联的字段，用于校验定位与 `errors` 下发 |
 | `titleHelp`       | `string`                                                                        | 否   | —         | 表头问号提示                                         |
@@ -144,14 +149,18 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `flex`            | `number`                                                                        | 否   | —         | 总列宽小于容器时的撑满权重                           |
 | `fixed`           | `"left" \| "right"`                                                              | 否   | —         | 固定列                                               |
 | `visible`         | `boolean`                                                                       | 否   | `true`   | 是否显示                                             |
-| `wrap`            | `boolean`                                                                       | 否   | `false`  | 多行折行并参与测高（默认单行省略）                   |
+| `wrap`            | `boolean`                                                                       | 否   | `false`  | 兼容旧配置：等价于 `showOverflow: false`（多行折行测高） |
+| `showOverflow`    | `boolean \| "ellipsis" \| "tooltip"`                                            | 否   | 继承表格 | 列级覆盖内容溢出策略（`false` 折行、`"ellipsis"` 仅省略、`true`/`"tooltip"` 省略并弹窗） |
+| `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip"`                                         | 否   | 继承表格 | 列级覆盖表头标题溢出策略                             |
 | `align`           | `"left" \| "center" \| "right"`                                                   | 否   | `"left"` | 水平对齐                                             |
 | `sortable`        | `boolean`                                                                       | 否   | `false`  | 可排序（仅点击排序图标触发）                         |
 | `filter`          | `boolean \| ColumnFilterConfig<Row>`                                             | 否   | —         | 列筛选（仅点击漏斗图标触发）                         |
 | `resizable`       | `boolean`                                                                       | 否   | 可调       | 是否允许拖拽列宽                                     |
 | `draggable`       | `boolean`                                                                       | 否   | 可拖       | 开启 `columnDraggable` 时该列能否被拖动            |
 | `focusExpand`     | `boolean \| FocusExpandConfig`                                                   | 否   | 继承表格   | 列级覆盖窄列放大配置                                 |
-| `showOverflowTooltip` | `boolean`                                                                    | 否   | 跟随表格   | 溢出省略时是否悬停显示完整 tooltip                   |
+| `showOverflowTooltip` | `boolean`                                                                    | 否   | 跟随表格   | 兼容旧配置，推荐使用 `showOverflow`                  |
+| `tooltipFormatter` | `(params: CellTooltipRenderParams<Row>) => string \| null \| undefined`        | 否   | —         | 列级自定义 Tooltip 纯文本（返回 `null` / 空串可按行抑制） |
+| `tooltipRenderer` | `CustomMountAdapter<CellTooltipRenderParams<Row>>`                              | 否   | —         | 列级自定义 Tooltip 富内容挂载适配器                  |
 | `formatter`       | `({ value, row, rowIndex }) => string`                                          | 否   | —         | 纯文本格式化                                         |
 | `cellRenderer`    | `CustomMountAdapter<CellRenderParams<Row>>`                                     | 否   | —         | 单元格自定义渲染（原生 DOM 或框架胶水）              |
 | `headerRenderer`  | `CustomMountAdapter<HeaderRenderParams<Row>>`                                   | 否   | —         | 表头自定义渲染                                       |
@@ -159,7 +168,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `copyValue`       | `(params: ClipboardCopyParams) => string`                                       | 否   | —         | 列级自定义复制文本（优先级最高）                     |
 | `summary`         | `(rows: Row[]) => string \| number`                                              | 否   | —         | 表尾汇总计算                                         |
 | `children`        | `ColumnDef<Row>[]`                                                              | 否   | —         | 多级分组表头子列                                     |
-| `slots`（仅 Vue） | `{ default?: string \| (params) => VNode; header?: string \| (params) => VNode }` | 否   | —         | Vue 插槽：传渲染函数或模板插槽名                     |
+| `slots`（仅 Vue） | `{ default?; header?; tooltip? }`                                               | 否   | —         | Vue 插槽：支持渲染函数或模板插槽名（含列级自定义 Tooltip `tooltip`） |
 
 **单元格渲染参数 `CellRenderParams<Row>`**（`cellRenderer` / Vue `slots.default` 收到的参数）：
 
@@ -199,6 +208,21 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `editable` | `boolean` | `true` | 可编辑格聚焦时原地放大输入框 |
 | `onlyWhenOverflow` | `boolean` | `true` | 仅当内容溢出或宽度不足时触发 |
 | `ignoreOutsideSelector` | `string` | 内置常用组件库弹层 | 点击匹配的外部弹层时不收起（如挂载到 body 的下拉、日期面板） |
+
+### 4.2.1 CellTooltipConfig 溢出提示配置
+
+| 参数 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `enabled` | `boolean` | `true` | 是否启用悬停溢出 Tooltip |
+| `enterable` | `boolean` | `true` | 是否允许鼠标滑入弹窗选中文本或点击交互按钮 |
+| `showDelay` | `number` | `120` | 悬停显示延迟（毫秒） |
+| `hideDelay` | `number` | `150` | 鼠标移出延迟关闭（毫秒，配合透明悬停桥平滑过渡） |
+| `maxWidth` | `number` | `380` | 气泡最大像素宽度 |
+| `maxHeight` | `number` | `260` | 气泡最大像素高度（超出出现滚动条） |
+| `className` | `string` | — | 附加自定义类名 |
+| `includeHeader` | `boolean` | `true` | 是否同时对溢出的表头标题弹出 Tooltip |
+| `formatter` | `(params: CellTooltipRenderParams<Row>) => string \| null \| undefined` | — | 全局纯文本格式化（返回 `null`/空串抑制弹出） |
+| `renderer` | `CustomMountAdapter<CellTooltipRenderParams<Row>>` | — | 全局自定义富内容挂载适配器 |
 
 ### 4.3 StickyHeaderConfig 整页吸顶
 
@@ -402,8 +426,15 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `#empty` | `{ filtered, grid }` | 空状态；`filtered=true` 表示筛选后为空 |
 | `#expand` / `#expand-content` | `FullWidthRenderParams` | 展开行内容 |
 | `#row-before` / `#row-after` | `FullWidthRenderParams` | 前置 / 后置附属行内容 |
+| `#tooltip` | `CellTooltipRenderParams` | 全局默认 Tooltip 气泡自定义插槽（可在其中复用单元格同一业务组件） |
 | `#列插槽名` | `CellRenderParams` | 列配置 `slots: { default: "插槽名" }` 指定的单元格插槽 |
 | `#表头插槽名` | `HeaderRenderParams` | 列配置 `slots: { header: "插槽名" }` 指定的表头插槽 |
+| `#tooltip插槽名` | `CellTooltipRenderParams` | 列配置 `slots: { tooltip: "插槽名" }` 或 `#colId_tooltip` 指定的列级 Tooltip 插槽 |
+
+> **Tooltip 四级内容优先级与交互特性**：
+> 1. **默认即可移入（`enterable: true`）**：鼠标可平稳滑入 Tooltip 内部选中复制文案或点击内部按钮（内置 `150ms hideDelay` 与悬停桥）；
+> 2. **优先级从高到低**：`slots.tooltip` / `tooltipRenderer`（原生或 Vue 单例 Portal） > `tooltipFormatter`（返回 `null` 或空串可抑制弹窗） > 插槽节点声明 `data-ut-tooltip="..."`（设空串禁用） > 默认读取单元格或插槽可读文本（自动跳过按钮控件）；
+> 3. **弹框层级防遮挡**：打开时自动探测祖先链最高 `z-index` 并顺延抬升，同时兼容原生 `<dialog>.showModal()` Top Layer 与全屏容器，必要时也可通过 `popupContainer` / `popupZIndex` 手动指定。
 
 `FullWidthRenderParams`：`{ row, rowKey, rowIndex, grid }`；`HeaderRenderParams`：`{ column, colId, sortOrder, grid }`。
 

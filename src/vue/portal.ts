@@ -188,3 +188,17 @@ export function createVuePortalPool(): VuePortalPool {
     clear,
   };
 }
+
+/** 独立响应式 Portal 渲染层：将某类 Portal 池（如 Tooltip 与表体插槽）隔离开，互不触发整表重 Diff */
+export const VuePortalLayer = defineComponent({
+  name: "UTablePortalLayer",
+  props: {
+    pool: {
+      type: Object as PropType<VuePortalPool>,
+      required: true,
+    },
+  },
+  setup(props) {
+    return () => props.pool.renderPortals();
+  },
+});

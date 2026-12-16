@@ -6,6 +6,7 @@ export interface FocusExpandControllerOptions<Row> {
   getGlobalConfig: () => boolean | FocusExpandConfig | undefined;
   getColumn: (colId: string) => ResolvedColumn<Row> | undefined;
   isRangeDragging: () => boolean;
+  onExpand?: () => void;
 }
 
 interface NormalizedFocusConfig {
@@ -18,7 +19,7 @@ interface NormalizedFocusConfig {
 }
 
 const DEFAULT_EXTERNAL_POPOVER_SELECTOR =
-  "[data-ut-focus-keep], .el-popper, .el-select-dropdown, .el-picker-panel, .el-cascader__dropdown, .ant-select-dropdown, .ant-picker-dropdown, [data-floating-ui-portal], [role='listbox'], [role='dialog']";
+  "[data-ut-focus-keep], .el-popper, .el-select-dropdown, .el-picker-panel, .el-cascader__dropdown, .el-popover, .el-dropdown__popper, .ant-select-dropdown, .ant-picker-dropdown, .ant-dropdown, .ant-popover, .ant-cascader-dropdown, [data-floating-ui-portal], [role='listbox'], [role='dialog']";
 
 interface ActiveZoomState {
   cell: HTMLElement;
@@ -54,9 +55,11 @@ export class FocusExpandController<Row = Record<string, unknown>> {
   private readonly getGlobalConfig: () => boolean | FocusExpandConfig | undefined;
   private readonly getColumn: (colId: string) => ResolvedColumn<Row> | undefined;
   private readonly isRangeDragging: () => boolean;
+  private readonly onExpand?: () => void;
 
   private activeZoom: ActiveZoomState | null = null;
   private pointerDownPos: { x: number; y: number } | null = null;
+  private lastProtectedPointerDownAt = 0;
   private destroyed = false;
 
   constructor(options: FocusExpandControllerOptions<Row>) {
@@ -65,6 +68,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     this.getGlobalConfig = options.getGlobalConfig;
     this.getColumn = options.getColumn;
     this.isRangeDragging = options.isRangeDragging;
+    this.onExpand = options.onExpand;
 
     this.bodyEl.addEventListener("pointerdown", this.handleBodyPointerDown);
     this.bodyEl.addEventListener("focusin", this.handleFocusIn);
@@ -112,6 +116,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
       target instanceof HTMLInputElement ||
       target instanceof HTMLSelectElement ||
       target instanceof HTMLTextAreaElement ||
+      target.getAttribute("role") === "combobox" ||
       Boolean(target?.isContentEditable);
     if (!isEditableTarget) return;
 
@@ -144,6 +149,12 @@ export class FocusExpandController<Row = Record<string, unknown>> {
   private readonly handleFocusOut = (event: FocusEvent): void => {
     if (!this.activeZoom || this.activeZoom.trigger !== "focus") return;
     if (this.isTargetProtected(event.relatedTarget)) return;
+    if (
+      event.relatedTarget === null &&
+      performance.now() - this.lastProtectedPointerDownAt < 250
+    ) {
+      return;
+    }
     this.restoreExpand();
   };
 
@@ -169,7 +180,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
       target instanceof HTMLSelectElement ||
       target instanceof HTMLTextAreaElement ||
       target.closest(
-        "button, a, label, [contenteditable], .ut-selector-hit, .ut-tree-toggle, .ut-expand-btn, [data-ut-row-drag-handle], [data-ut-row-resizer], [data-grid-interactive]",
+        "button, a, label, [contenteditable], [role='combobox'], .el-select, .el-date-editor, .el-cascader, .ant-select, .ant-picker, .ant-cascader, .ut-selector-hit, .ut-tree-toggle, .ut-expand-btn, [data-ut-row-drag-handle], [data-ut-row-resizer], [data-grid-interactive]",
       )
     ) {
       return;
@@ -411,6 +422,8 @@ export class FocusExpandController<Row = Record<string, unknown>> {
         cell.style.marginTop = `-${shiftUp}px`;
       }
     }
+
+    this.onExpand?.();
   }
 
   private readonly handleDocumentKeyDown = (event: KeyboardEvent): void => {
@@ -420,16 +433,21 @@ export class FocusExpandController<Row = Record<string, unknown>> {
 
   private readonly handleDocumentPointerDown = (event: PointerEvent): void => {
     if (!this.activeZoom) return;
-    if (this.isTargetProtected(event.target)) return;
+    if (this.isTargetProtected(event.target)) {
+      this.lastProtectedPointerDownAt = performance.now();
+      return;
+    }
     this.restoreExpand();
   };
 
-  /** 滚动时立即还原原单元格尺寸 */
+  /** 滚动或数据更新时视情况还原原单元格尺寸（聚焦编辑及受保护外部浮层交互期间保持展开） */
   onScroll(): void {
     if (!this.activeZoom) return;
     if (
       this.activeZoom.trigger === "focus" &&
-      this.activeZoom.cell.contains(document.activeElement)
+      (this.activeZoom.cell.contains(document.activeElement) ||
+        this.isTargetProtected(document.activeElement) ||
+        performance.now() - this.lastProtectedPointerDownAt < 250)
     ) {
       return;
     }

@@ -7,6 +7,7 @@ import type {
 } from "vue";
 import type {
   CellRenderParams,
+  CellTooltipRenderParams,
   ColumnDef,
   ColumnFilterMap,
   FullWidthRenderParams,
@@ -25,6 +26,8 @@ export interface VueColumnSlots<Row = Record<string, unknown>> {
   default?: string | ((params: CellRenderParams<Row>) => VNodeChild);
   /** 表头自定义渲染函数或模板插槽名 */
   header?: string | ((params: HeaderRenderParams<Row>) => VNodeChild);
+  /** Tooltip 气泡自定义渲染函数或模板插槽名 */
+  tooltip?: string | ((params: CellTooltipRenderParams<Row>) => VNodeChild);
 }
 
 /** Vue 列定义（支持 slots 与树形表头 children） */
@@ -114,12 +117,15 @@ export interface UTableSlots<Row = Record<string, unknown>> {
   "row-before"?: (props: FullWidthRenderParams<Row>) => VNodeChild;
   /** 附属后置行插槽 */
   "row-after"?: (props: FullWidthRenderParams<Row>) => VNodeChild;
-  /** 按列名 / slotName / colId_header 动态匹配的列插槽 */
+  /** 全局默认 Tooltip 气泡内容自定义插槽 */
+  tooltip?: (props: CellTooltipRenderParams<Row>) => VNodeChild;
+  /** 按列名 / slotName / colId_header / colId_tooltip 动态匹配的列插槽 */
   [slotName: string]:
     | ((
         props: CellRenderParams<Row> &
           HeaderRenderParams<Row> &
-          FullWidthRenderParams<Row> & { filtered: boolean },
+          FullWidthRenderParams<Row> &
+          CellTooltipRenderParams<Row> & { filtered: boolean },
       ) => VNodeChild)
     | undefined;
 }

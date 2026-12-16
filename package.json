@@ -1,10 +1,20 @@
 {
   "name": "utable",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "High-performance vanilla JS/TS DOM data grid with dual-axis virtualization and dynamic row heights",
+  "keywords": [
+    "table",
+    "data-grid",
+    "virtual-scroll",
+    "vue3",
+    "typescript",
+    "dom"
+  ],
   "type": "module",
   "license": "MIT",
-  "sideEffects": false,
+  "sideEffects": [
+    "**/*.css"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/JOJOland123/UTable.git"
@@ -42,14 +52,17 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "dev": "vite",
     "build": "vite build && tsc -p tsconfig.build.json --emitDeclarationOnly",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
-    "test:run": "vitest run"
+    "test:unit": "vitest run --exclude tests/performance.test.ts",
+    "test:perf": "vitest run tests/performance.test.ts",
+    "test:run": "pnpm run test:unit && pnpm run test:perf"
   },
   "peerDependencies": {
     "vue": ">=3.3.0"

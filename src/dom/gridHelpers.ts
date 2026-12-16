@@ -1,5 +1,6 @@
 import { clamp, getValueByPath, isFunction, isNumber, isObject, isRowKey } from "../core";
 import type {
+  CellTooltipConfig,
   ClipboardConfig,
   ColumnDef,
   ColumnModel,
@@ -7,6 +8,7 @@ import type {
   GridDensity,
   GridOptions,
   GridThemeTokens,
+  OverflowMode,
   RowHeightMode,
   RowKey,
   SortItem,
@@ -120,9 +122,20 @@ export function canDescendantScrollY(
   boundary: HTMLElement,
   deltaY: number,
 ): boolean {
-  if (deltaY === 0 || !(target instanceof HTMLElement)) return false;
+  if (deltaY === 0 || !(target instanceof HTMLElement) || target === boundary) return false;
+  if (target.classList.contains("ut-cell--text") || target.classList.contains("ut-row")) {
+    return false;
+  }
   let el: HTMLElement | null = target;
   while (el && el !== boundary) {
+    const cl = el.classList;
+    if (cl.contains("ut-row") || cl.contains("ut-body") || cl.contains("ut-canvas")) {
+      break;
+    }
+    const isCell = cl.contains("ut-cell");
+    if (isCell && !cl.contains("is-focus-expanded")) {
+      break;
+    }
     if (el.scrollHeight > el.clientHeight + 1) {
       const overflowY = getComputedStyle(el).overflowY;
       if (overflowY === "auto" || overflowY === "scroll") {
@@ -131,13 +144,14 @@ export function canDescendantScrollY(
         if (canDown || canUp) return true;
       }
     }
+    if (isCell) break;
     el = el.parentElement;
   }
   return false;
 }
 
 export function isUtilityColumn<Row>(col: { def: ColumnDef<Row> } | undefined): boolean {
-  return !col || col.def.type === "checkbox" || col.def.type === "radio" || col.def.type === "expand";
+  return !col || Boolean(col.def.type);
 }
 
 export function normalizeClipboardConfig<Row>(
@@ -179,8 +193,106 @@ export function buildSortComparator<Row>(
   };
 }
 
-export function extractCellReadableText(rootEl: HTMLElement): string {
+/** 归一化后的溢出控制策略 */
+export type NormalizedOverflowMode = "none" | "ellipsis" | "tooltip";
+
+function mapOverflowRaw(raw: OverflowMode): NormalizedOverflowMode {
+  if (raw === false) return "none";
+  if (raw === "ellipsis") return "ellipsis";
+  return "tooltip";
+}
+
+function isTooltipGloballyDisabled<Row>(
+  tooltip: boolean | CellTooltipConfig<Row> | undefined,
+  forHeader: boolean,
+): boolean {
+  if (tooltip === false) return true;
+  if (isObject(tooltip)) {
+    if (tooltip.enabled === false) return true;
+    if (forHeader && tooltip.includeHeader === false) return true;
+  }
+  return false;
+}
+
+/** 计算数据单元格实际生效的溢出控制策略（兼容 wrap 与 showOverflowTooltip） */
+export function getCellOverflowMode<Row>(
+  colDef: ColumnDef<Row>,
+  globalShowOverflow?: OverflowMode,
+  globalTooltip?: boolean | CellTooltipConfig<Row>,
+): NormalizedOverflowMode {
+  let mode: NormalizedOverflowMode;
+  if (colDef.wrap === true && colDef.showOverflow === undefined) {
+    mode = colDef.showOverflowTooltip === true ? "tooltip" : "none";
+  } else if (colDef.showOverflow === undefined && colDef.showOverflowTooltip === true) {
+    mode = "tooltip";
+  } else {
+    mode = mapOverflowRaw(colDef.showOverflow ?? globalShowOverflow ?? "tooltip");
+  }
+  if (
+    mode === "tooltip" &&
+    (colDef.showOverflowTooltip === false || isTooltipGloballyDisabled(globalTooltip, false))
+  ) {
+    return "ellipsis";
+  }
+  return mode;
+}
+
+/** 计算表头标题实际生效的溢出控制策略 */
+export function getHeaderOverflowMode<Row>(
+  colDef: ColumnDef<Row>,
+  globalHeaderOverflow?: OverflowMode,
+  globalTooltip?: boolean | CellTooltipConfig<Row>,
+): NormalizedOverflowMode {
+  const raw = colDef.showHeaderOverflow ?? globalHeaderOverflow ?? "tooltip";
+  const mode = mapOverflowRaw(raw);
+  if (
+    mode === "tooltip" &&
+    (colDef.showOverflowTooltip === false || isTooltipGloballyDisabled(globalTooltip, true))
+  ) {
+    return "ellipsis";
+  }
+  return mode;
+}
+
+let cachedBlockAlignContentSupport: boolean | null = null;
+
+/** 仅用于测试覆盖老版本内核回退分支，传入 null 恢复真实环境探测 */
+export function setBlockAlignContentSupportForTest(val: boolean | null): void {
+  cachedBlockAlignContentSupport = val;
+}
+
+/** 探测当前浏览器是否支持普通 block 容器的 `align-content: center` 垂直居中（Chrome 123+） */
+export function supportsBlockAlignContent(): boolean {
+  if (cachedBlockAlignContentSupport !== null) {
+    return cachedBlockAlignContentSupport;
+  }
+  const body = globalThis.document?.body;
+  if (!body) {
+    return true;
+  }
+  const box = document.createElement("div");
+  box.style.cssText =
+    "position:fixed;left:-9999px;top:0;width:40px;height:40px;display:block;align-content:center;font-size:12px;line-height:12px;visibility:hidden;pointer-events:none;";
+  const probe = document.createElement("span");
+  probe.textContent = "A";
+  box.appendChild(probe);
+  body.appendChild(box);
+  const boxRect = box.getBoundingClientRect();
+  const probeRect = probe.getBoundingClientRect();
+  box.remove();
+
+  // 无真实布局引擎（如 happy-dom）时回退 true，避免零几何尺寸误伤现代路径测试
+  const supported = boxRect.height <= 0 ? true : probeRect.top - boxRect.top > 4;
+  cachedBlockAlignContentSupport = supported;
+  return supported;
+}
+
+export function extractCellReadableText(
+  rootEl: HTMLElement,
+  opts?: { skipInteractiveControls?: boolean },
+): string {
   const parts: string[] = [];
+  const skipControls = Boolean(opts?.skipInteractiveControls);
 
   const walk = (node: Node): void => {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -200,7 +312,11 @@ export function extractCellReadableText(rootEl: HTMLElement): string {
       return;
     }
 
+    if (el instanceof HTMLButtonElement && skipControls) {
+      return;
+    }
     if (el instanceof HTMLInputElement) {
+      if (skipControls) return;
       if (el.type === "checkbox" || el.type === "radio") {
         parts.push(el.checked ? "是" : "否");
       } else {
@@ -210,13 +326,27 @@ export function extractCellReadableText(rootEl: HTMLElement): string {
       return;
     }
     if (el instanceof HTMLTextAreaElement) {
+      if (skipControls) return;
       const val = el.value.trim();
       if (val) parts.push(val);
       return;
     }
     if (el instanceof HTMLSelectElement) {
+      if (skipControls) return;
       const text = el.selectedOptions[0]?.textContent?.trim() || el.value.trim();
       if (text) parts.push(text);
+      return;
+    }
+    if (
+      skipControls &&
+      (el.getAttribute("role") === "combobox" ||
+        el.classList.contains("el-select") ||
+        el.classList.contains("el-date-editor") ||
+        el.classList.contains("el-cascader") ||
+        el.classList.contains("ant-select") ||
+        el.classList.contains("ant-picker") ||
+        el.classList.contains("ant-cascader"))
+    ) {
       return;
     }
 

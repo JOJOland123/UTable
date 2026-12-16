@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createBannerLayerPlugin,
   createColumnSettingsPlugin,
@@ -10,7 +10,8 @@ import {
   type GridInstance,
   type GridPlugin,
 } from "../src";
-import { EN_US_LOCALE } from "../src/core";
+import { ColumnModel, EN_US_LOCALE, FilterModel, SearchModel } from "../src/core";
+import { canDescendantScrollY, setBlockAlignContentSupportForTest } from "../src/dom/gridHelpers";
 
 interface Employee {
   id: number;
@@ -19,7 +20,7 @@ interface Employee {
   salary: number;
 }
 
-const activeGrids: Array<GridInstance<Employee>> = [];
+const activeGrids: Array<{ destroy: () => void }> = [];
 
 function createContainer(): HTMLDivElement {
   const el = document.createElement("div");
@@ -400,5 +401,673 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     activeGrids.pop();
     expect(document.body.querySelector(".ut-cell-tooltip")).toBeNull();
     expect(document.body.querySelector(".ut-col-settings-popover")).toBeNull();
+  });
+
+  it("supports showOverflow / showHeaderOverflow modes, zero-extra-DOM .ut-cell--text, enterable tooltip, and 4-tier custom priority", async () => {
+    const container = createContainer();
+    const grid = createGrid<{
+      id: number;
+      plain: string;
+      ellipsisOnly: string;
+      wrapped: string;
+      formatted: string;
+      customTip: string;
+      suppressed: string;
+    }>(container, {
+      columns: [
+        { id: "plain", field: "plain", title: "默认溢出且可超长截断的表头标题文本", width: 110 },
+        {
+          id: "ellipsisOnly",
+          field: "ellipsisOnly",
+          title: "仅省略号",
+          width: 110,
+          showOverflow: "ellipsis",
+        },
+        { id: "wrapped", field: "wrapped", title: "折行表头", width: 110, showOverflow: false, showHeaderOverflow: false },
+        {
+          id: "formatted",
+          field: "formatted",
+          title: "格式化提示",
+          width: 110,
+          tooltipFormatter: ({ row, defaultText }) =>
+            row?.id === 2 ? null : `[详情] ${defaultText}`,
+        },
+        {
+          id: "customTip",
+          field: "customTip",
+          title: "自定义气泡",
+          width: 110,
+          cellRenderer: {
+            mount(el, params) {
+              el.innerHTML = `<span data-ut-tooltip="DOM覆盖:${String(params.value)}">${String(params.value)}</span><button type="button">操作</button>`;
+            },
+          },
+          tooltipRenderer: {
+            mount(el, params) {
+              const card = document.createElement("div");
+              card.className = "custom-dom-tip";
+              card.textContent = `渲染器:${params.defaultText}`;
+              el.appendChild(card);
+            },
+            unmount(el) {
+              el.textContent = "";
+            },
+          },
+        },
+        {
+          id: "suppressed",
+          field: "suppressed",
+          title: "DOM抑制",
+          width: 110,
+          cellRenderer: {
+            mount(el, params) {
+              el.innerHTML = `<span data-ut-tooltip="">${String(params.value)}</span>`;
+            },
+          },
+        },
+      ],
+      data: [
+        {
+          id: 1,
+          plain: "一段用于触发省略号和 Tooltip 的超长描述文案",
+          ellipsisOnly: "仅展示省略号不弹出气泡的长文本",
+          wrapped: "折行显示文本",
+          formatted: "原始描述 A",
+          customTip: "插槽业务值",
+          suppressed: "带空 data-ut-tooltip 抑制弹窗",
+        },
+        {
+          id: 2,
+          plain: "第二行超长描述",
+          ellipsisOnly: "第二行",
+          wrapped: "第二行折行",
+          formatted: "应被抑制",
+          customTip: "第二行插槽",
+          suppressed: "抑制2",
+        },
+      ],
+      rowKey: "id",
+      rowHeight: 40,
+      showOverflow: "tooltip",
+      tooltip: { showDelay: 0, hideDelay: 40, enterable: true },
+    });
+    activeGrids.push(grid);
+
+    // 1. Zero-extra-DOM .ut-cell--text applies directly to plain text cells, and wrap class applies cleanly
+    const plainCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='plain']",
+    )!;
+    expect(plainCell.classList.contains("ut-cell--text")).toBe(true);
+    expect(plainCell.firstElementChild).toBeNull();
+    expect(plainCell.textContent).toBe("一段用于触发省略号和 Tooltip 的超长描述文案");
+    expect(
+      container
+        .querySelector(".ut-row[data-row-index='0'] .ut-cell[data-col-id='wrapped']")
+        ?.classList.contains("ut-cell--wrap"),
+    ).toBe(true);
+    expect(
+      container
+        .querySelector(".ut-header-cell[data-col-id='wrapped']")
+        ?.classList.contains("ut-header-cell--wrap"),
+    ).toBe(true);
+
+    // 2. showOverflow: "ellipsis" must NOT show tooltip even if overflowing
+    const ellipsisCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='ellipsisOnly']",
+    )!;
+    Object.defineProperty(ellipsisCell, "clientWidth", { value: 60, configurable: true });
+    Object.defineProperty(ellipsisCell, "scrollWidth", { value: 180, configurable: true });
+    ellipsisCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(document.body.querySelector(".ut-cell-tooltip")).toBeNull();
+
+    // 3. Enterable tooltip stays visible when pointer enters tooltip within hideDelay, then closes on leave
+    Object.defineProperty(plainCell, "clientWidth", { value: 70, configurable: true });
+    Object.defineProperty(plainCell, "scrollWidth", { value: 240, configurable: true });
+    plainCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    const tip = document.body.querySelector<HTMLElement>(".ut-cell-tooltip")!;
+    expect(tip.hidden).toBe(false);
+    expect(tip.classList.contains("is-enterable")).toBe(true);
+    expect(tip.textContent).toBe("一段用于触发省略号和 Tooltip 的超长描述文案");
+
+    plainCell.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
+    await new Promise((r) => setTimeout(r, 15));
+    expect(tip.hidden).toBe(false);
+    tip.dispatchEvent(new PointerEvent("pointerenter", { bubbles: false }));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(tip.hidden).toBe(false);
+    tip.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false, relatedTarget: document.body }));
+    await new Promise((r) => setTimeout(r, 70));
+    expect(tip.hidden).toBe(true);
+
+    // 4. Header overflow tooltip respects showHeaderOverflow
+    const plainHeader = container.querySelector<HTMLElement>(".ut-header-cell[data-col-id='plain']")!;
+    const hdrTitle = plainHeader.querySelector<HTMLElement>(".ut-header-title")!;
+    Object.defineProperty(hdrTitle, "clientWidth", { value: 60, configurable: true });
+    Object.defineProperty(hdrTitle, "scrollWidth", { value: 200, configurable: true });
+    plainHeader.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(tip.hidden).toBe(false);
+    expect(tip.textContent).toBe("默认溢出且可超长截断的表头标题文本");
+
+    // 5. tooltipFormatter formats row 1 and suppresses row 2 when returning null
+    const fmtCell1 = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='formatted']",
+    )!;
+    Object.defineProperty(fmtCell1, "clientWidth", { value: 50, configurable: true });
+    Object.defineProperty(fmtCell1, "scrollWidth", { value: 180, configurable: true });
+    fmtCell1.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(tip.hidden).toBe(false);
+    expect(tip.textContent).toBe("[详情] 原始描述 A");
+
+    const fmtCell2 = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='1'] .ut-cell[data-col-id='formatted']",
+    )!;
+    Object.defineProperty(fmtCell2, "clientWidth", { value: 50, configurable: true });
+    Object.defineProperty(fmtCell2, "scrollWidth", { value: 180, configurable: true });
+    fmtCell2.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(tip.hidden).toBe(true);
+
+    // 6. tooltipRenderer receives data-ut-tooltip as defaultText and mounts custom content
+    const customCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='customTip']",
+    )!;
+    Object.defineProperty(customCell, "clientWidth", { value: 50, configurable: true });
+    Object.defineProperty(customCell, "scrollWidth", { value: 190, configurable: true });
+    customCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(tip.hidden).toBe(false);
+    expect(tip.querySelector(".custom-dom-tip")?.textContent).toBe("渲染器:DOM覆盖:插槽业务值");
+
+    // 7. Empty data-ut-tooltip="" suppresses tooltip
+    const supCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='suppressed']",
+    )!;
+    Object.defineProperty(supCell, "clientWidth", { value: 50, configurable: true });
+    Object.defineProperty(supCell, "scrollWidth", { value: 190, configurable: true });
+    supCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(tip.hidden).toBe(true);
+  });
+
+  it("auto-elevates popups above high z-index modals, mounts inside <dialog open>, and honors custom popupContainer/popupZIndex", () => {
+    // 1. High z-index modal container
+    const modal = document.createElement("div");
+    modal.style.position = "fixed";
+    modal.style.zIndex = "30000";
+    const container = document.createElement("div");
+    container.style.width = "600px";
+    container.style.height = "300px";
+    modal.appendChild(container);
+    document.body.appendChild(modal);
+
+    const grid = createGrid<Employee>(container, {
+      columns,
+      data: makeRows(2),
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      contextMenu: true,
+      tooltip: { showDelay: 0 },
+    });
+    activeGrids.push(grid);
+
+    const deptCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='dept']",
+    )!;
+    Object.defineProperty(deptCell, "clientWidth", { value: 40, configurable: true });
+    Object.defineProperty(deptCell, "scrollWidth", { value: 180, configurable: true });
+    deptCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+
+    const tip = document.body.querySelector<HTMLElement>(".ut-cell-tooltip")!;
+    expect(Number(tip.style.zIndex)).toBeGreaterThanOrEqual(30075);
+
+    deptCell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 50, clientY: 50 }));
+    const menu = document.body.querySelector<HTMLElement>(".ut-context-menu")!;
+    expect(Number(menu.style.zIndex)).toBeGreaterThanOrEqual(30050);
+
+    grid.destroy();
+    activeGrids.pop();
+    modal.remove();
+
+    // 2. Native <dialog open> mounts popups inside dialog so Top Layer never occludes
+    const nativeDialog = document.createElement("dialog");
+    nativeDialog.setAttribute("open", "");
+    const dlgHost = document.createElement("div");
+    nativeDialog.appendChild(dlgHost);
+    document.body.appendChild(nativeDialog);
+
+    const dlgGrid = createGrid<Employee>(dlgHost, {
+      columns,
+      data: makeRows(2),
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      tooltip: { showDelay: 0 },
+    });
+    activeGrids.push(dlgGrid);
+    const dlgCell = dlgHost.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='dept']",
+    )!;
+    Object.defineProperty(dlgCell, "clientWidth", { value: 40, configurable: true });
+    Object.defineProperty(dlgCell, "scrollWidth", { value: 180, configurable: true });
+    dlgCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(nativeDialog.querySelector(".ut-cell-tooltip")).not.toBeNull();
+    dlgGrid.destroy();
+    activeGrids.pop();
+    nativeDialog.remove();
+
+    // 3. Explicit popupContainer & popupZIndex
+    const customHost = document.createElement("div");
+    document.body.appendChild(customHost);
+    const c3 = createContainer();
+    const customGrid = createGrid<Employee>(c3, {
+      columns,
+      data: makeRows(2),
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      popupContainer: customHost,
+      popupZIndex: 55000,
+      tooltip: { showDelay: 0 },
+    });
+    activeGrids.push(customGrid);
+    const c3Cell = c3.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='dept']",
+    )!;
+    Object.defineProperty(c3Cell, "clientWidth", { value: 40, configurable: true });
+    Object.defineProperty(c3Cell, "scrollWidth", { value: 180, configurable: true });
+    c3Cell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    const mountedTip = customHost.querySelector<HTMLElement>(".ut-cell-tooltip")!;
+    expect(mountedTip).not.toBeNull();
+    expect(mountedTip.style.zIndex).toBe("55075");
+  });
+
+  it("defers layout geometry reads until showDelay elapses (zero sync reflow on fast sweep)", async () => {
+    const container = createContainer();
+    const grid = createGrid<Employee>(container, {
+      columns,
+      data: makeRows(2),
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      tooltip: { showDelay: 40, hideDelay: 30 },
+    });
+    activeGrids.push(grid);
+
+    const deptCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='dept']",
+    )!;
+    let scrollWidthReads = 0;
+    Object.defineProperty(deptCell, "clientWidth", { get: () => 40, configurable: true });
+    Object.defineProperty(deptCell, "scrollWidth", {
+      get: () => {
+        scrollWidthReads++;
+        return 180;
+      },
+      configurable: true,
+    });
+
+    // Quick sweep: pointerover + pointerout before showDelay -> 0 scrollWidth reads
+    deptCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    deptCell.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
+    expect(scrollWidthReads).toBe(0);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(scrollWidthReads).toBe(0);
+
+    // Dwelling >= showDelay reads once and opens tooltip
+    deptCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(scrollWidthReads).toBe(0);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(scrollWidthReads).toBe(1);
+    expect(document.body.querySelector<HTMLElement>(".ut-cell-tooltip")?.hidden).toBe(false);
+  });
+
+  it("falls back cleanly to pooled .ut-cell-text wrapper on legacy browsers without block align-content support", () => {
+    setBlockAlignContentSupportForTest(false);
+    try {
+      const container = createContainer();
+      const grid = createGrid<Employee>(container, {
+        columns,
+        data: makeRows(2),
+        rowHeight: 40,
+        getRowKey: (r) => r.id,
+        tooltip: { showDelay: 0 },
+      });
+      activeGrids.push(grid);
+
+      const deptCell = container.querySelector<HTMLElement>(
+        ".ut-row[data-row-index='0'] .ut-cell[data-col-id='dept']",
+      )!;
+      const legacySpan = deptCell.querySelector<HTMLElement>(".ut-cell-text");
+      expect(deptCell.classList.contains("ut-cell--text")).toBe(false);
+      expect(legacySpan).not.toBeNull();
+      expect(legacySpan?.textContent).toBe("架构组");
+
+      Object.defineProperty(legacySpan!, "clientWidth", { value: 40, configurable: true });
+      Object.defineProperty(legacySpan!, "scrollWidth", { value: 180, configurable: true });
+      deptCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      const tip = document.body.querySelector<HTMLElement>(".ut-cell-tooltip");
+      expect(tip?.hidden).toBe(false);
+      expect(tip?.textContent).toBe("架构组");
+    } finally {
+      setBlockAlignContentSupportForTest(null);
+    }
+  });
+
+  it("short-circuits canDescendantScrollY without reading layout on normal cells and skips redundant idle re-render in fixed rowHeight mode", async () => {
+    const vp = document.createElement("div");
+    const row = document.createElement("div");
+    row.className = "ut-row";
+    const textCell = document.createElement("div");
+    textCell.className = "ut-cell ut-cell--text";
+    row.appendChild(textCell);
+    vp.appendChild(row);
+    document.body.appendChild(vp);
+
+    let scrollHeightReads = 0;
+    Object.defineProperty(textCell, "scrollHeight", {
+      get: () => {
+        scrollHeightReads++;
+        return 100;
+      },
+      configurable: true,
+    });
+    expect(canDescendantScrollY(textCell, vp, 40)).toBe(false);
+    expect(scrollHeightReads).toBe(0);
+
+    // Fixed rowHeight: fast wheel delta >= 150 must NOT trigger post-idle forceRender
+    let fmtCalls = 0;
+    const container = createContainer();
+    const grid = createGrid<Employee>(container, {
+      columns: [
+        {
+          id: "dept",
+          field: "dept",
+          title: "部门",
+          width: 140,
+          formatter: ({ value }) => {
+            fmtCalls++;
+            return String(value ?? "");
+          },
+        },
+      ],
+      data: makeRows(60),
+      rowHeight: 40,
+      height: 200,
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+    const fmtAfterMount = fmtCalls;
+    const vpEl = container.querySelector<HTMLElement>(".ut-viewport")!;
+    vpEl.dispatchEvent(new WheelEvent("wheel", { deltaY: 200, bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 40));
+    const fmtAfterScroll = fmtCalls;
+    expect(fmtAfterScroll).toBeGreaterThanOrEqual(fmtAfterMount);
+    await new Promise((r) => setTimeout(r, 170));
+    expect(fmtCalls).toBe(fmtAfterScroll);
+  });
+
+  it("caches enum filter distinct options by dataVersion and supports chunked SearchModel.searchAsync + cancellation", async () => {
+    const collectSpy = vi.spyOn(FilterModel.prototype, "collectDistinctOptions");
+    const container = createContainer();
+    const grid = createGrid<Employee>(container, {
+      columns: [
+        { id: "name", field: "name", title: "姓名", width: 120 },
+        { id: "dept", field: "dept", title: "部门", width: 120, filter: { type: "select" } },
+      ],
+      data: makeRows(5),
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+
+    const filterBtn = container.querySelector<HTMLElement>(".ut-header-cell[data-col-id='dept'] [data-ut-filter]")!;
+    // Open filter twice without changing dataVersion -> only 1 collectDistinctOptions call
+    filterBtn.click();
+    filterBtn.click();
+    filterBtn.click();
+    expect(collectSpy).toHaveBeenCalledTimes(1);
+
+    // Mutate data -> dataVersion bumps -> opening filter refreshes cache
+    grid.updateRow(1, { dept: "新部门" });
+    filterBtn.click();
+    filterBtn.click();
+    expect(collectSpy).toHaveBeenCalledTimes(2);
+    collectSpy.mockRestore();
+
+    // Chunked SearchModel.searchAsync completes and finds all matches, and cancel stops early
+    const colModel = new ColumnModel<Employee>();
+    colModel.setColumns([
+      { id: "name", field: "name", title: "姓名", width: 120 },
+      { id: "dept", field: "dept", title: "部门", width: 120 },
+    ]);
+    colModel.layout(400);
+    const rows5k = makeRows(3000);
+    const searchModel = new SearchModel<Employee>();
+
+    const completed = await new Promise<number>((resolve) => {
+      searchModel.searchAsync(
+        {
+          query: "架构组",
+          getRowCount: () => rows5k.length,
+          getItemAtRenderIndex: (idx) => ({
+            row: rows5k[idx]!,
+            rowKey: rows5k[idx]!.id,
+            dataIndex: idx,
+          }),
+          columns: colModel.getDisplayColumns(),
+        },
+        {
+          chunkBudgetMs: 2,
+          onComplete: (res) => resolve(res.total),
+        },
+      );
+    });
+    expect(completed).toBe(1500);
+
+    const rows25k = makeRows(25000);
+    let cancelledCompleted = false;
+    const cancel = searchModel.searchAsync(
+      {
+        query: "员工",
+        getRowCount: () => rows25k.length,
+        getItemAtRenderIndex: (idx) => ({
+          row: rows25k[idx]!,
+          rowKey: rows25k[idx]!.id,
+          dataIndex: idx,
+        }),
+        columns: colModel.getDisplayColumns(),
+      },
+      {
+        chunkBudgetMs: 2,
+        onComplete: () => {
+          cancelledCompleted = true;
+        },
+      },
+    );
+    cancel();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(cancelledCompleted).toBe(false);
+  });
+
+  it("supports built-in type: seq column (compact width, default # title, seqStartIndex, formatter, summary/pinned empty, paste skip)", async () => {
+    const container = createContainer();
+    container.style.width = "800px";
+    const grid = createGrid<Employee>(container, {
+      columns: [
+        { id: "seq", type: "seq", title: "", fixed: "left" },
+        {
+          id: "seqCustom",
+          type: "seq",
+          title: "条目",
+          seqStartIndex: 21,
+          width: 72,
+          formatter: ({ value }) => `#${String(value ?? "")}`,
+        },
+        { id: "name", field: "name", title: "姓名", width: 120 },
+        {
+          id: "salary",
+          field: "salary",
+          title: "薪资",
+          width: 120,
+          summary: (rows) => rows.reduce((s, r) => s + r.salary, 0),
+        },
+      ],
+      data: makeRows(3),
+      pinnedTopRows: [{ id: 999, name: "置顶", dept: "总控", salary: 100 }],
+      showSummary: true,
+      rowHeight: 40,
+      height: 280,
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+
+    const colModel = new ColumnModel<Employee>();
+    colModel.setColumns([{ id: "seq", type: "seq", title: "" }, { id: "name", field: "name", title: "姓名" }]);
+    colModel.layout(800);
+    expect(colModel.getColumn("seq")?.width).toBe(56);
+    expect(colModel.getColumn("name")?.width).toBe(744);
+
+    const seqHeader = container.querySelector<HTMLElement>(".ut-header-cell[data-col-id='seq']")!;
+    expect(seqHeader.textContent?.trim()).toBe("#");
+    expect(seqHeader.classList.contains("is-align-center")).toBe(true);
+
+    const row0Seq = container.querySelector<HTMLElement>(
+      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='seq']",
+    )!;
+    const row1Seq = container.querySelector<HTMLElement>(
+      ".ut-body .ut-row[data-row-index='1'] .ut-cell[data-col-id='seq']",
+    )!;
+    const row0SeqCustom = container.querySelector<HTMLElement>(
+      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='seqCustom']",
+    )!;
+    expect(row0Seq.textContent?.trim()).toBe("1");
+    expect(row1Seq.textContent?.trim()).toBe("2");
+    expect(row0Seq.classList.contains("ut-cell--seq")).toBe(true);
+    expect(row0Seq.classList.contains("is-align-center")).toBe(true);
+    expect(row0SeqCustom.textContent?.trim()).toBe("#21");
+
+    const pinnedTopSeq = container.querySelector<HTMLElement>(
+      ".ut-pinned-top .ut-cell[data-col-id='seq']",
+    )!;
+    const summarySeq = container.querySelector<HTMLElement>(
+      ".ut-row--summary .ut-cell[data-col-id='seq']",
+    )!;
+    expect(pinnedTopSeq.textContent?.trim()).toBe("");
+    expect(summarySeq.textContent?.trim()).toBe("");
+  });
+
+  it("keeps FocusExpand open across body-teleported Element Plus / AntD dropdown clicks (pointerdown -> focusout null) and auto-elevates modal z-index", () => {
+    const dialog = document.createElement("div");
+    dialog.className = "el-dialog";
+    dialog.style.position = "fixed";
+    dialog.style.zIndex = "2000";
+    document.body.appendChild(dialog);
+
+    const container = document.createElement("div");
+    container.style.width = "480px";
+    container.style.height = "220px";
+    dialog.appendChild(container);
+
+    const grid = createGrid<Employee>(container, {
+      columns: [
+        { id: "seq", type: "seq", title: "#" },
+        {
+          id: "dept",
+          field: "dept",
+          title: "部门",
+          width: 110,
+          cellRenderer: {
+            mount: (host, params) => {
+              const wrap = document.createElement("div");
+              wrap.className = "el-select";
+              const input = document.createElement("input");
+              input.setAttribute("role", "combobox");
+              input.readOnly = true;
+              input.value = String(params.value ?? "");
+              wrap.appendChild(input);
+              host.appendChild(wrap);
+            },
+          },
+        },
+        { id: "name", field: "name", title: "姓名", width: 100 },
+      ],
+      data: makeRows(2),
+      focusExpand: { minWidth: 260, onlyWhenOverflow: false },
+      tooltip: { showDelay: 0 },
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push({
+      destroy: () => {
+        grid.destroy();
+        dialog.remove();
+      },
+    });
+
+    const rootEl = container.querySelector<HTMLElement>(".ut-root")!;
+    const bodyEl = container.querySelector<HTMLElement>(".ut-body")!;
+    Object.defineProperty(rootEl, "getBoundingClientRect", {
+      value: () => ({ left: 0, top: 0, right: 480, bottom: 220, width: 480, height: 220 }),
+      configurable: true,
+    });
+    Object.defineProperty(bodyEl, "getBoundingClientRect", {
+      value: () => ({ left: 0, top: 40, right: 480, bottom: 220, width: 480, height: 180 }),
+      configurable: true,
+    });
+
+    const deptCell = container.querySelector<HTMLElement>(
+      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='dept']",
+    )!;
+    Object.defineProperty(deptCell, "offsetWidth", { value: 110, configurable: true });
+    Object.defineProperty(deptCell, "offsetHeight", { value: 40, configurable: true });
+    Object.defineProperty(deptCell, "getBoundingClientRect", {
+      value: () => ({ left: 60, top: 40, right: 170, bottom: 80, width: 110, height: 40 }),
+      configurable: true,
+    });
+    const combobox = deptCell.querySelector<HTMLInputElement>("input[role='combobox']")!;
+    combobox.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    expect(deptCell.dataset.utFocusExpanded).toBe("1");
+
+    // 模拟 Element Plus 挂载至 body 的下拉选项被点击（pointerdown 后紧接 focusout relatedTarget=null）
+    const elPopper = document.createElement("div");
+    elPopper.className = "el-popper el-select-dropdown";
+    const elItem = document.createElement("li");
+    elItem.className = "el-select-dropdown__item";
+    elItem.textContent = "新部门";
+    elPopper.appendChild(elItem);
+    document.body.appendChild(elPopper);
+
+    elItem.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    combobox.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
+    grid.updateRow(1, { dept: "新部门" });
+    expect(deptCell.dataset.utFocusExpanded).toBe("1");
+
+    // 模拟 Ant Design Vue 下拉选项点击
+    const antPopper = document.createElement("div");
+    antPopper.className = "ant-select-dropdown";
+    const antItem = document.createElement("div");
+    antItem.className = "ant-select-item";
+    antPopper.appendChild(antItem);
+    document.body.appendChild(antPopper);
+
+    antItem.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    combobox.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
+    expect(deptCell.dataset.utFocusExpanded).toBe("1");
+
+    // 点击外部非受保护节点应正常收起
+    const outsideBtn = document.createElement("button");
+    document.body.appendChild(outsideBtn);
+    outsideBtn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    expect(deptCell.dataset.utFocusExpanded).toBeUndefined();
+
+    // 高层级弹框内 Tooltip 自动抬升 z-index > 2000
+    const nameCell = container.querySelector<HTMLElement>(
+      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='name']",
+    )!;
+    Object.defineProperty(nameCell, "clientWidth", { value: 40, configurable: true });
+    Object.defineProperty(nameCell, "scrollWidth", { value: 180, configurable: true });
+    nameCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    const tip = document.body.querySelector<HTMLElement>(".ut-cell-tooltip")!;
+    expect(tip.hidden).toBe(false);
+    expect(Number(tip.style.zIndex)).toBeGreaterThan(2000);
+
+    elPopper.remove();
+    antPopper.remove();
+    outsideBtn.remove();
   });
 });

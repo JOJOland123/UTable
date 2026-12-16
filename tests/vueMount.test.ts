@@ -174,4 +174,128 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     expect(rootEl.style.getPropertyValue("--ut-primary-color")).toBe("#0d9488");
     expect(rootEl.style.getPropertyValue("--ut-radius")).toBe("12px");
   });
+
+  it("mounts Vue column slots.tooltip and table-level #tooltip via isolated Teleport layer without re-rendering body cell portals", async () => {
+    let bodyCellSlotCalls = 0;
+    const columns: VueColumnDef<EmployeeRow>[] = [
+      {
+        id: "name",
+        field: "name",
+        title: "姓名",
+        width: 100,
+        slots: {
+          default: ({ row }) => {
+            bodyCellSlotCalls++;
+            return h("span", { class: "vue-slot-val" }, row.name);
+          },
+          tooltip: ({ row }) => h("div", { class: "vue-col-tooltip" }, `列自定义:${row?.name}`),
+        },
+      },
+      { id: "role", field: "role", title: "角色", width: 100 },
+    ];
+
+    const [Table] = useTable<EmployeeRow>({
+      rowKey: "id",
+      rowHeight: 40,
+      popupZIndex: 42000,
+      tooltip: { showDelay: 0, enterable: true },
+      columns,
+      data: [{ id: 1, name: "长姓名测试文案", role: "超长角色描述测试" }],
+    });
+
+    const { host } = mountVue(() =>
+      createApp({
+        render: () =>
+          h(Table, null, {
+            tooltip: ({ defaultText }: { defaultText: string }) =>
+              h("div", { class: "vue-global-tooltip" }, `全局插槽:${defaultText}`),
+          }),
+      }),
+    );
+
+    await nextTick();
+    await nextTick();
+    const initialBodyRenderCount = bodyCellSlotCalls;
+    expect(initialBodyRenderCount).toBe(1);
+
+    // 1. Column-level slots.tooltip overrides table-level #tooltip WITHOUT triggering body slot re-renders
+    const nameCell = host.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='name']",
+    )!;
+    Object.defineProperty(nameCell, "clientWidth", { value: 50, configurable: true });
+    Object.defineProperty(nameCell, "scrollWidth", { value: 180, configurable: true });
+    nameCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    await nextTick();
+    await nextTick();
+
+    const tipEl = document.body.querySelector<HTMLElement>(".ut-cell-tooltip")!;
+    expect(tipEl.hidden).toBe(false);
+    expect(tipEl.style.zIndex).toBe("42075");
+    expect(tipEl.querySelector(".vue-col-tooltip")?.textContent).toBe("列自定义:长姓名测试文案");
+    expect(bodyCellSlotCalls).toBe(initialBodyRenderCount);
+
+    // 2. Switching to normal column activates table-level #tooltip fallback (still 0 body slot re-renders)
+    const roleCell = host.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='role']",
+    )!;
+    Object.defineProperty(roleCell, "clientWidth", { value: 50, configurable: true });
+    Object.defineProperty(roleCell, "scrollWidth", { value: 180, configurable: true });
+    roleCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    await nextTick();
+    await nextTick();
+    expect(tipEl.querySelector(".vue-global-tooltip")?.textContent).toBe("全局插槽:超长角色描述测试");
+    expect(bodyCellSlotCalls).toBe(initialBodyRenderCount);
+  });
+
+  it("supports built-in type: seq with default rendering and custom Vue slot receiving seqStartIndex value", async () => {
+    const columns: VueColumnDef<EmployeeRow>[] = [
+      { id: "seqDefault", type: "seq", title: "" },
+      {
+        id: "seqCustom",
+        type: "seq",
+        title: "序号",
+        seqStartIndex: 11,
+        width: 72,
+        slots: {
+          default: ({ value }) => h("span", { class: "vue-seq-badge" }, `NO.${String(value ?? "")}`),
+        },
+      },
+      { id: "name", field: "name", title: "姓名", width: 120 },
+    ];
+
+    const [Table] = useTable<EmployeeRow>({
+      rowKey: "id",
+      rowHeight: 40,
+      columns,
+      data: [
+        { id: 1, name: "张伟", role: "架构师" },
+        { id: 2, name: "李娜", role: "前端" },
+      ],
+    });
+
+    const { host } = mountVue(() => createApp({ render: () => h(Table) }));
+    await nextTick();
+    await nextTick();
+
+    const seqHeader = host.querySelector<HTMLElement>(".ut-header-cell[data-col-id='seqDefault']")!;
+    expect(seqHeader.textContent?.trim()).toBe("#");
+
+    const row0Default = host.querySelector<HTMLElement>(
+      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='seqDefault']",
+    )!;
+    const row1Default = host.querySelector<HTMLElement>(
+      ".ut-body .ut-row[data-row-index='1'] .ut-cell[data-col-id='seqDefault']",
+    )!;
+    const row0Custom = host.querySelector<HTMLElement>(
+      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='seqCustom'] .vue-seq-badge",
+    )!;
+    const row1Custom = host.querySelector<HTMLElement>(
+      ".ut-body .ut-row[data-row-index='1'] .ut-cell[data-col-id='seqCustom'] .vue-seq-badge",
+    )!;
+
+    expect(row0Default.textContent?.trim()).toBe("1");
+    expect(row1Default.textContent?.trim()).toBe("2");
+    expect(row0Custom.textContent?.trim()).toBe("NO.11");
+    expect(row1Custom.textContent?.trim()).toBe("NO.12");
+  });
 });

@@ -8,6 +8,7 @@ import {
   type ResolvedColumn,
   type RowKey,
 } from "../core";
+import { attachPopupLayer, type PopupLayerOptions } from "./popupLayer";
 
 export interface ContextMenuControllerOptions<Row> {
   rootEl: HTMLElement;
@@ -16,6 +17,7 @@ export interface ContextMenuControllerOptions<Row> {
   pinnedBottomEl: HTMLElement;
   grid: GridInstance<Row>;
   getConfig: () => boolean | ContextMenuConfig<Row> | undefined;
+  getPopupLayerOptions?: () => PopupLayerOptions;
   getColumn: (colId: string) => ResolvedColumn<Row> | undefined;
   getDataByRenderIndex: (
     renderIndex: number,
@@ -280,9 +282,15 @@ export class ContextMenuController<Row = Record<string, unknown>> {
       el.className = "ut-context-menu";
       el.setAttribute("role", "menu");
       el.hidden = true;
-      document.body.appendChild(el);
       this.menuEl = el;
     }
+    attachPopupLayer(
+      this.menuEl,
+      this.opts.rootEl,
+      this.opts.getPopupLayerOptions?.(),
+      10050,
+      50,
+    );
 
     this.currentCtx = ctx;
     this.currentItems = items;

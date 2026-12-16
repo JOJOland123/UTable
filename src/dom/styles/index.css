@@ -360,6 +360,14 @@ body.ut-dragging-scrollbar {
   white-space: nowrap;
 }
 
+.ut-header-cell--wrap .ut-header-title {
+  white-space: normal;
+  word-break: break-word;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.35;
+}
+
 .ut-header-custom {
   flex: 1 1 auto;
   min-width: 0;
@@ -604,6 +612,12 @@ body.ut-resizing-col {
   padding: 0;
 }
 
+.ut-cell.ut-cell--seq {
+  color: var(--ut-muted-color);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
 .ut-cell.ut-cell--selector-slot {
   padding: 0 10px;
   gap: 7px;
@@ -790,10 +804,29 @@ body.ut-resizing-col {
 }
 
 .ut-cell-content {
+  display: block;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ut-cell--text {
+  display: block;
+  align-content: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ut-cell-text {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Excel 风格单元格框选矩形区与复制脉冲动画 */
@@ -971,15 +1004,31 @@ body.ut-resizing-col {
   align-items: flex-start;
 }
 
+.ut-cell--wrap .ut-cell-content,
+.ut-cell--wrap .ut-cell-text {
+  white-space: normal;
+  word-break: break-word;
+  overflow: visible;
+  text-overflow: clip;
+}
+
 .ut-cell.is-align-center,
 .ut-header-cell.is-align-center {
   justify-content: center;
   text-align: center;
 }
 
+.ut-cell.is-align-center .ut-cell-text {
+  text-align: center;
+}
+
 .ut-cell.is-align-right,
 .ut-header-cell.is-align-right {
   justify-content: flex-end;
+  text-align: right;
+}
+
+.ut-cell.is-align-right .ut-cell-text {
   text-align: right;
 }
 
@@ -1103,6 +1152,7 @@ body.ut-resizing-col {
 }
 
 .ut-cell[data-ut-focus-expanded="1"] .ut-cell-content,
+.ut-cell[data-ut-focus-expanded="1"] .ut-cell-text,
 .ut-cell[data-ut-focus-expanded="1"] .ut-biz-sub {
   white-space: normal !important;
   overflow: visible !important;
@@ -2184,16 +2234,48 @@ body.ut-resizing-row {
 .ut-cell-tooltip {
   position: fixed;
   z-index: 10075;
-  padding: 6px 10px;
+  padding: 7px 11px;
   border-radius: 6px;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
   pointer-events: none;
   color: #f8fafc;
   background-color: rgba(15, 23, 42, 0.94);
   box-shadow: 0 8px 22px -4px rgba(15, 23, 42, 0.35);
   word-break: break-word;
   white-space: pre-wrap;
+}
+
+.ut-cell-tooltip.is-enterable {
+  pointer-events: auto;
+  user-select: text;
+}
+
+.ut-cell-tooltip.is-custom {
+  white-space: normal;
+}
+
+.ut-cell-tooltip.is-enterable::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  height: 10px;
+  pointer-events: auto;
+}
+
+.ut-cell-tooltip.is-enterable[data-placement="top"]::after {
+  top: 100%;
+}
+
+.ut-cell-tooltip.is-enterable[data-placement="bottom"]::after {
+  bottom: 100%;
+}
+
+.ut-cell-tooltip-body {
+  min-width: 0;
+  max-height: min(320px, 45vh);
+  overflow: auto;
 }
 
 .ut-cell-tooltip[data-theme="dark"] {

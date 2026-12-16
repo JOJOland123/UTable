@@ -16,6 +16,8 @@ import {
 } from "vue";
 import {
   mergeLocale,
+  type CellTooltipConfig,
+  type CellTooltipRenderParams,
   type ColumnDef,
   type ExpandConfig,
   type FullWidthRenderParams,
@@ -27,11 +29,12 @@ import {
   type GridOptions,
   type GridThemeTokens,
   type GroupConfig,
+  type OverflowMode,
   type RowKey,
 } from "../core";
 import { getValueByPath, isFunction, isObject, isRowKey, isString } from "../core/utils";
 import { createGrid } from "../dom";
-import { createVuePortalPool, type VuePortalPool } from "./portal";
+import { createVuePortalPool, VuePortalLayer, type VuePortalPool } from "./portal";
 import { UTableApi } from "./tableApi";
 import type { UTableProps, VueColumnDef } from "./types";
 
@@ -71,6 +74,7 @@ function convertVueColumns<Row>(
   cols: readonly VueColumnDef<Row>[],
   portalPool: VuePortalPool,
   slots: Slots,
+  tooltipPortalPool: VuePortalPool,
 ): ColumnDef<Row>[] {
   const result: ColumnDef<Row>[] = [];
   for (let i = 0; i < cols.length; i++) {
@@ -96,8 +100,17 @@ function convertVueColumns<Row>(
       }
     }
 
+    if (!next.tooltipRenderer) {
+      const tipKeys: string[] = [`${raw.id}_tooltip`];
+      if (raw.field && raw.field !== raw.id) tipKeys.push(`${raw.field}_tooltip`);
+      const tooltipFn = resolveSlotFn(slots, colSlots?.tooltip, tipKeys);
+      if (tooltipFn) {
+        next.tooltipRenderer = tooltipPortalPool.createAdapter(tooltipFn);
+      }
+    }
+
     if (children && children.length > 0) {
-      next.children = convertVueColumns(children, portalPool, slots);
+      next.children = convertVueColumns(children, portalPool, slots, tooltipPortalPool);
     }
     result.push(next);
   }
@@ -170,6 +183,23 @@ export const UTable = defineComponent({
       default: undefined,
     },
     loading: { type: Boolean, default: undefined },
+    showOverflow: {
+      type: [Boolean, String] as PropType<OverflowMode>,
+      default: undefined,
+    },
+    showHeaderOverflow: {
+      type: [Boolean, String] as PropType<OverflowMode>,
+      default: undefined,
+    },
+    tooltip: {
+      type: [Boolean, Object] as PropType<boolean | CellTooltipConfig<Record<string, unknown>>>,
+      default: undefined,
+    },
+    popupContainer: {
+      type: [Object, Function] as PropType<GridOptions<Record<string, unknown>>["popupContainer"]>,
+      default: undefined,
+    },
+    popupZIndex: { type: Number, default: undefined },
     pinnedTopRows: {
       type: Array as PropType<Record<string, unknown>[]>,
       default: undefined,
@@ -205,6 +235,7 @@ export const UTable = defineComponent({
   setup(props, { attrs, emit, expose, slots }) {
     const hostEl = ref<HTMLDivElement | null>(null);
     const portalPool = createVuePortalPool();
+    const tooltipPortalPool = createVuePortalPool();
     const activeApi = props.tableApi ?? new UTableApi<Record<string, unknown>>();
     provide(UTABLE_CONTEXT_KEY, activeApi);
 
@@ -232,6 +263,11 @@ export const UTable = defineComponent({
       if (props.grouping !== undefined) merged.grouping = props.grouping;
       if (props.locale !== undefined) merged.locale = props.locale;
       if (props.loading !== undefined) merged.loading = props.loading;
+      if (props.showOverflow !== undefined) merged.showOverflow = props.showOverflow;
+      if (props.showHeaderOverflow !== undefined) merged.showHeaderOverflow = props.showHeaderOverflow;
+      if (props.tooltip !== undefined) merged.tooltip = props.tooltip;
+      if (props.popupContainer !== undefined) merged.popupContainer = props.popupContainer;
+      if (props.popupZIndex !== undefined) merged.popupZIndex = props.popupZIndex;
       if (props.pinnedTopRows !== undefined) merged.pinnedTopRows = props.pinnedTopRows;
       if (props.pinnedBottomRows !== undefined) merged.pinnedBottomRows = props.pinnedBottomRows;
       return merged;
@@ -277,7 +313,7 @@ export const UTable = defineComponent({
       } = opts;
 
       const vueCols = rawCols ? toValue(rawCols) : [];
-      const columns = convertVueColumns(vueCols, portalPool, slots);
+      const columns = convertVueColumns(vueCols, portalPool, slots, tooltipPortalPool);
 
       const expandSlot = slots.expand ?? slots["expand-content"];
       let expandable = restOpts.expandable;
@@ -346,6 +382,22 @@ export const UTable = defineComponent({
           }>((p) => emptySlot(p as unknown as Record<string, unknown>))
         : restOpts.emptyRenderer;
 
+      const tooltipSlot = slots.tooltip;
+      let tooltip = restOpts.tooltip;
+      if (tooltipSlot && tooltip !== false) {
+        const baseTooltip: CellTooltipConfig<Record<string, unknown>> = isObject(tooltip)
+          ? tooltip
+          : {};
+        if (!baseTooltip.renderer) {
+          tooltip = {
+            ...baseTooltip,
+            renderer: tooltipPortalPool.createAdapter<CellTooltipRenderParams<Record<string, unknown>>>(
+              (p) => tooltipSlot(p as unknown as Record<string, unknown>),
+            ),
+          };
+        }
+      }
+
       return {
         ...restOpts,
         columns,
@@ -354,6 +406,7 @@ export const UTable = defineComponent({
         loading: Boolean(opts.loading ?? activeApi.loading.value),
         expandable,
         emptyRenderer,
+        tooltip,
         getRowBefore,
         getRowAfter,
       };
@@ -394,7 +447,7 @@ export const UTable = defineComponent({
           if (!grid) return;
           if (patch.columns !== undefined) {
             const cols = toValue(patch.columns);
-            grid.setColumns(convertVueColumns(cols, portalPool, slots));
+            grid.setColumns(convertVueColumns(cols, portalPool, slots, tooltipPortalPool));
           }
           if (patch.data !== undefined) {
             grid.setData(toValue(patch.data));
@@ -440,7 +493,7 @@ export const UTable = defineComponent({
           }
         },
         setColumns(cols) {
-          grid?.setColumns(convertVueColumns(cols, portalPool, slots));
+          grid?.setColumns(convertVueColumns(cols, portalPool, slots, tooltipPortalPool));
         },
       });
 
@@ -468,7 +521,7 @@ export const UTable = defineComponent({
       },
       (nextCols) => {
         if (!grid || !nextCols) return;
-        grid.setColumns(convertVueColumns(nextCols, portalPool, slots));
+        grid.setColumns(convertVueColumns(nextCols, portalPool, slots, tooltipPortalPool));
       },
     );
 
@@ -583,6 +636,7 @@ export const UTable = defineComponent({
       grid?.destroy();
       grid = null;
       portalPool.clear();
+      tooltipPortalPool.clear();
     });
 
     expose({
@@ -594,7 +648,6 @@ export const UTable = defineComponent({
       const mergedOpts = getMergedOptions();
       const fillHeight = mergedOpts.height === undefined;
       const themeVal = mergedOpts.theme ?? activeApi.state.value.theme ?? "light";
-      const portals = portalPool.renderPortals();
       return h(
         "div",
         {
@@ -623,7 +676,8 @@ export const UTable = defineComponent({
                 mergeLocale(mergedOpts.locale).loadingText,
               )
             : null,
-          ...portals,
+          h(VuePortalLayer, { pool: portalPool }),
+          h(VuePortalLayer, { pool: tooltipPortalPool }),
         ],
       );
     };

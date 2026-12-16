@@ -7,10 +7,12 @@ import type {
   SpanMethod,
 } from "../core";
 import type { CellRenderBridge } from "./CellPool";
+import { supportsBlockAlignContent } from "./gridHelpers";
 import type { RenderEntry } from "./RowPool";
 
 interface SpanSlot<Row> {
   el: HTMLDivElement;
+  textEl: HTMLSpanElement | null;
   textNode: Text | null;
   lastText: string;
   lastKey: string;
@@ -86,6 +88,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
     parent.appendChild(el);
     return {
       el,
+      textEl: null,
       textNode: null,
       lastText: "",
       lastKey: "",
@@ -101,6 +104,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       slot.mountedAdapter = null;
       slot.mountedKey = null;
       slot.el.textContent = "";
+      slot.textEl = null;
       slot.textNode = null;
       slot.lastText = "";
     }
@@ -292,11 +296,24 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
             slot.el.style.height = `${spanHeight}px`;
           }
 
+          const useBlockEllipsis = supportsBlockAlignContent();
           let cls = "ut-cell ut-span-cell";
           if (col.def.align === "center") cls += " is-align-center";
           else if (col.def.align === "right") cls += " is-align-right";
-          if (col.def.wrap) cls += " ut-cell--wrap";
+          const overflowMode = bridge.getCellOverflowMode
+            ? bridge.getCellOverflowMode(col)
+            : col.def.wrap
+              ? "none"
+              : "tooltip";
+          if (overflowMode === "none") {
+            cls += " ut-cell--wrap";
+          } else if (useBlockEllipsis && !col.def.cellRenderer) {
+            cls += " ut-cell--text";
+          }
           if (slot.el.className !== cls) slot.el.className = cls;
+          slot.el.dataset.colId = col.colId;
+          slot.el.dataset.rowIndex = String(r);
+          slot.el.dataset.rowKey = String(rowKey);
 
           const rawVal = col.def.field ? getValueByPath(row, col.def.field) : undefined;
           const renderer = col.def.cellRenderer;
@@ -334,9 +351,33 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
               : rawVal === null || rawVal === undefined
                 ? ""
                 : String(rawVal);
-            if (!slot.textNode) {
-              slot.textNode = document.createTextNode(text);
-              slot.el.appendChild(slot.textNode);
+            if (useBlockEllipsis) {
+              if (slot.textEl) {
+                slot.textEl.remove();
+                slot.textEl = null;
+                slot.textNode = null;
+                slot.lastText = "";
+              }
+              if (!slot.textNode || slot.textNode.parentNode !== slot.el) {
+                slot.textNode?.remove();
+                const tn = document.createTextNode(text);
+                slot.el.appendChild(tn);
+                slot.textNode = tn;
+                slot.lastText = text;
+              } else if (slot.lastText !== text) {
+                slot.textNode.nodeValue = text;
+                slot.lastText = text;
+              }
+            } else if (!slot.textEl || slot.textEl.parentNode !== slot.el || !slot.textNode) {
+              slot.textEl?.remove();
+              slot.textNode?.remove();
+              const span = document.createElement("span");
+              span.className = "ut-cell-text";
+              const tn = document.createTextNode(text);
+              span.appendChild(tn);
+              slot.el.appendChild(span);
+              slot.textEl = span;
+              slot.textNode = tn;
               slot.lastText = text;
             } else if (slot.lastText !== text) {
               slot.textNode.nodeValue = text;

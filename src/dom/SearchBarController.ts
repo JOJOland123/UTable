@@ -10,7 +10,8 @@ export interface SearchBarControllerOptions {
   rootEl: HTMLElement;
   getConfig: () => boolean | SearchConfig | undefined;
   getLocale?: () => GridLocale;
-  onSearch: (query: string, caseSensitive: boolean) => SearchResult;
+  getRowCount?: () => number;
+  onSearch: (query: string, caseSensitive: boolean) => SearchResult | void;
   onNext: () => SearchResult;
   onPrev: () => SearchResult;
   onReplaceActive: (replacement: string) => void;
@@ -35,10 +36,26 @@ export class SearchBarController {
   private caseSensitive = false;
   private showReplace = false;
   private openState = false;
+  private debounceTimer: number | null = null;
   private destroyed = false;
 
   constructor(options: SearchBarControllerOptions) {
     this.opts = options;
+  }
+
+  private clearDebounceTimer(): void {
+    if (this.debounceTimer !== null) {
+      window.clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+  }
+
+  private triggerSearchNow(query: string): void {
+    this.clearDebounceTimer();
+    const res = this.opts.onSearch(query, this.caseSensitive);
+    if (res) {
+      this.syncResult(res);
+    }
   }
 
   private getAllowReplace(): boolean {
@@ -76,8 +93,17 @@ export class SearchBarController {
     input.placeholder = loc.searchPlaceholder;
     input.setAttribute("aria-label", "表内查找关键词");
     input.addEventListener("input", () => {
-      const res = this.opts.onSearch(input.value, this.caseSensitive);
-      this.syncResult(res);
+      const count = this.opts.getRowCount?.() ?? 0;
+      if (count > 2000) {
+        this.clearDebounceTimer();
+        this.debounceTimer = window.setTimeout(() => {
+          this.debounceTimer = null;
+          if (this.destroyed || !this.openState) return;
+          this.triggerSearchNow(input.value);
+        }, 120);
+        return;
+      }
+      this.triggerSearchNow(input.value);
     });
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
@@ -99,8 +125,7 @@ export class SearchBarController {
       e.stopPropagation();
       this.caseSensitive = !this.caseSensitive;
       caseBtn.classList.toggle("is-active", this.caseSensitive);
-      const res = this.opts.onSearch(input.value, this.caseSensitive);
-      this.syncResult(res);
+      this.triggerSearchNow(input.value);
     });
 
     const counter = document.createElement("span");
@@ -221,11 +246,9 @@ export class SearchBarController {
 
     if (initialQuery !== undefined) {
       this.queryInput.value = initialQuery;
-      const res = this.opts.onSearch(initialQuery, this.caseSensitive);
-      this.syncResult(res);
+      this.triggerSearchNow(initialQuery);
     } else if (this.queryInput.value.trim()) {
-      const res = this.opts.onSearch(this.queryInput.value, this.caseSensitive);
-      this.syncResult(res);
+      this.triggerSearchNow(this.queryInput.value);
     }
     this.queryInput.focus();
     this.queryInput.select();
@@ -233,6 +256,7 @@ export class SearchBarController {
 
   /** 关闭查找浮条 */
   close(): void {
+    this.clearDebounceTimer();
     if (!this.openState) return;
     this.openState = false;
     if (this.barEl) this.barEl.hidden = true;
@@ -266,6 +290,7 @@ export class SearchBarController {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.clearDebounceTimer();
     this.openState = false;
     this.barEl?.remove();
     this.barEl = null;

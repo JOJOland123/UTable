@@ -17,7 +17,7 @@ import { createVueMountAdapter } from "../src/vue";
 
 describe("UTable scaffold exports", () => {
   it("exports consistent version across root and core subpaths", () => {
-    expect(UTABLE_VERSION).toBe("0.0.0");
+    expect(UTABLE_VERSION).toBe("0.1.0");
     expect(CORE_VERSION).toBe(UTABLE_VERSION);
   });
 

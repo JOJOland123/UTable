@@ -1,8 +1,11 @@
 import type { GridTheme } from "../core";
+import { attachPopupLayer, type PopupLayerOptions } from "./popupLayer";
 
 export interface ErrorTooltipControllerOptions {
+  rootEl: HTMLElement;
   bodyEl: HTMLElement;
   getTheme: () => GridTheme;
+  getPopupLayerOptions?: () => PopupLayerOptions;
 }
 
 /**
@@ -12,16 +15,20 @@ export interface ErrorTooltipControllerOptions {
  * - 零逐格监听开销，滚屏/失焦/销毁自动隐藏与回收。
  */
 export class ErrorTooltipController {
+  private readonly rootEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
   private readonly getTheme: () => GridTheme;
+  private readonly getPopupLayerOptions?: () => PopupLayerOptions;
   private tooltipEl: HTMLDivElement | null = null;
   private activeAnchor: HTMLElement | null = null;
   private activeMsg = "";
   private destroyed = false;
 
   constructor(options: ErrorTooltipControllerOptions) {
+    this.rootEl = options.rootEl;
     this.bodyEl = options.bodyEl;
     this.getTheme = options.getTheme;
+    this.getPopupLayerOptions = options.getPopupLayerOptions;
     this.bodyEl.addEventListener("pointerover", this.handlePointerOver);
     this.bodyEl.addEventListener("pointerout", this.handlePointerOut);
     this.bodyEl.addEventListener("focusin", this.handleFocusIn);
@@ -34,9 +41,15 @@ export class ErrorTooltipController {
       el.className = "ut-error-tooltip";
       el.setAttribute("role", "tooltip");
       el.hidden = true;
-      document.body.appendChild(el);
       this.tooltipEl = el;
     }
+    attachPopupLayer(
+      this.tooltipEl,
+      this.rootEl,
+      this.getPopupLayerOptions?.(),
+      10080,
+      80,
+    );
     return this.tooltipEl;
   }
 

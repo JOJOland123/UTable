@@ -11,6 +11,7 @@ import {
   type StatusBarConfig,
   type UndoRedoConfig,
 } from "../core";
+import { attachPopupLayer } from "../dom/popupLayer";
 
 export type { GridPlugin, GridPluginContext } from "../core";
 
@@ -415,9 +416,10 @@ export function createColumnSettingsPlugin<Row = Record<string, unknown>>(
           const list = document.createElement("div");
           list.className = "ut-col-settings-list";
           popoverEl.append(head, list);
-          document.body.appendChild(popoverEl);
         }
 
+        const hostRoot = bar.closest<HTMLElement>(".ut-root") ?? bar;
+        attachPopupLayer(popoverEl, hostRoot, undefined, 10060, 60);
         popoverEl.dataset.theme = ctx.grid.getTheme();
         buildList();
         popoverEl.hidden = false;

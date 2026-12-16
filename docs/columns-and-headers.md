@@ -14,11 +14,20 @@ UTable 基于 `ColumnModel` 实现单列与超宽表（500+ 列）横向二分�
 | `width` / `minWidth` / `maxWidth` | `number` | 列宽与最小/最大边界限制 |
 | `flex` | `number` | 视口有富余宽度时的弹性分配权重 |
 | `fixed` | `"left" \| "right" \| null` | 左右固定列配置（视口过窄时自适应降级防锁死） |
-| `align` | `"left" \| "center" \| "right"` | 对齐方式 |
-| `type` | `"checkbox" \| "radio" \| "seq" \| "expand" \| "drag"` | 内置功能列 |
-| `wrap` | `boolean` | 单元格是否自动换行（默认单行省略，自动参与动态行高撑开） |
+| `align` | `"left" \| "center" \| "right"` | 对齐方式（内置功能列默认居中） |
+| `type` | `"checkbox" \| "radio" \| "expand" \| "drag" \| "seq"` | 内置功能列（见第 1.1 节 `seq` 序号列） |
+| `seqStartIndex` | `number` | 仅 `type: "seq"` 生效，序号起始值（默认 `1`，后端分页可传 `(page - 1) * pageSize + 1`） |
+| `showOverflow` | `boolean \| "ellipsis" \| "tooltip"` | 列级溢出策略（`false` 折行、`"ellipsis"` 仅省略、`true`/`"tooltip"` 省略并弹窗） |
+| `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip"` | 表头标题溢出策略 |
+| `wrap` | `boolean` | 兼容旧配置：等价于 `showOverflow: false` |
 | `resizable` / `draggable` | `boolean` | 是否允许拖拽调宽 / 表头拖拽调序 |
-| `hidden` | `boolean` | 是否隐藏该列 |
+| `visible` | `boolean` | 是否隐藏/显示该列（默认 `true`） |
+
+### 1.1 内置序号列 (`type: "seq"`)
+
+- 仅需配置 `{ id: "seq", type: "seq", title: "#" }` 即可渲染内置序号列，未指定 `title` 时自动回退为 `"#"`，未指定 `width` 时自动采用紧凑宽度 `56px`（且不参与空白弹性拉伸），内容默认居中与等宽数字展示。
+- 序号按当前展示视图的 `dataIndex + (seqStartIndex ?? 1)` 计算；若接入服务端分页，直接传入 `seqStartIndex: (page - 1) * pageSize + 1` 即可跨页连号。
+- 支持自定义 `formatter`（收到 `{ value: seqNum, row, rowIndex }`）、原生 `cellRenderer` 或 Vue `slots.default`，且会自动忽略排序/搜索/粘贴覆盖；在置顶行与表尾汇总行中默认显示空串（若配置了列级 `summary` 则正常输出汇总结果）。
 
 ## 2. 多级分组表头 (`children`)
 

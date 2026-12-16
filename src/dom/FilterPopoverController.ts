@@ -9,6 +9,7 @@ import {
   type GridLocale,
   type ResolvedColumn,
 } from "../core";
+import { attachPopupLayer, type PopupLayerOptions } from "./popupLayer";
 
 export interface FilterPopoverControllerOptions<Row> {
   rootEl: HTMLElement;
@@ -16,6 +17,7 @@ export interface FilterPopoverControllerOptions<Row> {
   getFilterValue: (colId: string) => ColumnFilterValue | undefined;
   getDistinctOptions: (col: ResolvedColumn<Row>) => ColumnFilterOption[];
   getLocale?: () => GridLocale;
+  getPopupLayerOptions?: () => PopupLayerOptions;
   onApply: (colId: string, value: ColumnFilterValue | null) => void;
 }
 
@@ -310,15 +312,22 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
   }
 
   private ensureMounted(): void {
-    if (this.popoverEl) return;
-    const el = document.createElement("div");
-    el.className = "ut-filter-popover";
-    el.hidden = true;
-    document.body.appendChild(el);
-    this.popoverEl = el;
-    document.addEventListener("pointerdown", this.handleDocumentPointerDown, true);
-    document.addEventListener("keydown", this.handleDocumentKeyDown);
-    window.addEventListener("resize", this.close);
+    if (!this.popoverEl) {
+      const el = document.createElement("div");
+      el.className = "ut-filter-popover";
+      el.hidden = true;
+      this.popoverEl = el;
+      document.addEventListener("pointerdown", this.handleDocumentPointerDown, true);
+      document.addEventListener("keydown", this.handleDocumentKeyDown);
+      window.addEventListener("resize", this.close);
+    }
+    attachPopupLayer(
+      this.popoverEl,
+      this.opts.rootEl,
+      this.opts.getPopupLayerOptions?.(),
+      10060,
+      60,
+    );
   }
 
   private readonly handleDocumentPointerDown = (event: PointerEvent): void => {
