@@ -298,4 +298,41 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     expect(row0Custom.textContent?.trim()).toBe("NO.11");
     expect(row1Custom.textContent?.trim()).toBe("NO.12");
   });
+
+  it("supports height: 'auto' expansion and reactive showHeader / setShowHeader in Vue useTable", async () => {
+    const columns: VueColumnDef<EmployeeRow>[] = [
+      { id: "seq", type: "seq", title: "#", width: 50 },
+      { id: "name", field: "name", title: "姓名", width: 120 },
+      { id: "role", field: "role", title: "角色", width: 120 },
+    ];
+
+    const [Table, tableApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      rowHeight: 42,
+      height: "auto",
+      showHeader: false,
+      columns,
+      data: [
+        { id: 1, name: "张伟", role: "架构师" },
+        { id: 2, name: "李娜", role: "前端" },
+        { id: 3, name: "王五", role: "全栈" },
+      ],
+    });
+
+    const { host } = mountVue(() => createApp({ render: () => h(Table) }));
+    await nextTick();
+    await nextTick();
+
+    const rootEl = host.querySelector<HTMLElement>(".ut-root")!;
+    const headerEl = host.querySelector<HTMLElement>(".ut-header")!;
+    const bodyEl = host.querySelector<HTMLElement>(".ut-body")!;
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(true);
+    expect(headerEl.style.display).toBe("none");
+    expect(bodyEl.style.height).toBe("126px");
+
+    tableApi.setShowHeader(true);
+    await nextTick();
+    expect(headerEl.style.display).toBe("");
+    expect(rootEl.classList.contains("ut-no-header")).toBe(false);
+  });
 });

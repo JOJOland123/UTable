@@ -140,70 +140,97 @@ function buildRowKeyResolver<Row>(
 export const UTable = defineComponent({
   name: "UTable",
   props: {
+    /** 由 useTable / UseTable 传入的控制器实例 */
     tableApi: {
       type: Object as PropType<UTableApi<Record<string, unknown>>>,
       default: undefined,
     },
+    /** 表格数据源（支持数组、Ref 或 Getter） */
     data: {
       type: [Array, Object, Function] as PropType<UTableProps<Record<string, unknown>>["data"]>,
       default: undefined,
     },
+    /** 列配置列表（支持数组、Ref 或 Getter） */
     columns: {
       type: [Array, Object, Function] as PropType<UTableProps<Record<string, unknown>>["columns"]>,
       default: undefined,
     },
+    /** 行主键字段名（支持点路径如 'meta.uid'） */
     rowKey: { type: String, default: undefined },
+    /** 自定义行主键提取函数（优先级高于 rowKey） */
     getRowKey: {
       type: Function as PropType<UTableProps<Record<string, unknown>>["getRowKey"]>,
       default: undefined,
     },
+    /** 容器高度（固定像素，或 "auto" 随内容撑开并启用外层视口虚拟滚动） */
     height: { type: [Number, String] as PropType<number | "auto">, default: undefined },
+    /** 主题外观模式 */
     theme: { type: String as PropType<"light" | "dark">, default: undefined },
+    /** 表格行高与内边距密度预设 */
     density: {
       type: String as PropType<GridDensity>,
       default: undefined,
     },
+    /** 自定义 CSS 主题变量令牌覆盖 */
     themeTokens: {
       type: Object as PropType<GridThemeTokens>,
       default: undefined,
     },
+    /** 是否开启斑马纹交替行背景 */
     stripe: { type: Boolean, default: undefined },
+    /** 边框显示模式 */
     border: {
       type: String as PropType<"full" | "inner" | "outer" | "none">,
       default: undefined,
     },
+    /** 鼠标悬停单元格时是否高亮十字行列引导线 */
     highlightCrosshair: { type: Boolean, default: undefined },
+    /** 横向悬浮滚动条挂载位置（底部或紧贴表头上方） */
     scrollbarXPosition: { type: String as PropType<"bottom" | "top">, default: undefined },
+    /** 多级数据分组与聚合配置 */
     grouping: {
       type: Object as PropType<GroupConfig<Record<string, unknown>>>,
       default: undefined,
     },
+    /** 国际化文本覆写配置 */
     locale: {
       type: Object as PropType<Partial<GridLocale>>,
       default: undefined,
     },
+    /** 是否显示内置加载遮罩状态 */
     loading: { type: Boolean, default: undefined },
+    /** 全局表体单元格内容溢出裁剪与 Tooltip 触发模式 */
     showOverflow: {
       type: [Boolean, String] as PropType<OverflowMode>,
       default: undefined,
     },
+    /** 全局表头单元格内容溢出裁剪与 Tooltip 触发模式 */
     showHeaderOverflow: {
       type: [Boolean, String] as PropType<OverflowMode>,
       default: undefined,
     },
+    /** 是否显示表头区域 */
+    showHeader: { type: Boolean, default: undefined },
+    /** 无固定列宽总和不足容器时是否自动按比例平分撑满剩余宽度 */
+    fit: { type: Boolean, default: undefined },
+    /** 全局 Tooltip 浮层开关或样式/延时/内容配置 */
     tooltip: {
       type: [Boolean, Object] as PropType<boolean | CellTooltipConfig<Record<string, unknown>>>,
       default: undefined,
     },
+    /** 浮层（Tooltip/筛选/菜单/校验气泡）自定义挂载容器 */
     popupContainer: {
       type: [Object, Function] as PropType<GridOptions<Record<string, unknown>>["popupContainer"]>,
       default: undefined,
     },
+    /** 浮层基础层级 z-index 覆盖值 */
     popupZIndex: { type: Number, default: undefined },
+    /** 顶部固定（置顶）行数据 */
     pinnedTopRows: {
       type: Array as PropType<Record<string, unknown>[]>,
       default: undefined,
     },
+    /** 底部固定（置底）行数据 */
     pinnedBottomRows: {
       type: Array as PropType<Record<string, unknown>[]>,
       default: undefined,
@@ -265,6 +292,8 @@ export const UTable = defineComponent({
       if (props.loading !== undefined) merged.loading = props.loading;
       if (props.showOverflow !== undefined) merged.showOverflow = props.showOverflow;
       if (props.showHeaderOverflow !== undefined) merged.showHeaderOverflow = props.showHeaderOverflow;
+      if (props.showHeader !== undefined) merged.showHeader = props.showHeader;
+      if (props.fit !== undefined) merged.fit = props.fit;
       if (props.tooltip !== undefined) merged.tooltip = props.tooltip;
       if (props.popupContainer !== undefined) merged.popupContainer = props.popupContainer;
       if (props.popupZIndex !== undefined) merged.popupZIndex = props.popupZIndex;
@@ -467,6 +496,9 @@ export const UTable = defineComponent({
           if ("height" in patch) {
             grid.setHeight(patch.height);
           }
+          if (patch.showHeader !== undefined) {
+            grid.setShowHeader(patch.showHeader);
+          }
           if (patch.stripe !== undefined) {
             grid.setStripe(patch.stripe);
           }
@@ -554,6 +586,14 @@ export const UTable = defineComponent({
       (nextHeight) => {
         if (!grid) return;
         grid.setHeight(nextHeight);
+      },
+    );
+
+    watch(
+      () => props.showHeader,
+      (nextShowHeader) => {
+        if (!grid || nextShowHeader === undefined) return;
+        grid.setShowHeader(nextShowHeader);
       },
     );
 

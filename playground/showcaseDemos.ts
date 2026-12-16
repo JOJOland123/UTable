@@ -2195,25 +2195,32 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
   {
     id: "focus-expand-sticky",
     category: "interaction",
-    title: "窄列原地放大 · 整页吸顶滚动 · 行高拖拽",
-    badge: "窄列与吸顶",
-    summary: "点击只读窄列/聚焦狭小输入框原地展开查看编辑（上下行 0 跳动）；同时演示外层滚动容器整页吸顶 (`stickyHeader`) 与手动拖拽行高 (`rowResizable`)。",
-    tips: ["点击或输入窄列「工作简介」「姓名」观察原地真放大", "向下滚动外层虚线容器验证表头吸顶与横向滚动条吸底停靠", "拖住行底边拉高单行行高"],
+    title: "自适应高整页吸顶 (stickyHeader) · 隐藏表头 · 窄列放大",
+    badge: "吸顶与无表头",
+    summary: "表格不设固定高度 (`height: 'auto'`)，随行数/换行/行高拖拽自动撑大，外层容器滚动时表头与横滚条自动粘性贴边；同时支持 `showHeader: false` 动态隐藏表头与点击窄列原地放大。",
+    tips: [
+      "不设置固定像素高度（height: 'auto'），追加行或行高自适应时表格整体自然撑高、无内层竖滚条",
+      "向下滚动外层虚线容器验证表头自动吸顶且横向滚动条吸底停靠",
+      "支持一键切换隐藏/显示表头（grid.setShowHeader）及切换定高模式对比",
+    ],
     code: `createGrid(mountEl, {
-  height: 760,
+  height: "auto", // 不指定固定高度，随数据/动态行高自动撑大
+  showHeader: true, // 可传 false 或 grid.setShowHeader(false) 隐藏表头
   focusExpand: { minWidth: 320 },
   rowResizable: true,
   stickyHeader: { scrollContainer: outerScrollEl, rememberScrollKey: "demo-sticky" },
 });`,
     mount(ctx) {
       let theme = ctx.theme;
-      const rows = buildPersonRows(24);
+      let showHeader = true;
+      let autoHeight = true;
+      let rows = buildPersonRows(24);
 
       const outerHost = document.createElement("div");
       outerHost.className = "gal-sticky-host";
       const hint = document.createElement("div");
       hint.className = "gal-sticky-banner";
-      hint.textContent = "外层滚动容器（stickyHeader + rememberScrollKey）：向下滚动此框，观察表头自动吸顶且横向滚动条贴底停靠，不透行不跳动。";
+      hint.textContent = "外层滚动容器（height: 'auto' + stickyHeader）：表格高度随内容自动撑大，滚动外层即可见表头吸顶与横滚条吸底。";
       const gridMount = document.createElement("div");
       outerHost.append(hint, gridMount);
       ctx.stageEl.appendChild(outerHost);
@@ -2240,8 +2247,9 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
         ],
         data: rows,
         rowKey: "id",
-        height: 820,
-        rowHeight: 68,
+        height: "auto",
+        showHeader,
+        rowHeight: 64,
         theme,
         stripe: true,
         focusExpand: { minWidth: 300 },
@@ -2254,13 +2262,34 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
         },
       });
       grid.on("row-resize", ({ rowKey, height }) => {
-        ctx.log(`row-resize -> #${String(rowKey)} 行高调整为 ${height}px`);
+        ctx.log(`row-resize -> #${String(rowKey)} 行高调整为 ${height}px（容器同步自适应撑大）`);
       });
       ctx.updateMetrics({ rows: rows.length, cols: 9, initMs: Math.round((performance.now() - t0) * 10) / 10 });
 
       addButton(ctx.toolbarEl, "外层滚动至中部 (验证吸顶)", () => {
-        outerHost.scrollTo({ top: 260, behavior: "smooth" });
-        ctx.log("外层容器滚动至 260px -> 表头与吸底滚动条已锁定可视区边界");
+        outerHost.scrollTo({ top: 320, behavior: "smooth" });
+        ctx.log("外层容器滚动至 320px -> 表头与吸底滚动条已锁定可视区边界");
+      }, { primary: true });
+      addButton(ctx.toolbarEl, "隐藏 / 显示表头", () => {
+        showHeader = !showHeader;
+        grid.setShowHeader(showHeader);
+        ctx.log(`showHeader 已切换为：${showHeader}`);
+      });
+      addButton(ctx.toolbarEl, "切换 height: auto / 420px", () => {
+        autoHeight = !autoHeight;
+        grid.setHeight(autoHeight ? "auto" : 420);
+        ctx.log(`height 已切换为：${autoHeight ? '"auto"（随内容撑大）' : "420px（定高内滚）"}`);
+      });
+      addButton(ctx.toolbarEl, "+ 追加 15 行 (自动撑高)", () => {
+        const extra = buildPersonRows(15).map((r, i) => ({
+          ...r,
+          id: 9000 + rows.length + i,
+          employeeNo: `EMP${9000 + rows.length + i}`,
+        }));
+        rows = [...rows, ...extra];
+        grid.applyTransaction({ add: extra });
+        ctx.updateMetrics({ rows: rows.length });
+        ctx.log(`已追加 15 行（共 ${rows.length} 行），外层滚动高度自动增长`);
       });
       addButton(ctx.toolbarEl, "回到顶部", () => {
         outerHost.scrollTo({ top: 0, behavior: "smooth" });

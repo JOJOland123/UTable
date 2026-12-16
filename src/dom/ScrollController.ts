@@ -2,28 +2,39 @@ import { isFunction, isObject, type StickyHeaderConfig } from "../core";
 
 const scrollMemoryStore = new Map<string, { scrollTop: number; scrollLeft: number }>();
 
+export interface AutoViewportWindow {
+  /** 表体可视切片起始逻辑 Y（相对于 .ut-body 顶部，px） */
+  top: number;
+  /** 表体可视切片高度（px） */
+  height: number;
+  /** 表体是否与可视视口相交（含缓冲边距） */
+  inViewport: boolean;
+}
+
 export interface ScrollControllerOptions {
   rootEl: HTMLElement;
+  bodyEl: HTMLElement;
   headerEl: HTMLElement;
   pinnedTopEl: HTMLElement;
   stickyGroupEl: HTMLElement;
   getStickyHeaderConfig: () => boolean | StickyHeaderConfig | undefined;
+  isAutoHeightMode: () => boolean;
   getScrollbarXBottomStickyTarget?: () => HTMLElement | null;
   getScrollbarXPosition: () => "bottom" | "top";
   getHeaderHeight: () => number;
   getPinnedTopHeight: () => number;
   onAfterStickySync?: () => void;
+  onExternalViewportChange?: (autoWindow: AutoViewportWindow) => void;
 }
+
+const AUTO_VIEWPORT_BUFFER_PX = 320;
 
 function findScrollableAncestor(el: HTMLElement): HTMLElement | Window {
   let cur: HTMLElement | null = el.parentElement;
   while (cur && cur !== document.documentElement && cur !== document.body) {
     const style = window.getComputedStyle(cur);
     const overflowY = style.overflowY;
-    if (
-      (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") &&
-      cur.scrollHeight > cur.clientHeight + 1
-    ) {
+    if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
       return cur;
     }
     cur = cur.parentElement;
@@ -31,43 +42,89 @@ function findScrollableAncestor(el: HTMLElement): HTMLElement | Window {
   return window;
 }
 
+function collectClipAncestors(
+  rootEl: HTMLElement,
+  explicitHost?: HTMLElement | Window | null,
+): HTMLElement[] {
+  const list: HTMLElement[] = [];
+  let cur: HTMLElement | null = rootEl.parentElement;
+  while (cur && cur !== document.documentElement && cur !== document.body) {
+    const style = window.getComputedStyle(cur);
+    const overflowY = style.overflowY;
+    if (
+      overflowY === "auto" ||
+      overflowY === "scroll" ||
+      overflowY === "overlay" ||
+      overflowY === "hidden" ||
+      overflowY === "clip"
+    ) {
+      list.push(cur);
+    }
+    cur = cur.parentElement;
+  }
+  if (
+    explicitHost &&
+    explicitHost !== window &&
+    explicitHost !== document.documentElement &&
+    explicitHost !== document.body &&
+    explicitHost instanceof HTMLElement &&
+    !list.includes(explicitHost) &&
+    explicitHost.contains(rootEl)
+  ) {
+    list.push(explicitHost);
+  }
+  return list;
+}
+
 /**
- * 整页粘性表头与 KeepAlive/微前端缩放滚动控制器：
- * - 未开启 stickyHeader 时零外部监听开销；
- * - 支持外层滚动容器中表头与置顶行自动吸顶、吸底横向滚动条偏移，以及 CSS transform scale 补偿；
+ * 整页粘性表头、内容撑开外层视口虚拟化与微前端缩放滚动控制器：
+ * - 仅在开启 stickyHeader 或处于 height: "auto" 自适应撑开模式时绑定外层滚动监听，固定高度普通表零开销；
+ * - 支持外层滚动容器中表头与置顶行自动吸顶、吸底横向滚动条偏移，以及视口外行零挂载裁剪；
  * - 静态内存表持久化 `rememberScrollKey`，支持 KeepAlive 切页还原滚动位置。
  */
 export class ScrollController {
   private readonly rootEl: HTMLElement;
+  private readonly bodyEl: HTMLElement;
   private readonly headerEl: HTMLElement;
   private readonly pinnedTopEl: HTMLElement;
   private readonly stickyGroupEl: HTMLElement;
   private readonly getStickyHeaderConfig: () => boolean | StickyHeaderConfig | undefined;
+  private readonly isAutoHeightMode: () => boolean;
   private readonly getScrollbarXPosition: () => "bottom" | "top";
   private readonly getHeaderHeight: () => number;
   private readonly getPinnedTopHeight: () => number;
   private readonly onAfterStickySync?: () => void;
+  private readonly onExternalViewportChange?: (autoWindow: AutoViewportWindow) => void;
 
   private scrollHost: HTMLElement | Window | null = null;
+  private clipAncestors: HTMLElement[] = [];
   private resizeObserver: ResizeObserver | null = null;
   private rafId: number | null = null;
+  private trackingBound = false;
+  private wasConnected = false;
   private lastStickyTop = 0;
   private lastBottomInset = 0;
+  private lastAutoWinTop: number | null = null;
+  private lastAutoWinHeight = 0;
+  private lastAutoInViewport = true;
   private destroyed = false;
 
   constructor(options: ScrollControllerOptions) {
     this.rootEl = options.rootEl;
+    this.bodyEl = options.bodyEl;
     this.headerEl = options.headerEl;
     this.pinnedTopEl = options.pinnedTopEl;
     this.stickyGroupEl = options.stickyGroupEl;
     this.getStickyHeaderConfig = options.getStickyHeaderConfig;
+    this.isAutoHeightMode = options.isAutoHeightMode;
     this.getScrollbarXPosition = options.getScrollbarXPosition;
     this.getHeaderHeight = options.getHeaderHeight;
     this.getPinnedTopHeight = options.getPinnedTopHeight;
     this.onAfterStickySync = options.onAfterStickySync;
+    this.onExternalViewportChange = options.onExternalViewportChange;
 
-    if (this.isStickyEnabled()) {
-      this.bindStickyHost();
+    if (this.shouldTrack()) {
+      this.bindTrackingHost();
     }
   }
 
@@ -85,13 +142,16 @@ export class ScrollController {
     return Boolean(this.getStickyHeaderConfig());
   }
 
+  private shouldTrack(): boolean {
+    return this.isStickyEnabled() || this.isAutoHeightMode();
+  }
+
   private getConfigObj(): StickyHeaderConfig {
     const raw = this.getStickyHeaderConfig();
     return isObject(raw) ? raw : {};
   }
 
-  /** 解析并绑定外层滚动宿主 */
-  private bindStickyHost(): void {
+  private resolveTargetHost(): HTMLElement | Window {
     const cfg = this.getConfigObj();
     let host: HTMLElement | Window | null = null;
     if (isFunction(cfg.scrollContainer)) {
@@ -102,20 +162,91 @@ export class ScrollController {
     if (!host) {
       host = findScrollableAncestor(this.rootEl);
     }
+    return host;
+  }
+
+  /** 解析并绑定外层滚动宿主与可视裁切祖先 */
+  private bindTrackingHost(): void {
+    if (this.trackingBound || this.destroyed) return;
+    const host = this.resolveTargetHost();
     this.scrollHost = host;
-    host.addEventListener("scroll", this.scheduleSync, { passive: true });
+    this.clipAncestors = collectClipAncestors(this.rootEl, host);
+    this.wasConnected = this.rootEl.isConnected;
+    host.addEventListener("scroll", this.handleHostScroll, { passive: true });
     if (host !== window) {
-      window.addEventListener("scroll", this.scheduleSync, { passive: true });
+      window.addEventListener("scroll", this.handleHostScroll, { passive: true });
     }
     window.addEventListener("resize", this.scheduleSync, { passive: true });
     if (typeof ResizeObserver !== "undefined") {
-      this.resizeObserver = new ResizeObserver(this.scheduleSync);
+      this.resizeObserver = new ResizeObserver(() => {
+        this.refreshAncestorsIfNeeded();
+        this.scheduleSync();
+      });
       this.resizeObserver.observe(this.rootEl);
       if (host instanceof HTMLElement) {
         this.resizeObserver.observe(host);
       }
     }
+    this.trackingBound = true;
   }
+
+  private unbindTrackingHost(): void {
+    if (!this.trackingBound) return;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    this.scrollHost?.removeEventListener("scroll", this.handleHostScroll);
+    window.removeEventListener("scroll", this.handleHostScroll);
+    window.removeEventListener("resize", this.scheduleSync);
+    this.scrollHost = null;
+    this.clipAncestors = [];
+    this.lastAutoWinTop = null;
+    this.trackingBound = false;
+  }
+
+  private refreshAncestorsIfNeeded(force = false): void {
+    if (this.destroyed || !this.trackingBound) return;
+    const connected = this.rootEl.isConnected;
+    if (!force && connected === this.wasConnected) return;
+    this.wasConnected = connected;
+    const nextHost = this.resolveTargetHost();
+    if (nextHost !== this.scrollHost) {
+      this.unbindTrackingHost();
+      this.bindTrackingHost();
+      return;
+    }
+    this.clipAncestors = collectClipAncestors(this.rootEl, nextHost);
+  }
+
+  /** 模式切换（如 height <-> auto / toggleMaximize）后动态启用或释放外层滚动监听 */
+  updateTrackingMode(): void {
+    if (this.destroyed) return;
+    const needed = this.shouldTrack();
+    if (needed && !this.trackingBound) {
+      this.bindTrackingHost();
+    } else if (!needed && this.trackingBound) {
+      this.unbindTrackingHost();
+      this.lastBottomInset = 0;
+      if (this.lastStickyTop !== 0) {
+        this.applyStickyTransform(0);
+      }
+    } else if (needed) {
+      this.lastAutoWinTop = null;
+      this.refreshAncestorsIfNeeded();
+    }
+  }
+
+  private readonly handleHostScroll = (): void => {
+    if (this.destroyed) return;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.syncSticky();
+  };
 
   private readonly scheduleSync = (): void => {
     if (this.destroyed || this.rafId !== null) return;
@@ -135,14 +266,15 @@ export class ScrollController {
     return this.lastBottomInset;
   }
 
-  /** 计算微前端或缩放容器导致的视觉/布局比例 */
-  getScaleFactors(): { scaleX: number; scaleY: number } {
+  private computeScaleFactorsFromRect(
+    rect: DOMRect,
+    ow: number,
+    oh: number,
+  ): { scaleX: number; scaleY: number } {
     const cfg = this.getConfigObj();
-    if (cfg.scaleCompat === false) return { scaleX: 1, scaleY: 1 };
-    const ow = this.rootEl.offsetWidth;
-    const oh = this.rootEl.offsetHeight;
-    if (ow <= 0 || oh <= 0) return { scaleX: 1, scaleY: 1 };
-    const rect = this.rootEl.getBoundingClientRect();
+    if (cfg.scaleCompat === false || ow <= 0 || oh <= 0) {
+      return { scaleX: 1, scaleY: 1 };
+    }
     const sx = rect.width > 0 ? rect.width / ow : 1;
     const sy = rect.height > 0 ? rect.height / oh : 1;
     return {
@@ -151,9 +283,169 @@ export class ScrollController {
     };
   }
 
-  /** 同步计算表头、置顶行与吸顶分组头位移 */
+  /** 计算微前端或缩放容器导致的视觉/布局比例 */
+  getScaleFactors(): { scaleX: number; scaleY: number } {
+    const cfg = this.getConfigObj();
+    if (cfg.scaleCompat === false) return { scaleX: 1, scaleY: 1 };
+    const ow = this.rootEl.offsetWidth;
+    const oh = this.rootEl.offsetHeight;
+    if (ow <= 0 || oh <= 0) return { scaleX: 1, scaleY: 1 };
+    return this.computeScaleFactorsFromRect(this.rootEl.getBoundingClientRect(), ow, oh);
+  }
+
+  private computeClipBounds(): {
+    top: number;
+    bottom: number;
+    hostTop: number;
+    hostBottom: number;
+  } {
+    const winH = typeof window !== "undefined" ? window.innerHeight || 768 : 768;
+    let top = 0;
+    let bottom = winH;
+    let hostTop = 0;
+    let hostBottom = winH;
+    let hostMeasured = false;
+
+    for (let i = 0; i < this.clipAncestors.length; i++) {
+      const el = this.clipAncestors[i]!;
+      const rect = el.getBoundingClientRect();
+      const innerTop = rect.top + el.clientTop;
+      const innerBottom = innerTop + el.clientHeight;
+      if (innerTop > top) top = innerTop;
+      if (innerBottom < bottom) bottom = innerBottom;
+      if (el === this.scrollHost) {
+        hostTop = innerTop;
+        hostBottom = Math.min(winH, innerBottom);
+        hostMeasured = true;
+      }
+    }
+
+    if (!hostMeasured && this.scrollHost && this.scrollHost !== window) {
+      const hostEl = this.scrollHost as HTMLElement;
+      const hRect = hostEl.getBoundingClientRect();
+      hostTop = hRect.top + hostEl.clientTop;
+      hostBottom = Math.min(winH, hostTop + hostEl.clientHeight);
+    }
+
+    return { top, bottom, hostTop, hostBottom };
+  }
+
+  private getStickyHeaderReserve(): number {
+    if (!this.isStickyEnabled()) return 0;
+    const cfg = this.getConfigObj();
+    return this.getHeaderHeight() + this.getPinnedTopHeight() + (cfg.offsetTop ?? 0);
+  }
+
+  private computeAutoViewportWindow(
+    totalVirtualHeight?: number,
+    clipBounds?: { top: number; bottom: number },
+    scaleYHint?: number,
+  ): AutoViewportWindow {
+    const clip = clipBounds ?? this.computeClipBounds();
+    if (clip.bottom <= clip.top) {
+      return { top: 0, height: 0, inViewport: false };
+    }
+
+    const bodyRect = this.bodyEl.getBoundingClientRect();
+    if (bodyRect.height <= 0) {
+      return {
+        top: 0,
+        height: Math.max(1, Math.round(clip.bottom - clip.top)),
+        inViewport: true,
+      };
+    }
+
+    let sy = scaleYHint ?? 1;
+    if (scaleYHint === undefined) {
+      const cfg = this.getConfigObj();
+      if (cfg.scaleCompat !== false) {
+        const oh = this.bodyEl.offsetHeight;
+        const rawSy = oh > 0 ? bodyRect.height / oh : 1;
+        sy = Math.abs(rawSy - 1) > 0.01 ? rawSy : 1;
+      }
+    }
+
+    const logicalH = Math.max(
+      1,
+      totalVirtualHeight ?? (this.bodyEl.offsetHeight || bodyRect.height / sy),
+    );
+    const rawStart = (clip.top - bodyRect.top) / sy;
+    const rawEnd = (clip.bottom - bodyRect.top) / sy;
+
+    if (rawEnd < -AUTO_VIEWPORT_BUFFER_PX || rawStart > logicalH + AUTO_VIEWPORT_BUFFER_PX) {
+      return { top: 0, height: 0, inViewport: false };
+    }
+    if (rawEnd <= 0) {
+      return { top: 0, height: 1, inViewport: true };
+    }
+    if (rawStart >= logicalH) {
+      return { top: Math.max(0, logicalH - 1), height: 1, inViewport: true };
+    }
+
+    const visTop = Math.max(0, rawStart);
+    const visBottom = Math.min(logicalH, rawEnd);
+    return {
+      top: visTop,
+      height: Math.max(1, visBottom - visTop),
+      inViewport: true,
+    };
+  }
+
+  /** 实时测量 height: "auto" 表体在外层视口内的可见逻辑窗口 */
+  getAutoViewportWindow(totalVirtualHeight: number): AutoViewportWindow {
+    this.refreshAncestorsIfNeeded();
+    return this.computeAutoViewportWindow(totalVirtualHeight);
+  }
+
+  /** 将外层滚动宿主增量平移指定像素（用于动态行高锚点防跳动） */
+  adjustScrollBy(deltaY: number): void {
+    if (this.destroyed || deltaY === 0) return;
+    if (!this.scrollHost || this.scrollHost === window) {
+      window.scrollBy(0, deltaY);
+      return;
+    }
+    (this.scrollHost as HTMLElement).scrollTop += deltaY;
+  }
+
+  /** 在 height: "auto" 模式下将表体内目标逻辑 Y 滚入可视区 */
+  scrollToBodyOffset(offsetY: number): void {
+    if (this.destroyed) return;
+    this.refreshAncestorsIfNeeded();
+    const clip = this.computeClipBounds();
+    const bodyRect = this.bodyEl.getBoundingClientRect();
+    if (bodyRect.height <= 0) return;
+    const { scaleY } = this.getScaleFactors();
+    const headerReserve = this.getStickyHeaderReserve();
+    const currentClientY = bodyRect.top + offsetY * scaleY;
+    const targetClientY = clip.top + headerReserve * scaleY;
+    const delta = currentClientY - targetClientY;
+    if (Math.abs(delta) >= 1) {
+      this.adjustScrollBy(delta);
+    }
+  }
+
+  /** 键盘方向键切换焦点时确保目标行范围在可视视口内 */
+  ensureBodyOffsetVisible(offsetY: number, itemHeight: number): void {
+    if (this.destroyed) return;
+    this.refreshAncestorsIfNeeded();
+    const clip = this.computeClipBounds();
+    const bodyRect = this.bodyEl.getBoundingClientRect();
+    if (bodyRect.height <= 0) return;
+    const { scaleY } = this.getScaleFactors();
+    const headerReserve = this.getStickyHeaderReserve();
+    const rowTopClient = bodyRect.top + offsetY * scaleY;
+    const rowBottomClient = rowTopClient + itemHeight * scaleY;
+    const safeTop = clip.top + headerReserve * scaleY;
+    if (rowTopClient < safeTop) {
+      this.adjustScrollBy(rowTopClient - safeTop);
+    } else if (rowBottomClient > clip.bottom) {
+      this.adjustScrollBy(rowBottomClient - clip.bottom);
+    }
+  }
+
+  /** 同步计算表头、置顶行位移以及 height: "auto" 外层视口虚拟窗口 */
   syncSticky(): void {
-    if (this.destroyed || !this.isStickyEnabled()) {
+    if (this.destroyed || !this.shouldTrack()) {
       const hadOffset = this.lastStickyTop !== 0 || this.lastBottomInset !== 0;
       this.lastBottomInset = 0;
       if (this.lastStickyTop !== 0) {
@@ -165,40 +457,69 @@ export class ScrollController {
       return;
     }
 
-    const cfg = this.getConfigObj();
-    const offsetTop = cfg.offsetTop ?? 0;
-    const offsetBottom = cfg.offsetBottom ?? 0;
-    const rootRect = this.rootEl.getBoundingClientRect();
-    const { scaleY } = this.getScaleFactors();
+    this.refreshAncestorsIfNeeded();
+    const stickyEnabled = this.isStickyEnabled();
+    const autoMode = this.isAutoHeightMode();
+    const clip = this.computeClipBounds();
 
-    let hostTop = 0;
-    let hostBottom = window.innerHeight;
-    if (this.scrollHost && this.scrollHost !== window) {
-      const hostEl = this.scrollHost as HTMLElement;
-      const hRect = hostEl.getBoundingClientRect();
-      hostTop = hRect.top + hostEl.clientTop;
-      hostBottom = Math.min(window.innerHeight, hRect.top + hostEl.clientTop + hostEl.clientHeight);
+    // 读阶段集中完成，复用同一份 rootRect 与 hostBounds，避免重复触发布局读取
+    let nextStickyTop = 0;
+    let nextBottomInset = 0;
+    let scaleYForAuto: number | undefined;
+
+    if (stickyEnabled) {
+      const cfg = this.getConfigObj();
+      const offsetTop = cfg.offsetTop ?? 0;
+      const offsetBottom = cfg.offsetBottom ?? 0;
+      const rootRect = this.rootEl.getBoundingClientRect();
+      const rootW = this.rootEl.offsetWidth;
+      const rootH = this.rootEl.offsetHeight;
+      const { scaleY } = this.computeScaleFactorsFromRect(rootRect, rootW, rootH);
+      scaleYForAuto = scaleY;
+
+      const headerH = this.getHeaderHeight() + this.getPinnedTopHeight();
+      const maxTravel = Math.max(0, rootH - headerH - 48);
+      const rawDelta = (clip.hostTop + offsetTop - rootRect.top) / scaleY;
+      nextStickyTop = Math.max(0, Math.min(maxTravel, Math.round(rawDelta)));
+
+      const rootInnerBottom =
+        rootRect.top + (this.rootEl.clientTop + this.rootEl.clientHeight) * scaleY;
+      const rawBottomOverflow = (rootInnerBottom - (clip.hostBottom - offsetBottom)) / scaleY;
+      const maxBottomInset = Math.max(0, this.rootEl.clientHeight - headerH - 24);
+      nextBottomInset =
+        this.getScrollbarXPosition() === "bottom"
+          ? Math.max(0, Math.min(maxBottomInset, Math.round(rawBottomOverflow)))
+          : 0;
     }
 
-    const headerH = this.getHeaderHeight() + this.getPinnedTopHeight();
-    const maxTravel = Math.max(0, this.rootEl.offsetHeight - headerH - 48);
-    const rawDelta = (hostTop + offsetTop - rootRect.top) / scaleY;
-    const stickyTop = Math.max(0, Math.min(maxTravel, Math.round(rawDelta)));
+    const autoWindow = autoMode
+      ? this.computeAutoViewportWindow(undefined, clip, scaleYForAuto)
+      : null;
 
-    const rootInnerBottom = rootRect.top + (this.rootEl.clientTop + this.rootEl.clientHeight) * scaleY;
-    const rawBottomOverflow = (rootInnerBottom - (hostBottom - offsetBottom)) / scaleY;
-    const maxBottomInset = Math.max(0, this.rootEl.clientHeight - headerH - 24);
-    const nextBottomInset =
-      this.getScrollbarXPosition() === "bottom"
-        ? Math.max(0, Math.min(maxBottomInset, Math.round(rawBottomOverflow)))
-        : 0;
-
-    const changed = stickyTop !== this.lastStickyTop || nextBottomInset !== this.lastBottomInset;
+    // 写阶段集中生效
+    const stickyChanged =
+      nextStickyTop !== this.lastStickyTop || nextBottomInset !== this.lastBottomInset;
     this.lastBottomInset = nextBottomInset;
-    if (stickyTop !== this.lastStickyTop) {
-      this.applyStickyTransform(stickyTop);
+    if (nextStickyTop !== this.lastStickyTop) {
+      this.applyStickyTransform(nextStickyTop);
     }
-    if (changed) {
+
+    if (autoWindow) {
+      const nextTopInt = Math.round(autoWindow.top);
+      const nextHeightInt = Math.round(autoWindow.height);
+      const autoChanged =
+        this.lastAutoWinTop !== nextTopInt ||
+        this.lastAutoWinHeight !== nextHeightInt ||
+        this.lastAutoInViewport !== autoWindow.inViewport;
+      if (autoChanged) {
+        this.lastAutoWinTop = nextTopInt;
+        this.lastAutoWinHeight = nextHeightInt;
+        this.lastAutoInViewport = autoWindow.inViewport;
+        this.onExternalViewportChange?.(autoWindow);
+      } else if (stickyChanged) {
+        this.onAfterStickySync?.();
+      }
+    } else if (stickyChanged) {
       this.onAfterStickySync?.();
     }
   }
@@ -216,16 +537,7 @@ export class ScrollController {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-    this.resizeObserver?.disconnect();
-    this.resizeObserver = null;
-    this.scrollHost?.removeEventListener("scroll", this.scheduleSync);
-    window.removeEventListener("scroll", this.scheduleSync);
-    window.removeEventListener("resize", this.scheduleSync);
-    this.scrollHost = null;
+    this.unbindTrackingHost();
     this.applyStickyTransform(0);
   }
 }

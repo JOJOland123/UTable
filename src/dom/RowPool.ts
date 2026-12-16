@@ -84,49 +84,66 @@ export class RowPool<Row = Record<string, unknown>> {
   private lastColLayoutVersion = -1;
 
   private resizeObserver: ResizeObserver | null = null;
-  private dynamicHeightEnabled = true;
+  private dynamicHeightEnabled = false;
 
   constructor(options: RowPoolOptions<Row>) {
     this.bodyEl = options.bodyEl;
     this.positionMode = options.positionMode ?? "transform";
     this.onRowBatchResize = options.onRowBatchResize;
+  }
 
-    if (typeof ResizeObserver !== "undefined" && this.onRowBatchResize) {
-      this.resizeObserver = new ResizeObserver((entries) => {
-        if (!this.dynamicHeightEnabled || !this.onRowBatchResize) return;
-        const batch: Array<{
-          rowIndex: number;
-          generation: number;
-          height: number;
-          slot: PooledRow<Row>;
-        }> = [];
-        for (let i = 0; i < entries.length; i++) {
-          const entry = entries[i]!;
-          const slot = this.elToSlot.get(entry.target as HTMLElement);
-          if (!slot || !slot.visible || slot.boundRowIndex < 0 || slot.el.dataset.utFocusExpanding === "1") {
-            continue;
-          }
-          const borderBox = entry.borderBoxSize?.[0];
-          const height = borderBox ? borderBox.blockSize : entry.contentRect.height;
-          if (height > 0) {
-            batch.push({
-              rowIndex: slot.boundRowIndex,
-              generation: slot.generation,
-              height,
-              slot,
-            });
-          }
+  private ensureResizeObserver(): void {
+    if (
+      this.resizeObserver ||
+      !this.onRowBatchResize ||
+      typeof ResizeObserver === "undefined"
+    ) {
+      return;
+    }
+    this.resizeObserver = new ResizeObserver((entries) => {
+      if (!this.dynamicHeightEnabled || !this.onRowBatchResize) return;
+      const batch: Array<{
+        rowIndex: number;
+        generation: number;
+        height: number;
+        slot: PooledRow<Row>;
+      }> = [];
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i]!;
+        const slot = this.elToSlot.get(entry.target as HTMLElement);
+        if (!slot || !slot.visible || slot.boundRowIndex < 0 || slot.el.dataset.utFocusExpanding === "1") {
+          continue;
         }
-        if (batch.length > 0) {
-          this.onRowBatchResize(batch);
+        const borderBox = entry.borderBoxSize?.[0];
+        const height = borderBox ? borderBox.blockSize : entry.contentRect.height;
+        if (height > 0) {
+          batch.push({
+            rowIndex: slot.boundRowIndex,
+            generation: slot.generation,
+            height,
+            slot,
+          });
         }
-      });
+      }
+      if (batch.length > 0) {
+        this.onRowBatchResize(batch);
+      }
+    });
+    for (let i = 0; i < this.allSlots.length; i++) {
+      this.resizeObserver.observe(this.allSlots[i]!.el);
     }
   }
 
-  /** 控制是否启用动态行高观测 */
+  /** 控制是否启用动态行高观测；固定行高模式下彻底断开 ResizeObserver 零观测开销 */
   setDynamicHeightEnabled(enabled: boolean): void {
+    if (this.dynamicHeightEnabled === enabled) return;
     this.dynamicHeightEnabled = enabled;
+    if (enabled) {
+      this.ensureResizeObserver();
+    } else if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
   }
 
   /** 切换行定位模式（transform / top） */
@@ -275,8 +292,25 @@ export class RowPool<Row = Record<string, unknown>> {
     this.allSlots.push(slot);
     this.elToSlot.set(el, slot);
     this.bodyEl.appendChild(el);
-    this.resizeObserver?.observe(el);
+    if (this.dynamicHeightEnabled) {
+      this.ensureResizeObserver();
+      this.resizeObserver?.observe(el);
+    }
     return slot;
+  }
+
+  private disposeSlot(slot: PooledRow<Row>): void {
+    this.resizeObserver?.unobserve(slot.el);
+    this.unmountFullWidth(slot);
+    slot.cells.destroy();
+    slot.el.remove();
+    const idx = this.allSlots.indexOf(slot);
+    if (idx >= 0) {
+      const last = this.allSlots.pop()!;
+      if (idx < this.allSlots.length) {
+        this.allSlots[idx] = last;
+      }
+    }
   }
 
   /** 行位置仅 Y 轴平移极速刷新（可视行区间未变时零单元格读写） */
@@ -735,6 +769,13 @@ export class RowPool<Row = Record<string, unknown>> {
       slot.el.style.display = "none";
       slot.visible = false;
       this.freeSlots.push(slot);
+    }
+
+    // 4. 视口收缩或整表离场后按上限裁剪多余闲置槽位，避免隐藏 DOM 与 Teleport 长期滞留
+    const maxIdleSlots = Math.max(8, Math.ceil(this.activeByKey.size * 0.5));
+    while (this.freeSlots.length > maxIdleSlots) {
+      const excess = this.freeSlots.pop()!;
+      this.disposeSlot(excess);
     }
 
     this.allDirty = false;

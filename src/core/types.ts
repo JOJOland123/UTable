@@ -1087,6 +1087,8 @@ export interface GridOptions<Row = Record<string, unknown>> {
   showOverflow?: OverflowMode;
   /** 全局表头标题内容溢出显示模式（默认 'tooltip'） */
   showHeaderOverflow?: OverflowMode;
+  /** 是否显示表头行（默认 true；传 false 可隐藏表头并自动扣减表头占位高度） */
+  showHeader?: boolean;
   /** 单元格/表头内容溢出省略时悬停显示完整文本浮层（默认开启） */
   tooltip?: boolean | CellTooltipConfig<Row>;
   /** 浮层挂载宿主容器（适用于特殊滚动/全屏或隔离弹框场景；默认自动穿透 <dialog> 与全屏，回退 document.body） */
@@ -1362,6 +1364,8 @@ export interface GridInstance<Row = Record<string, unknown>> {
   setThemeTokens(tokens: GridThemeTokens | null): void;
   /** 动态更新容器高度模式 */
   setHeight(height: number | "auto" | undefined): void;
+  /** 动态显示或隐藏表头 */
+  setShowHeader(show: boolean): void;
   /** 动态开关斑马纹 */
   setStripe(enabled: boolean): void;
   /** 动态切换边框展示模式 */

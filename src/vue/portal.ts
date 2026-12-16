@@ -62,10 +62,12 @@ function attachPortalHost(container: HTMLElement): HTMLElement {
 const CellPortalView = defineComponent({
   name: "UTableCellPortalView",
   props: {
+    /** 单格插槽参数浅响应式引用 */
     paramsRef: {
       type: Object as PropType<ShallowRef<unknown>>,
       required: true,
     },
+    /** 对应的 Vue 插槽渲染函数 */
     renderFn: {
       type: Function as PropType<(params: unknown) => VNodeChild>,
       required: true,
@@ -193,6 +195,7 @@ export function createVuePortalPool(): VuePortalPool {
 export const VuePortalLayer = defineComponent({
   name: "UTablePortalLayer",
   props: {
+    /** 当前渲染层绑定的 Portal 实例池 */
     pool: {
       type: Object as PropType<VuePortalPool>,
       required: true,

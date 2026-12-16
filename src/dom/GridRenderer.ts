@@ -66,7 +66,7 @@ import { PinnedRowRenderer } from "./PinnedRowRenderer";
 import { PluginRuntime } from "./PluginRuntime";
 import { RowPool } from "./RowPool";
 import type { RenderEntry, RowPositionMode } from "./RowPool";
-import { ScrollController } from "./ScrollController";
+import { ScrollController, type AutoViewportWindow } from "./ScrollController";
 import { SearchBarController } from "./SearchBarController";
 import { SpanLayerRenderer } from "./SpanLayerRenderer";
 import { StatusBarRenderer } from "./StatusBarRenderer";
@@ -156,6 +156,7 @@ export function createGrid<Row = Record<string, unknown>>(
   let currentDensity: GridDensity = options.density ?? "default";
   let currentLocale: GridLocale = mergeLocale(options.locale);
   let currentHeight: number | "auto" | undefined = options.height;
+  let showHeaderEnabled = options.showHeader !== false;
   let loadingEnabled = Boolean(options.loading);
   let stripeEnabled = Boolean(options.stripe);
   let borderMode: "full" | "inner" | "outer" | "none" = options.border ?? "full";
@@ -201,10 +202,13 @@ export function createGrid<Row = Record<string, unknown>>(
   let lastScrolledLeft = false;
   let lastScrolledRight = false;
   let lastCanvasWidth = "";
+  let lastAutoBodyHeightPx = "";
   let virtualScrollTop = 0;
   let currentScrollLeft = 0;
   let lastRenderedScrollTop = -1;
   let lastRenderedScrollLeft = -1;
+  let externalAutoWindow: AutoViewportWindow | null = null;
+  let lastAutoWindowTop = -1;
   let measurePending = false;
   let isFastDragging = false;
   let scrollIdleTimer: number | null = null;
@@ -354,6 +358,10 @@ export function createGrid<Row = Record<string, unknown>>(
   const headerEl = document.createElement("div");
   headerEl.className = "ut-header";
   headerEl.setAttribute("role", "rowgroup");
+  if (!showHeaderEnabled) {
+    headerEl.style.display = "none";
+    rootEl.classList.add("ut-no-header");
+  }
 
   const pinnedTopEl = document.createElement("div");
   pinnedTopEl.className = "ut-pinned-top";
@@ -740,16 +748,24 @@ export function createGrid<Row = Record<string, unknown>>(
     });
   };
 
-  const getBodyViewportHeight = (): number =>
-    cachedBodyHeight > 0
+  const isAutoHeightMode = (): boolean => !isMaximized && currentHeight === "auto";
+
+  const getBodyViewportHeight = (): number => {
+    if (isAutoHeightMode()) {
+      return Math.max(1, Math.round(virtualEngine.getVirtualHeight()));
+    }
+    return cachedBodyHeight > 0
       ? cachedBodyHeight
       : Math.max(
           100,
           viewportHeight - headerHeight - pinnedTopHeight - pinnedBottomHeight - stickyGroupBarHeight,
         );
+  };
 
   const getMaxScrollTop = (): number =>
-    Math.max(0, virtualEngine.getVirtualHeight() - getBodyViewportHeight());
+    isAutoHeightMode()
+      ? 0
+      : Math.max(0, virtualEngine.getVirtualHeight() - getBodyViewportHeight());
 
   const rowPool = new RowPool<Row>({
     bodyEl,
@@ -779,7 +795,11 @@ export function createGrid<Row = Record<string, unknown>>(
         }
       }
       if (!hasDelta) return;
-      if (wasAtBottom) {
+      if (isAutoHeightMode()) {
+        if (totalScrollDelta !== 0 && shouldCompensateScrollTop()) {
+          scrollController.adjustScrollBy(totalScrollDelta);
+        }
+      } else if (wasAtBottom) {
         virtualScrollTop = getMaxScrollTop();
       } else if (totalScrollDelta !== 0 && shouldCompensateScrollTop()) {
         virtualScrollTop = clamp(virtualScrollTop + totalScrollDelta, 0, getMaxScrollTop());
@@ -865,6 +885,7 @@ export function createGrid<Row = Record<string, unknown>>(
     setDensity: (density) => instance.setDensity(density),
     setThemeTokens: (tokens) => instance.setThemeTokens(tokens),
     setHeight: (height) => instance.setHeight(height),
+    setShowHeader: (show) => instance.setShowHeader(show),
     setStripe: (enabled) => instance.setStripe(enabled),
     setBorder: (border) => instance.setBorder(border),
     setLocale: (locale) => instance.setLocale(locale),
@@ -1231,8 +1252,9 @@ export function createGrid<Row = Record<string, unknown>>(
     totalWidth: number,
     scrollLeft = currentScrollLeft,
   ): void => {
+    const autoHeightMode = isAutoHeightMode();
     const virtualHeight = virtualEngine.getVirtualHeight();
-    const hasY = virtualHeight > bodyViewportHeight + 1;
+    const hasY = !autoHeightMode && virtualHeight > bodyViewportHeight + 1;
     const hasX = totalWidth > viewportWidth + 1;
     const yStart = headerHeight + pinnedTopHeight + stickyGroupBarHeight;
     const stickyTopOffset = scrollController.getStickyTop();
@@ -1249,7 +1271,7 @@ export function createGrid<Row = Record<string, unknown>>(
     scrollbarY.update({
       scrollOffset: virtualScrollTop,
       contentSize: virtualHeight,
-      viewportSize: bodyViewportHeight,
+      viewportSize: autoHeightMode ? virtualHeight : bodyViewportHeight,
       insetStart: yStart + (scrollbarXPosition === "top" && hasX ? 14 : 3) + stickyTopOffset,
       insetEnd: yInsetEnd,
       trackSize: yStart + bodyViewportHeight + pinnedBottomHeight + statusBarH,
@@ -1270,15 +1292,25 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const scrollController = new ScrollController({
     rootEl,
+    bodyEl,
     headerEl,
     pinnedTopEl,
     stickyGroupEl,
     getStickyHeaderConfig: () => options.stickyHeader,
+    isAutoHeightMode,
     getScrollbarXPosition: () => scrollbarXPosition,
     getHeaderHeight: () => headerHeight,
     getPinnedTopHeight: () => pinnedTopHeight + stickyGroupBarHeight,
     onAfterStickySync: () => {
       syncScrollbars(getBodyViewportHeight(), columnModel.totalWidth);
+    },
+    onExternalViewportChange: (autoWindow) => {
+      externalAutoWindow = autoWindow;
+      try {
+        renderSync();
+      } finally {
+        externalAutoWindow = null;
+      }
     },
   });
 
@@ -1406,6 +1438,20 @@ export function createGrid<Row = Record<string, unknown>>(
     if (destroyed) return;
     renderPending = false;
 
+    const autoHeightMode = isAutoHeightMode();
+    const totalVirtualHeight = virtualEngine.getVirtualHeight();
+    const renderCount = getRenderCount();
+    if (autoHeightMode && renderCount > 0) {
+      const targetBodyPx = `${Math.max(1, Math.round(totalVirtualHeight))}px`;
+      if (lastAutoBodyHeightPx !== targetBodyPx) {
+        bodyEl.style.height = targetBodyPx;
+        lastAutoBodyHeightPx = targetBodyPx;
+      }
+    } else if (lastAutoBodyHeightPx !== "") {
+      bodyEl.style.height = "";
+      lastAutoBodyHeightPx = "";
+    }
+
     const bodyViewportHeight = getBodyViewportHeight();
     const scrollLeft = currentScrollLeft;
 
@@ -1427,9 +1473,34 @@ export function createGrid<Row = Record<string, unknown>>(
       36,
       virtualEngine.getVirtualHeight() / Math.max(1, getRenderCount()),
     );
-    const overscan = Math.max(2, Math.min(4, Math.ceil(220 / avgRowHeight)));
-    const yRange = virtualEngine.computeYRangeDirect(virtualScrollTop, bodyViewportHeight, overscan);
-    virtualScrollTop = yRange.virtualScrollTop;
+    const overscan = Math.max(
+      2,
+      Math.min(autoHeightMode ? 5 : 4, Math.ceil(220 / avgRowHeight)),
+    );
+    const autoWindow = autoHeightMode
+      ? (externalAutoWindow ?? scrollController.getAutoViewportWindow(totalVirtualHeight))
+      : null;
+    const yRange =
+      autoWindow && !autoWindow.inViewport
+        ? {
+            startIndex: 0,
+            endIndex: -1,
+            virtualScrollTop: 0,
+            anchorRowIndex: 0,
+            anchorOffset: 0,
+          }
+        : virtualEngine.computeYRangeDirect(
+            autoWindow ? autoWindow.top : virtualScrollTop,
+            autoWindow ? autoWindow.height : bodyViewportHeight,
+            overscan,
+          );
+    if (!autoHeightMode) {
+      virtualScrollTop = yRange.virtualScrollTop;
+    }
+    const localOffsetBase = autoHeightMode ? 0 : yRange.virtualScrollTop;
+    const activeWindowTop = autoWindow
+      ? (autoWindow.inViewport ? Math.round(autoWindow.top) : -1)
+      : virtualScrollTop;
     lastAnchorRowIndex = yRange.anchorRowIndex;
 
     const xRange = columnModel.getVisibleCenterRange(scrollLeft, viewportWidth || 1000, 2);
@@ -1443,7 +1514,9 @@ export function createGrid<Row = Record<string, unknown>>(
     const selectionChanged = selectionVersion !== lastSelectionVersion;
     const rangeChanged = rangeVersion !== lastRangeVersion;
     const pinnedChanged = pinnedVersion !== lastPinnedVersion;
-    const scrollTopChanged = virtualScrollTop !== lastRenderedScrollTop;
+    const scrollTopChanged = autoHeightMode
+      ? activeWindowTop !== lastAutoWindowTop
+      : virtualScrollTop !== lastRenderedScrollTop;
 
     // 滚动热路径短路：可见区间与版本均未变化时，仅轻量同步局部 Y 偏移、框选态与滑块位置
     if (
@@ -1469,10 +1542,14 @@ export function createGrid<Row = Record<string, unknown>>(
         lastRangeVersion = rangeVersion;
       }
       if (scrollTopChanged) {
-        rowPool.updatePositionsOnly((idx) =>
-          virtualEngine.getRowLocalY(idx, yRange.virtualScrollTop),
-        );
-        lastRenderedScrollTop = virtualScrollTop;
+        if (!autoHeightMode) {
+          rowPool.updatePositionsOnly((idx) =>
+            virtualEngine.getRowLocalY(idx, localOffsetBase),
+          );
+          lastRenderedScrollTop = virtualScrollTop;
+        } else {
+          lastAutoWindowTop = activeWindowTop;
+        }
       }
       lastRenderedScrollLeft = scrollLeft;
       syncScrollbars(bodyViewportHeight, totalWidth, scrollLeft);
@@ -1499,7 +1576,11 @@ export function createGrid<Row = Record<string, unknown>>(
     lastSelectionVersion = selectionVersion;
     lastRangeVersion = rangeVersion;
     lastPinnedVersion = pinnedVersion;
-    lastRenderedScrollTop = virtualScrollTop;
+    if (autoHeightMode) {
+      lastAutoWindowTop = activeWindowTop;
+    } else {
+      lastRenderedScrollTop = virtualScrollTop;
+    }
     lastRenderedScrollLeft = scrollLeft;
 
     const totalWidthPx = `${totalWidth}px`;
@@ -1514,7 +1595,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
     const shouldRenderHeader =
       xRangeChanged || layoutChanged || sortChanged || filterChanged || selectionChanged;
-    if (shouldRenderHeader) {
+    if (showHeaderEnabled && shouldRenderHeader) {
       const maxHeaderDepth = columnModel.maxHeaderDepth;
       headerRenderer.render({
         totalWidth,
@@ -1603,7 +1684,7 @@ export function createGrid<Row = Record<string, unknown>>(
         endRow: yRange.endIndex,
         totalCount: getRenderCount(),
         getRowKey: getRowKey,
-        getRowY: (idx) => virtualEngine.getRowLocalY(idx, yRange.virtualScrollTop),
+        getRowY: (idx) => virtualEngine.getRowLocalY(idx, localOffsetBase),
         getRowHeight: (idx) => virtualEngine.getRowHeight(idx),
         leftCols,
         centerCols,
@@ -1626,7 +1707,7 @@ export function createGrid<Row = Record<string, unknown>>(
       startRow: yRange.startIndex,
       endRow: yRange.endIndex,
       getRowKey: getRowKey,
-      getRowY: (idx) => virtualEngine.getRowLocalY(idx, yRange.virtualScrollTop),
+      getRowY: (idx) => virtualEngine.getRowLocalY(idx, localOffsetBase),
       getRowHeight: (idx) => virtualEngine.getRowHeight(idx),
       isRowMeasured: (idx) => virtualEngine.isRowMeasured(idx),
       isRowManualHeight: (key) => manualRowHeightKeys.has(key),
@@ -1701,7 +1782,11 @@ export function createGrid<Row = Record<string, unknown>>(
         totalScrollDelta += res.scrollDelta;
       }
 
-      if (wasAtBottom) {
+      if (isAutoHeightMode()) {
+        if (totalScrollDelta !== 0 && shouldCompensateScrollTop()) {
+          scrollController.adjustScrollBy(totalScrollDelta);
+        }
+      } else if (wasAtBottom) {
         virtualScrollTop = getMaxScrollTop();
         needsRelayout = true;
       } else if (totalScrollDelta !== 0 && shouldCompensateScrollTop()) {
@@ -1726,12 +1811,13 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const syncViewportMetrics = (): boolean => {
     const nextWidth = viewportEl.clientWidth || rootEl.clientWidth;
-    const nextHeader = headerEl.offsetHeight || headerHeight;
+    const nextHeader = showHeaderEnabled ? (headerEl.offsetHeight || headerHeight) : 0;
     const nextPinnedTop = pinnedRowRenderer.getTopHeight();
     const nextPinnedBottom = pinnedRowRenderer.getBottomHeight();
-    const nextBodyHeight =
-      bodyEl.clientHeight ||
-      Math.max(0, viewportEl.clientHeight - nextHeader - nextPinnedTop - nextPinnedBottom);
+    const nextBodyHeight = isAutoHeightMode()
+      ? Math.max(0, Math.round(virtualEngine.getVirtualHeight()))
+      : bodyEl.clientHeight ||
+        Math.max(0, viewportEl.clientHeight - nextHeader - nextPinnedTop - nextPinnedBottom);
     const nextViewportHeight =
       nextBodyHeight > 0
         ? nextHeader + nextPinnedTop + nextBodyHeight + nextPinnedBottom
@@ -1749,7 +1835,7 @@ export function createGrid<Row = Record<string, unknown>>(
       viewportHeight = nextViewportHeight;
       changed = true;
     }
-    if (nextHeader > 0 && nextHeader !== headerHeight) {
+    if (nextHeader !== headerHeight && (nextHeader > 0 || !showHeaderEnabled)) {
       headerHeight = nextHeader;
       changed = true;
     }
@@ -2286,11 +2372,15 @@ export function createGrid<Row = Record<string, unknown>>(
         }
         const rowTop = virtualEngine.getRowTop(nextRow);
         const rowH = virtualEngine.getRowHeight(nextRow);
-        const bodyH = getBodyViewportHeight();
-        if (rowTop < virtualScrollTop) {
-          applyVerticalScroll(rowTop, false);
-        } else if (rowTop + rowH > virtualScrollTop + bodyH) {
-          applyVerticalScroll(rowTop + rowH - bodyH, false);
+        if (isAutoHeightMode()) {
+          scrollController.ensureBodyOffsetVisible(rowTop, rowH);
+        } else {
+          const bodyH = getBodyViewportHeight();
+          if (rowTop < virtualScrollTop) {
+            applyVerticalScroll(rowTop, false);
+          } else if (rowTop + rowH > virtualScrollTop + bodyH) {
+            applyVerticalScroll(rowTop + rowH - bodyH, false);
+          }
         }
         return;
       }
@@ -2647,8 +2737,11 @@ export function createGrid<Row = Record<string, unknown>>(
     Math.max(100, (rootEl.clientHeight || 600) - statusBarRenderer.getHeight());
   columnModel.setColumns(options.columns, viewportWidth);
   rootEl.style.setProperty("--ut-viewport-w", `${viewportWidth}px`);
-  headerHeight =
-    columnModel.maxHeaderDepth > 1 ? 44 + (columnModel.maxHeaderDepth - 1) * 32 : 44;
+  headerHeight = !showHeaderEnabled
+    ? 0
+    : columnModel.maxHeaderDepth > 1
+      ? 44 + (columnModel.maxHeaderDepth - 1) * 32
+      : 44;
   pinnedTopHeight = pinnedTopRows.length * 36;
   pinnedBottomHeight = (pinnedBottomRows.length + (options.showSummary ? 1 : 0)) * 36;
   cachedBodyHeight = Math.max(
@@ -3122,8 +3215,12 @@ export function createGrid<Row = Record<string, unknown>>(
         const rowIndex = rowIndexMap.get(rowKey);
         if (rowIndex !== undefined) {
           const virtualTop = virtualEngine.getRowTop(rowIndex);
-          virtualScrollTop = clamp(virtualTop, 0, getMaxScrollTop());
-          suppressAnchorCompensationUntil = performance.now() + 180;
+          if (isAutoHeightMode()) {
+            scrollController.scrollToBodyOffset(virtualTop);
+          } else {
+            virtualScrollTop = clamp(virtualTop, 0, getMaxScrollTop());
+            suppressAnchorCompensationUntil = performance.now() + 180;
+          }
         }
       }
       if (colId) {
@@ -3142,13 +3239,28 @@ export function createGrid<Row = Record<string, unknown>>(
       isMaximized = force ?? !isMaximized;
       rootEl.classList.toggle("is-maximized", isMaximized);
       if (isMaximized) {
+        rootEl.classList.remove("ut-auto-height");
         rootEl.style.height = "";
+        if (lastAutoBodyHeightPx !== "") {
+          bodyEl.style.height = "";
+          lastAutoBodyHeightPx = "";
+        }
+        cachedBodyHeight = 0;
+        viewportHeight = 0;
       } else {
         applyContainerSize(rootEl, currentHeight);
+        if (currentHeight === "auto") {
+          virtualScrollTop = 0;
+        } else {
+          cachedBodyHeight = 0;
+          viewportHeight = 0;
+        }
       }
+      scrollController.updateTrackingMode();
       syncViewportMetrics();
       forceRender = true;
       renderSync();
+      scrollController.syncSticky();
     },
     getExportData(): ExportMatrix {
       const visibleCols = columnModel.getVisibleColumns();
@@ -3620,13 +3732,44 @@ export function createGrid<Row = Record<string, unknown>>(
       renderSync();
     },
     setHeight(height: number | "auto" | undefined): void {
+      const wasAuto = currentHeight === "auto";
       currentHeight = height;
       if (!isMaximized) {
+        if (height === "auto") {
+          virtualScrollTop = 0;
+        } else if (wasAuto) {
+          if (lastAutoBodyHeightPx !== "") {
+            bodyEl.style.height = "";
+            lastAutoBodyHeightPx = "";
+          }
+          cachedBodyHeight = 0;
+          viewportHeight = 0;
+        }
         applyContainerSize(rootEl, currentHeight);
+        scrollController.updateTrackingMode();
         syncViewportMetrics();
         forceRender = true;
         renderSync();
+        scrollController.syncSticky();
       }
+    },
+    setShowHeader(show: boolean): void {
+      if (showHeaderEnabled === show) return;
+      showHeaderEnabled = show;
+      headerEl.style.display = show ? "" : "none";
+      rootEl.classList.toggle("ut-no-header", !show);
+      if (!show) {
+        headerHeight = 0;
+      } else {
+        headerHeight =
+          headerEl.offsetHeight ||
+          (columnModel.maxHeaderDepth > 1 ? 44 + (columnModel.maxHeaderDepth - 1) * 32 : 44);
+      }
+      layoutVersion += 1;
+      forceRender = true;
+      syncViewportMetrics();
+      renderSync();
+      scrollController.syncSticky();
     },
     setStripe(enabled: boolean): void {
       if (stripeEnabled === enabled) return;

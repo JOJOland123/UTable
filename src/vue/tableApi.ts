@@ -426,6 +426,12 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.grid?.setHeight(height);
   }
 
+  /** 动态显示或隐藏表头 */
+  setShowHeader(show: boolean): void {
+    this.setState({ showHeader: show });
+    this.grid?.setShowHeader(show);
+  }
+
   /** 动态开关斑马纹 */
   setStripe(enabled: boolean): void {
     this.setState({ stripe: enabled });

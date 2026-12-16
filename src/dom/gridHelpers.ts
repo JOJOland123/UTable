@@ -376,6 +376,7 @@ export function buildRootClassName<Row>(
 }
 
 export function applyContainerSize(rootEl: HTMLElement, height?: number | "auto"): void {
+  rootEl.classList.toggle("ut-auto-height", height === "auto");
   if (isNumber(height)) {
     rootEl.style.height = `${height}px`;
   } else if (height === "auto") {

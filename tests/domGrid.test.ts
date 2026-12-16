@@ -1071,4 +1071,130 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     antPopper.remove();
     outsideBtn.remove();
   });
+
+  it("supports showHeader toggle (showHeader: false / setShowHeader) and height: 'auto' content expansion", () => {
+    const container = createContainer();
+    const grid = createGrid<Employee>(container, {
+      columns,
+      data: makeRows(5),
+      rowHeight: 40,
+      height: "auto",
+      showHeader: false,
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+
+    const rootEl = container.querySelector<HTMLElement>(".ut-root")!;
+    const headerEl = container.querySelector<HTMLElement>(".ut-header")!;
+    const bodyEl = container.querySelector<HTMLElement>(".ut-body")!;
+    const yScrollbar = container.querySelector<HTMLElement>(".ut-scrollbar--y")!;
+
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(true);
+    expect(rootEl.classList.contains("ut-no-header")).toBe(true);
+    expect(headerEl.style.display).toBe("none");
+    expect(bodyEl.style.height).toBe("200px");
+    expect(bodyEl.querySelectorAll(".ut-row")).toHaveLength(5);
+    expect(yScrollbar.classList.contains("is-hidden")).toBe(true);
+
+    // Appending rows grows bodyEl.style.height automatically
+    grid.applyTransaction({
+      add: [
+        { id: 100, name: "新成员A", dept: "基础架构", salary: 18000 },
+        { id: 101, name: "新成员B", dept: "交互设计", salary: 19000 },
+      ],
+    });
+    expect(bodyEl.style.height).toBe("280px");
+
+    // Re-showing header restores display and layout cleanly
+    grid.setShowHeader(true);
+    expect(rootEl.classList.contains("ut-no-header")).toBe(false);
+    expect(headerEl.style.display).toBe("");
+    expect(headerEl.querySelectorAll(".ut-header-cell")).toHaveLength(columns.length);
+
+    // Switching back to fixed height clears inline auto height on .ut-body
+    grid.setHeight(320);
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(false);
+    expect(rootEl.style.height).toBe("320px");
+    expect(bodyEl.style.height).toBe("");
+  });
+
+  it("virtually culls offscreen rows in height: 'auto' mode (both initial & scrolled outer container)", () => {
+    const outer = document.createElement("div");
+    outer.style.height = "500px";
+    outer.style.overflowY = "auto";
+    outer.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 500, left: 0, right: 900, width: 900, height: 500, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    Object.defineProperty(outer, "clientHeight", { configurable: true, value: 500 });
+
+    const container = document.createElement("div");
+    outer.appendChild(container);
+    document.body.appendChild(outer);
+
+    const grid = createGrid<Employee>(container, {
+      columns,
+      data: makeRows(1000),
+      rowHeight: 40,
+      height: "auto",
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+
+    const bodyEl = container.querySelector<HTMLElement>(".ut-body")!;
+    expect(bodyEl.style.height).toBe("40000px");
+
+    // 即使 height: "auto"，初始 DOM 行数也被视口裁剪锁定在二十余行，而非全量 1000 行
+    const initialRows = bodyEl.querySelectorAll<HTMLElement>(".ut-row");
+    expect(initialRows.length).toBeGreaterThan(0);
+    expect(initialRows.length).toBeLessThan(35);
+
+    // 模拟外层容器向下滚动 12,000px（bodyRect.top = -12000）
+    bodyEl.getBoundingClientRect = () =>
+      ({
+        top: -12000,
+        bottom: 28000,
+        left: 0,
+        right: 900,
+        width: 900,
+        height: 40000,
+        x: 0,
+        y: -12000,
+        toJSON() {},
+      }) as DOMRect;
+    outer.dispatchEvent(new Event("scroll"));
+
+    const midRows = Array.from(bodyEl.querySelectorAll<HTMLElement>(".ut-row")).filter(
+      (r) => r.style.display !== "none",
+    );
+    expect(midRows.length).toBeGreaterThan(0);
+    expect(midRows.length).toBeLessThan(35);
+    const hasMidOffset = midRows.some((r) => {
+      const m = r.style.transform.match(/translate3d\([^,]+,\s*([-\d.]+)px/);
+      return m ? Number(m[1]) >= 11500 && Number(m[1]) <= 12800 : false;
+    });
+    expect(hasMidOffset).toBe(true);
+
+    // 当整张表格完全位于可视区之外（低于视口 bottom + 500px 缓冲）时，活跃行数为 0
+    bodyEl.getBoundingClientRect = () =>
+      ({
+        top: 1500,
+        bottom: 41500,
+        left: 0,
+        right: 900,
+        width: 900,
+        height: 40000,
+        x: 0,
+        y: 1500,
+        toJSON() {},
+      }) as DOMRect;
+    outer.dispatchEvent(new Event("scroll"));
+    const offscreenAllRows = bodyEl.querySelectorAll<HTMLElement>(".ut-row");
+    const offscreenVisibleRows = Array.from(offscreenAllRows).filter(
+      (r) => r.style.display !== "none",
+    );
+    expect(offscreenVisibleRows).toHaveLength(0);
+    expect(offscreenAllRows.length).toBeLessThanOrEqual(8);
+
+    grid.destroy();
+    outer.remove();
+  });
 });

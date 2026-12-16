@@ -1901,6 +1901,143 @@ const VueThemePluginsScene = defineComponent({
   },
 });
 
+// ---------------------------------------------------------------------------
+// 13. vue-sticky-noheader: height: "auto" + stickyHeader + showHeader toggle
+// ---------------------------------------------------------------------------
+const VueStickyNoHeaderScene = defineComponent({
+  name: "VueStickyNoHeaderScene",
+  props: { theme: { type: String as PropType<GridTheme>, default: "light" } },
+  emits: ["log", "metrics"],
+  setup(props, { emit }) {
+    const t0 = performance.now();
+    const showHeader = ref(true);
+    const autoHeight = ref(true);
+    const stickyHostRef = ref<HTMLElement | null>(null);
+    const rowList = ref<PersonProfileRow[]>(buildPersonRows(40));
+
+    const cols: VueColumnDef<PersonProfileRow>[] = [
+      { id: "seq", type: "seq", title: "#", width: 54, fixed: "left", align: "center" },
+      { id: "employeeNo", title: "工号", field: "employeeNo", width: 112, fixed: "left" },
+      { id: "fullName", title: "姓名", field: "fullName", width: 120 },
+      { id: "department", title: "所属部门", field: "department", width: 170 },
+      { id: "jobTitle", title: "岗位角色", field: "jobTitle", width: 175 },
+      { id: "city", title: "常驻城市", field: "city", width: 120 },
+      { id: "workMode", title: "办公模式", field: "workMode", width: 130 },
+      { id: "email", title: "工作邮箱", field: "email", width: 220 },
+      {
+        id: "monthlySalary",
+        title: "月薪",
+        field: "monthlySalary",
+        width: 128,
+        fixed: "right",
+        align: "right",
+        formatter: ({ value }) => salaryFormatter.format(Number(value ?? 0)),
+      },
+    ];
+
+    const [Table, tableApi] = useTable<PersonProfileRow>({
+      rowKey: "id",
+      data: rowList.value,
+      columns: cols,
+      height: "auto",
+      showHeader: true,
+      stickyHeader: {
+        scrollContainer: () => stickyHostRef.value,
+        rememberScrollKey: "vue-sticky-noheader",
+      },
+      rowHeight: 42,
+      border: "full",
+      stripe: true,
+    });
+
+    const toggleHeader = () => {
+      showHeader.value = !showHeader.value;
+      tableApi.setShowHeader(showHeader.value);
+      emit("log", `showHeader 已切换为：${showHeader.value ? "显示表头" : "隐藏表头"}`);
+    };
+
+    const toggleHeightMode = () => {
+      autoHeight.value = !autoHeight.value;
+      tableApi.setHeight(autoHeight.value ? "auto" : 360);
+      emit("log", `height 已切换为：${autoHeight.value ? '"auto"（随内容撑大）' : "360px（定高）"}`);
+    };
+
+    const appendRows = () => {
+      const startId = 8000 + rowList.value.length;
+      const extra = buildPersonRows(20).map((r, i) => ({
+        ...r,
+        id: startId + i,
+        employeeNo: `EMP${startId + i}`,
+      }));
+      rowList.value = [...rowList.value, ...extra];
+      tableApi.insert(extra);
+      emit("metrics", { rows: rowList.value.length, cols: cols.length, initMs: 0 });
+      emit("log", `追加 20 行（共 ${rowList.value.length} 行），自适应高度已撑开`);
+    };
+
+    const runOuterStickyBench = async () => {
+      const host = stickyHostRef.value;
+      if (!host) return;
+      host.scrollTop = 0;
+      await nextFrame();
+      const times: number[] = [];
+      const maxScroll = Math.max(200, host.scrollHeight - host.clientHeight);
+      for (let i = 1; i <= 30; i++) {
+        const f0 = performance.now();
+        host.scrollTop = Math.round((maxScroll * i) / 30);
+        await nextFrame();
+        times.push(performance.now() - f0);
+      }
+      host.scrollTop = 0;
+      const avg = times.reduce((a, b) => a + b, 0) / Math.max(1, times.length);
+      const fps = Math.min(120, Math.round(1000 / Math.max(1, avg)));
+      emit(
+        "log",
+        `自适应高度 + 吸顶 30 帧外层滚动压测：均帧 ${Math.round(avg * 100) / 100}ms (~${fps}fps) · 行数 ${rowList.value.length}`,
+      );
+    };
+
+    useMountedMetrics(
+      emit,
+      () => rowList.value.length,
+      () => cols.length,
+      t0,
+    );
+
+    return () =>
+      h("div", { class: "vue-scene-stack" }, [
+        h("div", { class: "gal-toolbar" }, [
+          vBtn(
+            showHeader.value ? "隐藏表头 (showHeader: false)" : "显示表头 (showHeader: true)",
+            toggleHeader,
+            { id: "btn-vue-toggle-header", primary: true },
+          ),
+          vBtn(
+            autoHeight.value ? "当前：自适应撑大 (height: auto)" : "当前：固定高 360px",
+            toggleHeightMode,
+            { id: "btn-vue-toggle-autoheight", active: autoHeight.value },
+          ),
+          vBtn("+ 追加 20 行", appendRows, { id: "btn-vue-sticky-append" }),
+          vBtn("滚动到中部验证吸顶", () => {
+            stickyHostRef.value?.scrollTo({ top: 360, behavior: "smooth" });
+          }, { id: "btn-vue-sticky-mid" }),
+          vBtn("外层吸顶 30 帧压测", runOuterStickyBench, { id: "btn-vue-sticky-bench" }),
+          vBtn("回到顶部", () => {
+            stickyHostRef.value?.scrollTo({ top: 0, behavior: "smooth" });
+          }),
+        ]),
+        h("div", { class: "gal-sticky-host", id: "vue-sticky-host", ref: stickyHostRef }, [
+          h(
+            "div",
+            { class: "gal-sticky-banner" },
+            "外层可滚动宿主（height: 'auto' + stickyHeader）：表格高度不固定，随行内容自动撑开；向下滚动此容器，表头吸顶、宽表横滚条贴底。",
+          ),
+          h(Table, { theme: props.theme }),
+        ]),
+      ]);
+  },
+});
+
 export const VUE_SHOWCASE_DEMOS: ReadonlyArray<VueShowcaseDemoMeta> = [
   {
     id: "vue-basic-perf",
@@ -2164,5 +2301,28 @@ grid?.flashCells([{ rowKey: rows[0].id, colId: "monthlySalary" }]);`,
 tableApi.setDensity("compact");
 tableApi.setThemeTokens({ primaryColor: "#059669" });`,
     component: VueThemePluginsScene,
+  },
+  {
+    id: "vue-sticky-noheader",
+    category: "vue-theme",
+    badge: "粘性头 + 无表头",
+    title: "自适应高度粘性表头 (stickyHeader) · 隐藏表头 (showHeader)",
+    description:
+      "不设固定容器高度（height: 'auto'），表格随行数自动撑大并由外层滚动容器驱动表头吸顶与横滚条吸底；同时支持 showHeader: false 与 tableApi.setShowHeader() 动态隐藏/显示表头。",
+    tips: [
+      "height: 'auto' 下无内部竖滚条，追加行自动撑开表格总高，外层滚动表头丝滑吸顶",
+      "点击「隐藏表头」验证无表头紧凑展示，点击「外层吸顶 30 帧压测」查看真实帧率",
+    ],
+    code: `<script setup lang="ts">
+const [Table, tableApi] = useTable({
+  rowKey: "id",
+  data: rows,
+  columns,
+  height: "auto",
+  showHeader: true,
+  stickyHeader: { scrollContainer: () => stickyHostRef.value },
+});
+</script>`,
+    component: VueStickyNoHeaderScene,
   },
 ];

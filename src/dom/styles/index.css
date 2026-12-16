@@ -86,6 +86,28 @@
   box-shadow: none;
 }
 
+.ut-root.ut-auto-height {
+  height: auto;
+}
+
+.ut-root.ut-auto-height > .ut-viewport {
+  flex: 0 0 auto;
+  height: auto;
+  overscroll-behavior: auto;
+}
+
+.ut-root.ut-auto-height .ut-canvas {
+  height: auto;
+}
+
+.ut-root.ut-auto-height .ut-body {
+  flex: 0 0 auto;
+}
+
+.ut-root.ut-no-header .ut-pinned-top {
+  border-top: none;
+}
+
 .ut-exit-max-btn {
   display: none;
   position: fixed;
