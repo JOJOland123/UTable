@@ -649,6 +649,7 @@ body.ut-resizing-col {
 /* Quartz 定制 SVG Mask 复选框 & 单选框：跨端零差异、带柔和过渡与无障碍焦点环 */
 .ut-checkbox-input,
 .ut-radio-input {
+  box-sizing: border-box;
   appearance: none;
   -webkit-appearance: none;
   display: inline-grid;
@@ -656,11 +657,15 @@ body.ut-resizing-col {
   width: 16px;
   height: 16px;
   margin: 0;
-  border: 1.5px solid rgba(24, 29, 31, 0.28);
+  border: 1px solid rgba(24, 29, 31, 0.3);
   background-color: #ffffff;
   cursor: pointer;
   vertical-align: middle;
-  transition: border-color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
+  transition:
+    border-color 0.14s ease,
+    border-width 0.14s cubic-bezier(0.2, 0, 0, 1),
+    background-color 0.14s ease,
+    box-shadow 0.14s ease;
 }
 
 .ut-checkbox-input {
@@ -699,22 +704,9 @@ body.ut-resizing-col {
   scale: 1;
 }
 
-.ut-radio-input::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background-color: var(--ut-primary-color);
-  scale: 0;
-  transition: scale 0.12s ease;
-}
-
 .ut-radio-input:checked {
-  border-color: var(--ut-primary-color);
-}
-
-.ut-radio-input:checked::before {
-  scale: 1;
+  border: 5px solid var(--ut-primary-color);
+  background-color: #ffffff;
 }
 
 .ut-selector-hit:hover .ut-checkbox-input,
@@ -722,7 +714,7 @@ body.ut-resizing-col {
 .ut-checkbox-input:hover,
 .ut-radio-input:hover {
   border-color: var(--ut-primary-color);
-  box-shadow: 0 0 0 3px rgba(33, 150, 243, 0.12);
+  box-shadow: 0 0 0 2px rgba(33, 150, 243, 0.12);
 }
 
 .ut-checkbox-input:focus-visible,
@@ -1952,6 +1944,17 @@ body.ut-resizing-row {
 .ut-root[data-theme="dark"] .ut-radio-input {
   background-color: #1e293b;
   border-color: rgba(148, 163, 184, 0.38);
+}
+
+.ut-root[data-theme="dark"] .ut-checkbox-input:checked,
+.ut-root[data-theme="dark"] .ut-checkbox-input:indeterminate {
+  border-color: var(--ut-primary-color);
+  background-color: var(--ut-primary-color);
+}
+
+.ut-root[data-theme="dark"] .ut-radio-input:checked {
+  border-color: var(--ut-primary-color);
+  background-color: #ffffff;
 }
 
 .ut-root[data-theme="dark"] .ut-row--pinned {
