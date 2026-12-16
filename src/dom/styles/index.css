@@ -930,6 +930,8 @@ body.ut-resizing-col {
 }
 
 .ut-row--full-width {
+  min-height: 0;
+  min-width: var(--ut-viewport-w, 100%);
   background-color: #f9fbfd;
   border-bottom: 1px solid var(--ut-row-border-color);
 }
@@ -942,8 +944,12 @@ body.ut-resizing-col {
   position: sticky;
   left: 0;
   flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   width: var(--ut-viewport-w, 100%);
   max-width: var(--ut-viewport-w, 100%);
+  min-height: 100%;
   box-sizing: border-box;
 }
 

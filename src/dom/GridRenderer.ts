@@ -126,7 +126,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const gridId = `utg-${++gridSeq}`;
   const getRowKey = createRowKeyGetter(options.rowKey, options.getRowKey);
-  const columnModel = new ColumnModel<Row>();
+  const columnModel = new ColumnModel<Row>({ fit: options.fit !== false });
   const virtualEngine = new VirtualEngine<Row>();
   const selectionModel = new SelectionModel<Row>(options.selection);
   const treeModel = new TreeModel<Row>();

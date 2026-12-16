@@ -991,6 +991,8 @@ export interface GridEventMap<Row = Record<string, unknown>> {
 export interface GridOptions<Row = Record<string, unknown>> {
   /** 列定义配置列表 */
   columns: ColumnDef<Row>[];
+  /** 当所有列总宽度小于容器可视宽度时，自动将剩余空间按 flex 权重均分撑满容器（默认 true；功能列、固定列与手动拖拽调宽后的列保持原宽） */
+  fit?: boolean;
   /** 初始数据源 */
   data?: Row[];
   /** 行主键字段名（支持点路径如 'meta.uid'；与 getRowKey 均可省略，不传回退为行下标） */

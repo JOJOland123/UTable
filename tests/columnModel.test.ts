@@ -204,4 +204,46 @@ describe("ColumnModel", () => {
     expect(model.reorderColumn("l1", "c2", "before")).toBe(false);
     expect(model.reorderColumn("select", "l1", "after")).toBe(false);
   });
+
+  it("fits explicit-width business columns evenly into remaining viewport width while preserving utility, fixed, and manually resized columns", () => {
+    const model = new ColumnModel({ fit: true });
+    model.setColumns(
+      [
+        { id: "drag", type: "drag", title: "", width: 56 },
+        { id: "cb", type: "checkbox", title: "", width: 48 },
+        { id: "l1", title: "工号", field: "no", width: 100, fixed: "left" },
+        { id: "c1", title: "节点", field: "name", width: 200 },
+        { id: "c2", title: "备注", field: "remark", width: 200 },
+        { id: "r1", title: "城市", field: "city", width: 96, fixed: "right" },
+      ],
+      1000,
+    );
+
+    // 1000 - (56 + 48 + 100 + 200 + 200 + 96) = 300 extra -> 150 each to non-fixed business cols c1/c2
+    expect(model.totalWidth).toBe(1000);
+    expect(model.getColumn("drag")?.width).toBe(56);
+    expect(model.getColumn("cb")?.width).toBe(48);
+    expect(model.getColumn("l1")?.width).toBe(100);
+    expect(model.getColumn("r1")?.width).toBe(96);
+    expect(model.getColumn("c1")?.width).toBe(350);
+    expect(model.getColumn("c2")?.width).toBe(350);
+
+    // Manually resizing c1 keeps c1 at 260 while c2 absorbs remaining space
+    model.resizeColumn("c1", 260);
+    expect(model.getColumn("c1")?.width).toBe(260);
+    expect(model.getColumn("c2")?.width).toBe(440);
+    expect(model.totalWidth).toBe(1000);
+
+    // Disabling fit reverts to strict configured widths
+    const strictModel = new ColumnModel({ fit: false });
+    strictModel.setColumns(
+      [
+        { id: "drag", type: "drag", title: "", width: 56 },
+        { id: "c1", title: "节点", field: "name", width: 200 },
+      ],
+      1000,
+    );
+    expect(strictModel.totalWidth).toBe(256);
+    expect(strictModel.getColumn("c1")?.width).toBe(200);
+  });
 });

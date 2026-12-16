@@ -239,6 +239,7 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     const container = createContainer();
     const grid = createGrid<Employee>(container, {
       columns,
+      fit: false,
       data: makeRows(2),
       rowHeight: 44,
       getRowKey: (r) => r.id,

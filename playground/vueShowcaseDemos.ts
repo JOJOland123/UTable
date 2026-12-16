@@ -1614,7 +1614,7 @@ const VuePinnedAttachedScene = defineComponent({
                   "div",
                   {
                     style:
-                      "padding:6px 12px;font-size:12px;color:#0369a1;background:rgba(14,165,233,0.08);border-radius:4px;",
+                      "flex:1;height:100%;display:flex;align-items:center;padding:0 12px;font-size:12px;color:#0369a1;background:rgba(14,165,233,0.08);",
                   },
                   `[依附里程碑行] ${row.fullName} · ${row.department} 季度关键指标跟进中`,
                 );

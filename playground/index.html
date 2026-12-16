@@ -560,7 +560,7 @@
       .ut-expand-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; color: #475569; }
       .ut-expand-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .ut-expand-item.is-wide { grid-column: span 2; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.5; }
-      .ut-row-after-strip { padding: 4px 14px; font-size: 11px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .ut-row-after-strip { height: 100%; display: flex; align-items: center; padding: 0 14px; font-size: 11px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
       .ut-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: var(--gal-subtle); border-bottom: 1px solid var(--gal-border); font-size: 13.5px; font-weight: 600; }
       dialog.ut-native-dialog { width: min(680px, 94vw); padding: 0; border: 1px solid var(--gal-border); border-radius: 12px; background: var(--gal-surface); color: var(--gal-text); box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35); }

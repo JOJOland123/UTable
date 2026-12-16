@@ -115,6 +115,21 @@ export class ColumnModel<Row = Record<string, unknown>> {
   private fullWidth = 0;
   private lastViewportWidth = 0;
   private headerDepth = 1;
+  private fitColumns: boolean;
+
+  constructor(options?: { fit?: boolean }) {
+    this.fitColumns = Boolean(options?.fit);
+  }
+
+  /** 动态开关列自动撑满容器宽度 */
+  setFit(fit: boolean): void {
+    if (this.fitColumns !== fit) {
+      this.fitColumns = fit;
+      if (this.lastViewportWidth > 0) {
+        this.layout(this.lastViewportWidth);
+      }
+    }
+  }
 
   /**
    * 注入列定义并完成初次布局。
@@ -209,21 +224,50 @@ export class ColumnModel<Row = Record<string, unknown>> {
       }
     }
 
+    let distributeIndices = flexibleIndices;
+    let distributeFlex = totalFlex;
+
     if (
       this.lastViewportWidth > 0 &&
       totalBaseWidth < this.lastViewportWidth &&
-      flexibleIndices.length > 0 &&
-      totalFlex > 0
+      distributeIndices.length === 0 &&
+      this.fitColumns
+    ) {
+      const collectFitCandidates = (allowFixed: boolean): { indices: number[]; flex: number } => {
+        const indices: number[] = [];
+        let flexSum = 0;
+        for (let i = 0; i < activeLeaves.length; i++) {
+          const leaf = activeLeaves[i]!;
+          if (leaf.def.type || isNumber(leaf.widthOverride)) continue;
+          const fixed =
+            leaf.fixedOverride !== undefined ? leaf.fixedOverride : (leaf.def.fixed ?? null);
+          if (!allowFixed && fixed !== null) continue;
+          indices.push(i);
+          flexSum += leaf.flex;
+        }
+        return { indices, flex: flexSum };
+      };
+      const primary = collectFitCandidates(false);
+      const chosen = primary.indices.length > 0 ? primary : collectFitCandidates(true);
+      distributeIndices = chosen.indices;
+      distributeFlex = chosen.flex;
+    }
+
+    if (
+      this.lastViewportWidth > 0 &&
+      totalBaseWidth < this.lastViewportWidth &&
+      distributeIndices.length > 0 &&
+      distributeFlex > 0
     ) {
       const extraSpace = this.lastViewportWidth - totalBaseWidth;
       let distributed = 0;
-      for (let i = 0; i < flexibleIndices.length; i++) {
-        const idx = flexibleIndices[i]!;
+      for (let i = 0; i < distributeIndices.length; i++) {
+        const idx = distributeIndices[i]!;
         const leaf = activeLeaves[idx]!;
-        const isLast = i === flexibleIndices.length - 1;
+        const isLast = i === distributeIndices.length - 1;
         const share = isLast
           ? extraSpace - distributed
-          : Math.floor((extraSpace * leaf.flex) / totalFlex);
+          : Math.floor((extraSpace * leaf.flex) / distributeFlex);
         distributed += share;
         baseWidths[idx] = (baseWidths[idx] ?? 0) + share;
       }
