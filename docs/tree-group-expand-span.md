@@ -21,6 +21,11 @@
     cascadeSelection: true,
     hasChildren: (row) => Boolean(row.hasChild || row.children?.length),
   },
+  // 配合 `{ id: "drag", type: "drag", title: "", fixed: "left" }` 列支持节点跨级拖入
+  rowDrag: {
+    allowTreeDrop: true,
+    canDrop: ({ position }) => position !== "inside" || true,
+  },
 }
 ```
 
@@ -29,7 +34,7 @@
 
 ## 2. 多级分组聚合与吸顶组头 (`grouping`)
 
-基于 `GroupModel` 实现多字段层层分组、小计聚合与纵向滚动时 $O(\log G)$ 二分查找当前所属组头并自动吸顶展示。
+基于 `GroupModel` 实现多字段层层分组、小计聚合与纵向滚动时 O(log G) 二分查找当前所属组头并自动吸顶展示。
 
 ```ts
 grouping: {

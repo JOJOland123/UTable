@@ -22,8 +22,11 @@ grid.setPinnedBottomRows([...]);
 
 开启 `showSummary: true` 后，表格底部会自动渲染一行全宽汇总行，遍历全量过滤后的数据执行列定义上的 `summary` 钩子：
 
+- 内置 `type: "checkbox" | "radio" | "expand" | "drag" | "seq"` 功能列在置顶行、置底行与汇总行中默认显示空串；若 `seq` 列显式声明了 `summary`（如 `summary: (rows) => "共 " + rows.length + " 项"`），汇总行将优先输出该汇总结果。
+
 ```ts
 const columns: ColumnDef<PersonRow>[] = [
+  { id: "seq", type: "seq", title: "#", fixed: "left" },
   { id: "employeeNo", field: "employeeNo", title: "工号", width: 150, fixed: "left" },
   {
     id: "monthlySalary",
@@ -40,9 +43,9 @@ const columns: ColumnDef<PersonRow>[] = [
 createGrid(container, {
   columns,
   data,
-  getRowKey: (r) => r.id,
+  rowKey: "id",
   showSummary: true,
-  summaryLabel: "全员汇总", // 首列标签（默认 "合计"）
+  summaryLabel: "全员汇总", // 首个数据列标签（默认 "合计"）
   pinnedBottomRows,       // 可与置底固定行叠加共存（置底行遵循真实列排版，汇总行紧贴其下）
 });
 ```
@@ -52,11 +55,12 @@ createGrid(container, {
 可在任意数据行上方或下方注入通栏提示条、异常警告横幅、分组间隔空行或子单补充信息，支持自适应高度与池化复用：
 
 ```ts
+// 原生写法
 createGrid(container, {
   columns,
   data,
-  getRowKey: (r) => r.id,
-  getRowBefore: (row, index) => {
+  rowKey: "id",
+  getRowBefore: (row) => {
     if (!row.hasWarning) return null;
     return {
       height: "auto",
@@ -77,6 +81,19 @@ createGrid(container, {
     },
   }),
 });
+```
+
+在 Vue 3 中无需手写 `renderer`，只需在 `getRowBefore` / `getRowAfter` 返回高度配置（如 `{ height: "auto" }`），并在模板中使用 `#row-before` / `#row-after` 插槽，即可配合响应式 `:pinned-top-rows` / `:pinned-bottom-rows` 一并渲染：
+
+```vue
+<Table :pinned-top-rows="pinnedTopList" :pinned-bottom-rows="pinnedBottomList">
+  <template #row-before="{ row }">
+    <div style="padding:4px 12px;">前置警告：{{ row.employeeNo }}</div>
+  </template>
+  <template #row-after="{ row }">
+    <div style="padding:4px 12px;">附属备注：{{ row.note }}</div>
+  </template>
+</Table>
 ```
 
 ## 4. 卡片式行间距 (`rowGap`)

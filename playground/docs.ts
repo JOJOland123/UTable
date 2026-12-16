@@ -3,9 +3,11 @@ import architectureMd from "../docs/architecture.md?raw";
 import columnsAndHeadersMd from "../docs/columns-and-headers.md?raw";
 import editingValidationHistoryMd from "../docs/editing-validation-history.md?raw";
 import filterSortSearchMd from "../docs/filter-sort-search.md?raw";
+import gettingStartedMd from "../docs/getting-started.md?raw";
 import interactionAndThemeMd from "../docs/interaction-and-theme.md?raw";
 import performanceMd from "../docs/performance.md?raw";
 import pinnedAttachedSummaryMd from "../docs/pinned-attached-summary.md?raw";
+import pluginsMd from "../docs/plugins.md?raw";
 import selectionAndRangeMd from "../docs/selection-and-range.md?raw";
 import treeGroupExpandSpanMd from "../docs/tree-group-expand-span.md?raw";
 import vueUseTableMd from "../docs/vue-use-table.md?raw";
@@ -24,6 +26,7 @@ interface TocHeading {
 }
 
 const DOCS: DocEntry[] = [
+  { id: "getting-started", file: "getting-started.md", label: "快速上手与接入", content: gettingStartedMd },
   { id: "api-reference", file: "api-reference.md", label: "全量参数与 API 手册", content: apiReferenceMd },
   { id: "vue-use-table", file: "vue-use-table.md", label: "Vue 3 胶水层", content: vueUseTableMd },
   { id: "columns-and-headers", file: "columns-and-headers.md", label: "列与多级表头", content: columnsAndHeadersMd },
@@ -48,6 +51,7 @@ const DOCS: DocEntry[] = [
   },
   { id: "filter-sort-search", file: "filter-sort-search.md", label: "排序 / 筛选 / 查找", content: filterSortSearchMd },
   { id: "interaction-and-theme", file: "interaction-and-theme.md", label: "交互与主题", content: interactionAndThemeMd },
+  { id: "plugins", file: "plugins.md", label: "插件与扩展开发", content: pluginsMd },
   { id: "architecture", file: "architecture.md", label: "架构设计", content: architectureMd },
   { id: "performance", file: "performance.md", label: "性能压测报告", content: performanceMd },
 ];

@@ -11,15 +11,17 @@
 
 | 主题 | 核心能力概览 | 文档 |
 | :--- | :--- | :--- |
+| **快速上手与接入** | 安装、多入口、5 分钟 Vue 3 / 原生 TS 示例、Element Plus / AntD 混用与 FAQ | [docs/getting-started.md](./docs/getting-started.md) |
 | **架构设计** | 6 大正交底层原语、双池架构与总体演进路线 | [docs/architecture.md](./docs/architecture.md) |
 | **列与多级表头** | 基础列、`type: "seq"` 序号列、点路径、`children` 多级分组表头、左右固定列、列宽/列序拖拽、状态快照 | [docs/columns-and-headers.md](./docs/columns-and-headers.md) |
-| **选择与框选复制** | 50,000 行 $O(1)$ 全选、Shift 连选、单选、Excel 区域框选与自定义 TSV 复制粘贴 | [docs/selection-and-range.md](./docs/selection-and-range.md) |
+| **选择与框选复制** | 50,000 行 O(1) 全选、Shift 连选、单选、Excel 区域框选与自定义 TSV 复制粘贴 | [docs/selection-and-range.md](./docs/selection-and-range.md) |
 | **树/分组/展开/合并** | 树形折叠与级联、多级分组小计与吸顶组头、自适应展开行、三区独立跨行合并 | [docs/tree-group-expand-span.md](./docs/tree-group-expand-span.md) |
 | **置顶/置底/汇总/附属** | 置顶行、置底固定行、表尾 `showSummary`、前置/后置附属通栏行、`rowGap` | [docs/pinned-attached-summary.md](./docs/pinned-attached-summary.md) |
 | **编辑/校验/历史** | 多字段联合编辑、`row-change`、CRUD `getRecordset()`、Zod/全表校验与自动消红、撤销重做 | [docs/editing-validation-history.md](./docs/editing-validation-history.md) |
 | **排序/筛选/查找** | 仅点图标触发多列排序、仅点漏斗图标列筛选（文本/枚举/数值/自定义/服务端）、Ctrl+F 查找替换 | [docs/filter-sort-search.md](./docs/filter-sort-search.md) |
 | **交互与主题** | `FocusExpand` 窄列原地放大、Element Plus / Ant Design Vue 混用适配、全局/列级 `showOverflow` 省略与可移入自定义 `tooltip`、弹框浮层层级自适应、行/行高拖拽、右键菜单、状态栏、暗黑模式 | [docs/interaction-and-theme.md](./docs/interaction-and-theme.md) |
 | **Vue 3 胶水层** | `const [Table, tableApi] = useTable(options)`（及 `UseTable`）、`<Teleport>` 池化插槽、单向 `data` + `tableApi`、`#empty` 插槽、远程 `api` | [docs/vue-use-table.md](./docs/vue-use-table.md) |
+| **插件与扩展开发** | 8 个内置插件（列设置/状态栏/横幅/过滤等）与自定义 `GridPlugin` 开发指南 | [docs/plugins.md](./docs/plugins.md) |
 | **全量参数与 API 手册** | `rowKey` 是否必填、表格/列/子配置全部参数、Vue Props 与插槽、事件、实例方法 | [docs/api-reference.md](./docs/api-reference.md) |
 | **性能压测报告** | Node + Chromium 真实 **50,000 × 500** 核心与 Vue 胶水层压测指标与优化说明 | [docs/performance.md](./docs/performance.md) |
 

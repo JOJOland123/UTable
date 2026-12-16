@@ -16,6 +16,7 @@ import "utable-grid/style.css";
 
 ```vue
 <script setup lang="ts">
+import { h } from "vue";
 import { useTable, type VueColumnDef } from "utable-grid/vue";
 import "utable-grid/style.css";
 
@@ -29,6 +30,7 @@ interface EmployeeRow {
 
 const columns: VueColumnDef<EmployeeRow>[] = [
   { id: "select", type: "checkbox", title: "", width: 42, fixed: "left" },
+  { id: "seq", type: "seq", title: "#", fixed: "left" },
   { id: "expand", type: "expand", title: "详情", width: 54, fixed: "left" },
   { id: "empNo", field: "empNo", title: "工号", width: 130, fixed: "left", sortable: true, filter: true },
   {
@@ -64,12 +66,16 @@ const [Table, tableApi] = useTable<EmployeeRow>({
   <button @click="() => tableApi.setTheme('dark')">切换暗黑</button>
 
   <Table @row-click="({ row }) => console.log(row.empNo)">
-    <template #ops="{ row }">
-      <button @click="tableApi.toggleRowExpand(row.id)">详情</button>
-    </template>
-    <template #expand-content="{ row }">
-      <div>档案备注：{{ row.name }} - ¥{{ row.monthlySalary }}</div>
-    </template>
+      <!-- 列级/表级可移入自定义 Tooltip -->
+      <template #tooltip="{ column, defaultText }">
+        <div><strong>{{ column.title }}</strong>：{{ defaultText }}</div>
+      </template>
+      <template #ops="{ row }">
+        <button @click="tableApi.toggleRowExpand(row.id)">详情</button>
+      </template>
+      <template #expand-content="{ row }">
+        <div>档案备注：{{ row.name }} - ¥{{ row.monthlySalary }}</div>
+      </template>
   </Table>
 </template>
 ```
@@ -108,10 +114,10 @@ const [Table, tableApi] = useTable<EmployeeRow>({
 | 数据与差量 | `getDataSource()`、`setData(rows)`、`insert()`、`remove()`、`updateRow()`、`applyTransaction()`、`getRecordset()`、`revertData()`、`refreshRows()` |
 | 列配置 | `setTableColumns(cols)`、`getColumnState()`、`applyColumnState()` |
 | 选择态 | `getSelectRowKeys()`、`getSelectRows()`、`getSelectionState()`、`setSelectedRowKeys()`、`clearSelectedRowKeys()`、`toggleAllSelection()`、`getRadioRowKey()`、`getRadioRow()`、`setRadioRowKey()` |
-| 筛选 / 校验 / 样式与交互 | `setFilter()`、`setFilters()`、`clearFilters()`、`getFilters()`、`getSorts()`、`validate()`、`clearValidation()`、`getValidationErrors()`、`undo()`、`redo()`、`openSearch()`、`closeSearch()`、`scrollToCell()`、`toggleMaximize()`、`getExportData()`、`toggleRowExpand()`、`expandAllRows()`、`collapseAllRows()`、`toggleTreeNode()`、`expandAllTreeNodes()`、`collapseAllTreeNodes()`、`setPinnedTopRows()`、`setPinnedBottomRows()`、`setTheme()`、`getTheme()`、`setHeight()`、`setStripe()`、`setBorder()`、`setLocale()`、`setHighlightCrosshair()`、`setScrollbarXPosition()`、`setGrouping()` |
+| 筛选 / 校验 / 样式与交互 | `setFilter()`、`setFilters()`、`clearFilters()`、`getFilters()`、`getSorts()`、`validate()`、`clearValidation()`、`getValidationErrors()`、`undo()`、`redo()`、`openSearch()`、`closeSearch()`、`scrollToCell()`、`toggleMaximize()`、`getExportData()`、`toggleRowExpand()`、`expandAllRows()`、`collapseAllRows()`、`toggleTreeNode()`、`expandAllTreeNodes()`、`collapseAllTreeNodes()`、`setPinnedTopRows()`、`setPinnedBottomRows()`、`setTheme()`、`getTheme()`、`setDensity()`、`setThemeTokens()`、`setHeight()`、`setStripe()`、`setBorder()`、`setLocale()`、`setHighlightCrosshair()`、`setScrollbarXPosition()`、`setGrouping()` |
 
 ## 5. 插槽池化与性能优化机制 (`createVuePortalPool`)
 
 - 当某列配置了 Vue 插槽（`slots.default` / `slots.header` 或 `#<colId>` / `#<field>`），底层通过 `reuseOnRecycle: true` 复用单元格容器对应的 `<Teleport>`：纵向/横向虚拟滚动切换绑定行时**仅更新该格自己的 `ShallowRef` 参数**，不会卸载重建 `<Teleport>`，其余单元格保持零重绘。
 - 任意 Vue 自定义单元格子组件内部还可调用 `useTableContext<Row>()` 直接获取所属 `UTableApi`。
-- 本地可运行 [playground/vue-demo.html](file:///E:/owner/UTable/playground/vue-demo.html) 体验 `UseTable` 交互与实时 **50,000 × 500** 性能压测。
+- 可访问在线 [Vue 3 演示工作台](https://jojoland123.github.io/UTable/vue-demo.html) 或本地运行 `pnpm run dev` 体验 `UseTable` 交互、弹框/组件库联动与实时 **50,000 × 500** 性能压测。

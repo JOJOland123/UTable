@@ -122,7 +122,7 @@ UTable/
 - **动态行高双轨制与代次防竞态**：
   - 未测量行默认采用 `--ut-row-min-height`（40px）作为初始占位，并随首屏实测行高均值自动收敛，无需业务配置预估行高。
   1. **单元格展示模式自由切换**：每列可自由配 `wrap: true`（折行全显）或 `wrap: false`（单行省略号）。只对 `wrap: true` 列做离线文本测高（短文本 `O(1)` 快速短路、懒计算首屏 0ms 直出）。
-  2. **自定义异步撑高行**：仅对池子里恒定 ~25 个行壳子挂 1 个 `ResizeObserver`，采用**高水位锁定**（横向滚出更高列只升不降，防抽搐）写入 `FenwickTree`（$O(\log N)$）。**复用代次锁**：`ResizeObserver` 异步回调必须比对行容器当前绑定的 `generation / rowKey`，丢弃旧行残留尺寸回调，杜绝快速滚屏时的高度错写。
+  2. **自定义异步撑高行**：仅对池子里恒定 ~25 个行壳子挂 1 个 `ResizeObserver`，采用**高水位锁定**（横向滚出更高列只升不降，防抽搐）写入 `FenwickTree`（O(log N)）。**复用代次锁**：`ResizeObserver` 异步回调必须比对行容器当前绑定的 `generation / rowKey`，丢弃旧行残留尺寸回调，杜绝快速滚屏时的高度错写。
 - **锚点行防跳动 & 超大高度压缩**：高度修正若发生在视口顶部锚点行上方，自动静默补偿 `scrollTop += deltaHeight`；当总高度超过浏览器安全阈值（如 `10,000,000px`）时，`VirtualEngine` 自动启用 `scrollScale` 线性坐标压缩映射，防止超限截断。
 - **跨行合并层（`spanned-layer`）与统一 `FocusExpand` 展宽**：
   - `rowSpan > 1` 单元格独立渲染在表体上方的 `spanned-layer`，且该层**同步划分为 `left-sticky / center / right-sticky` 三区**，完整闭环左右固定列的跨行合并与遮挡关系；

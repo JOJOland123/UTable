@@ -1,26 +1,42 @@
 # 行内编辑、CRUD 差量集、全表校验与撤销重做
 
-## 1. 行内编辑与按行聚合事件 (`setValue` / `setValues` / `row-change`)
+## 1. 行内编辑、一格多表单与按行聚合事件 (`setValue` / `setValues` / `row-change`)
 
-UTable 支持一格单字段或多字段联合表单（例如一个格子里同时放金额 + 币种 + 基本工资），通过 `CellRenderParams` 注入 `setValue` 与 `setValues` 写入数据并自动触发按行聚合的 `row-change` 事件、脏标记入栈与增量闪烁：
+UTable 支持一格单字段或多字段联合表单（例如一个格子里同时放姓名 + 城市、或金额 + 币种），通过 `CellRenderParams` 注入 `setValue` 与 `setValues` 写入数据并自动触发按行聚合的 `row-change` 事件、脏标记入栈与增量闪烁。
+
+### Vue 3 一格多字段 + 独立报错标红示例
+
+在一格放多个控件时，给对应控件加上 `data-field="字段名"` 即可精准标红出错字段，互不干扰：
 
 ```ts
-const col: ColumnDef<PersonRow> = {
-  id: "compForm",
-  field: "monthlySalary",
-  fields: ["monthlySalary", "currency", "baseSalary"],
-  title: "月薪 / 币种 / 基本",
-  width: 180,
-  cellRenderer: {
-    reuseOnRecycle: true,
-    mount(el, params) {
-      // 渲染输入控件并在输入变更时调用：
-      // params.setValue("monthlySalary", nextNum);
-      // 或一次提交多字段，仅触发 1 次 row-change 与 1 步 Ctrl+Z：
-      // params.setValues({ monthlySalary: 20000, currency: "USD" });
+const columns: VueColumnDef<PersonRow>[] = [
+  {
+    id: "profile",
+    field: "fullName",
+    fields: ["fullName", "monthlySalary"],
+    title: "姓名 / 月薪",
+    width: 240,
+    slots: {
+      default: ({ row, setValue, setValues, errors }) =>
+        h("div", { style: "display:flex;gap:6px;width:100%;" }, [
+          h("input", {
+            "data-field": "fullName",
+            value: row.fullName,
+            class: errors.fullName ? "is-field-invalid" : "",
+            onInput: (e: Event) => setValue("fullName", (e.target as HTMLInputElement).value),
+          }),
+          h("input", {
+            "data-field": "monthlySalary",
+            type: "number",
+            value: row.monthlySalary,
+            class: errors.monthlySalary ? "is-field-invalid" : "",
+            onChange: (e: Event) =>
+              setValues({ monthlySalary: Number((e.target as HTMLInputElement).value) || 0 }),
+          }),
+        ]),
     },
   },
-};
+];
 ```
 
 ## 2. CRUD 增量事务与变更差量集 (`getRecordset` / `revertData`)
@@ -43,13 +59,14 @@ grid.revertData();
 
 ## 3. 全表字段级校验与自动消红 (`ValidationModel` + `rowSchema`)
 
-支持同步/异步校验函数与 Standard/Zod 风格 `{ safeParseAsync }` 校验器：哪怕错误行远在未挂载的第 49,000 行虚拟视口之外，调用 `validate()` 也能全部检出并自动滚动定位首个报错单元格；修改该字段后支持自动单行复检消红。
+支持同步/异步校验函数与 Standard/Zod 风格 `{ safeParseAsync }` 校验器：哪怕错误行远在未挂载的第 49,000 行虚拟视口之外，调用 `validate()` 也能全部检出并自动滚动定位首个报错单元格；修改该字段后支持自动单行复检消红，错误文案通过全局单例 `.ut-error-tooltip` 气泡实时提示。
 
 ```ts
+// 方式 A：函数式同步/异步校验
 const grid = createGrid(container, {
   columns,
   data,
-  getRowKey: (r) => r.id,
+  rowKey: "id",
   rowSchema: (row) => {
     const errors: Record<string, string> = {};
     if (!row.fullName.trim()) errors.fullName = "姓名不能为空";
@@ -58,8 +75,24 @@ const grid = createGrid(container, {
   },
 });
 
-const errors = await grid.validate(undefined, { scrollToError: true });
-grid.clearValidation();
+// 方式 B：直接传入 Zod Schema（含 safeParseAsync）
+// rowSchema: z.object({
+//   fullName: z.string().min(1, "姓名不能为空"),
+//   monthlySalary: z.number().min(3000, "月薪不能低于 3000"),
+// })
+```
+
+### 完整表单保存闭环流程
+
+```ts
+const handleSave = async () => {
+  const errors = await tableApi.validate(undefined, { scrollToError: true });
+  if (errors) return; // 已自动滚动至首个报错格并展示高亮
+
+  const { insertRecords, updateRecords, removeRecords } = tableApi.getRecordset();
+  await submitOrderChanges({ insertRecords, updateRecords, removeRecords });
+  await tableApi.reload(); // 保存成功后刷新基线
+};
 ```
 
 ## 4. 撤销重做栈 (`undoRedo`) 与变更闪烁 (`flashChanges`)

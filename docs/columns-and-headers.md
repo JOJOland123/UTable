@@ -11,7 +11,7 @@ UTable 基于 `ColumnModel` 实现单列与超宽表（500+ 列）横向二分�
 | `fields` | `string[]` | 同格多字段联合绑定（配合 `cellRenderer` 一格多表单与自动消红） |
 | `title` | `string` | 表头显示标题 |
 | `titleHelp` | `string` | 表头问号悬浮提示 |
-| `width` / `minWidth` / `maxWidth` | `number` | 列宽与最小/最大边界限制 |
+| `width` / `minWidth` | `number` | 列宽与最小列宽边界限制（不设置默认最小 `50px`；功能列默认 `48~56px`） |
 | `flex` | `number` | 视口有富余宽度时的弹性分配权重 |
 | `fixed` | `"left" \| "right" \| null` | 左右固定列配置（视口过窄时自适应降级防锁死） |
 | `align` | `"left" \| "center" \| "right"` | 对齐方式（内置功能列默认居中） |
@@ -28,6 +28,17 @@ UTable 基于 `ColumnModel` 实现单列与超宽表（500+ 列）横向二分�
 - 仅需配置 `{ id: "seq", type: "seq", title: "#" }` 即可渲染内置序号列，未指定 `title` 时自动回退为 `"#"`，未指定 `width` 时自动采用紧凑宽度 `56px`（且不参与空白弹性拉伸），内容默认居中与等宽数字展示。
 - 序号按当前展示视图的 `dataIndex + (seqStartIndex ?? 1)` 计算；若接入服务端分页，直接传入 `seqStartIndex: (page - 1) * pageSize + 1` 即可跨页连号。
 - 支持自定义 `formatter`（收到 `{ value: seqNum, row, rowIndex }`）、原生 `cellRenderer` 或 Vue `slots.default`，且会自动忽略排序/搜索/粘贴覆盖；在置顶行与表尾汇总行中默认显示空串（若配置了列级 `summary` 则正常输出汇总结果）。
+
+```ts
+// 后端分页连续序号示例
+{
+  id: "seq",
+  type: "seq",
+  title: "#",
+  fixed: "left",
+  seqStartIndex: (currentPage - 1) * pageSize + 1,
+}
+```
 
 ## 2. 多级分组表头 (`children`)
 
