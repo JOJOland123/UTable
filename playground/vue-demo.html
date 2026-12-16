@@ -53,6 +53,69 @@
         align-items: center;
         gap: 6px;
       }
+      .vue-feature-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 14px;
+        border-radius: 8px;
+        background: #ffffff;
+        border: 1px solid rgba(24, 29, 31, 0.1);
+      }
+      html[data-theme="dark"] .vue-feature-bar {
+        background: #161b22;
+        border-color: rgba(148, 163, 184, 0.2);
+      }
+      .vue-scene-tabs {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px;
+        border-radius: 7px;
+        background: #f1f5f9;
+      }
+      html[data-theme="dark"] .vue-scene-tabs {
+        background: #0f172a;
+      }
+      .vue-scene-tab {
+        height: 26px;
+        padding: 0 10px;
+        border: none;
+        border-radius: 5px;
+        background: transparent;
+        color: #475569;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .vue-scene-tab.is-active {
+        background: #2196f3;
+        color: #ffffff;
+        font-weight: 600;
+      }
+      html[data-theme="dark"] .vue-scene-tab {
+        color: #94a3b8;
+      }
+      html[data-theme="dark"] .vue-scene-tab.is-active {
+        background: #0284c7;
+        color: #ffffff;
+      }
+      .vue-select {
+        height: 28px;
+        padding: 0 8px;
+        border-radius: 6px;
+        border: 1px solid rgba(24, 29, 31, 0.15);
+        background: #ffffff;
+        color: #181d1f;
+        font-size: 12px;
+      }
+      html[data-theme="dark"] .vue-select {
+        background: #1e2631;
+        border-color: rgba(148, 163, 184, 0.25);
+        color: #e2e8f0;
+      }
       .vue-btn {
         height: 28px;
         padding: 0 10px;

@@ -1181,6 +1181,23 @@
       html[data-theme="dark"] .ut-expand-grid {
         color: #cbd5e1;
       }
+      dialog.ut-native-dialog {
+        width: min(680px, 94vw);
+        padding: 0;
+        border: 1px solid rgba(15, 23, 42, 0.14);
+        border-radius: 12px;
+        background: #ffffff;
+        color: #181d1f;
+        box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+      }
+      dialog.ut-native-dialog::backdrop {
+        background: rgba(15, 23, 42, 0.55);
+      }
+      html[data-theme="dark"] dialog.ut-native-dialog {
+        background: #161b22;
+        color: #e2e8f0;
+        border-color: rgba(148, 163, 184, 0.25);
+      }
     </style>
   </head>
   <body>
@@ -1281,6 +1298,9 @@
           <button id="btn-search-open" type="button">查找 Ctrl+F</button>
           <button id="btn-validate" class="people-only">全表校验</button>
           <button id="btn-clear-validate" class="people-only">清空校验</button>
+          <button id="btn-loading-demo" type="button">Loading</button>
+          <button id="btn-empty-demo" type="button">空数据</button>
+          <button id="btn-dialog-modal" type="button">原生 &lt;dialog&gt; 弹框</button>
           <button id="btn-auto-bench" class="people-only">自动压测</button>
 
           <div class="ut-popover-wrap">
@@ -1333,6 +1353,38 @@
                     <option value="memberStatus">按在职状态分组</option>
                   </select>
                 </label>
+                <label class="ut-pop-row">
+                  <span class="ut-pop-label">布局密度</span>
+                  <select id="opt-density" class="ut-pop-select">
+                    <option value="default" selected>标准 (default)</option>
+                    <option value="compact">紧凑 (compact)</option>
+                    <option value="comfortable">舒适 (comfortable)</option>
+                  </select>
+                </label>
+                <label class="ut-pop-row">
+                  <span class="ut-pop-label">主题 Token</span>
+                  <select id="opt-theme-tokens" class="ut-pop-select">
+                    <option value="default" selected>默认蓝</option>
+                    <option value="emerald">翡翠绿</option>
+                    <option value="violet">商务紫</option>
+                    <option value="amber">暖阳橙</option>
+                  </select>
+                </label>
+                <label class="ut-pop-row">
+                  <span class="ut-pop-label">溢出提示策略</span>
+                  <select id="opt-overflow-mode" class="ut-pop-select">
+                    <option value="tooltip" selected>省略+可移入 Tooltip</option>
+                    <option value="ellipsis">仅省略号 (...)</option>
+                    <option value="none">自动折行全显</option>
+                  </select>
+                </label>
+                <label class="ut-pop-row">
+                  <span class="ut-pop-label">语言包 (Locale)</span>
+                  <select id="opt-locale" class="ut-pop-select">
+                    <option value="zh" selected>简体中文</option>
+                    <option value="en">English</option>
+                  </select>
+                </label>
                 <div class="ut-pop-checks">
                   <label class="ut-pop-check"><input id="opt-stripe" type="checkbox" checked />斑马纹</label>
                   <label class="ut-pop-check"><input id="opt-row-gap" type="checkbox" />卡片行距</label>
@@ -1342,6 +1394,7 @@
                   <label class="ut-pop-check"><input id="opt-row-before" type="checkbox" />行前附加条</label>
                   <label class="ut-pop-check"><input id="opt-row-after" type="checkbox" />行后附属条</label>
                   <label class="ut-pop-check"><input id="opt-crosshair" type="checkbox" checked />十字高亮</label>
+                  <label class="ut-pop-check"><input id="opt-plugins-demo" type="checkbox" />列设置&横幅插件</label>
                 </div>
               </div>
               <div class="ut-pop-tips">
@@ -1398,6 +1451,15 @@
         </div>
       </div>
     </div>
+    <dialog id="native-demo-dialog" class="ut-native-dialog" aria-label="原生 dialog Top-Layer 表格测试">
+      <div class="ut-modal-head">
+        <span>原生 &lt;dialog open&gt; Top-Layer（内置 seq + 筛选 + Tooltip 自动挂载顶层）</span>
+        <button id="btn-native-dialog-close" type="button" class="ut-biz-op-btn">关闭</button>
+      </div>
+      <div style="padding: 12px 16px;">
+        <div id="native-dialog-grid" style="height: 260px;"></div>
+      </div>
+    </dialog>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

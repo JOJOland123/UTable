@@ -5,12 +5,17 @@ import type {
   ClipboardCopyMode,
   ColumnDef,
   ColumnStateSnapshot,
+  GridDensity,
   GridInstance,
   GridTheme,
+  GridThemeTokens,
   HistorySnapshot,
+  OverflowMode,
   RowKey,
 } from "../src";
+import { EN_US_LOCALE, ZH_CN_LOCALE } from "../src/core";
 import type { GridRenderDiagnostics, RowPositionMode } from "../src/dom";
+import { createBannerLayerPlugin, createColumnSettingsPlugin } from "../src/plugins";
 import {
   CURRENCY_SYMBOL_MAP,
   WIDE_EXTRA_FIELDS,
@@ -83,11 +88,21 @@ const optRowAfter = document.getElementById("opt-row-after") as HTMLInputElement
 const optScrollbarXPos = document.getElementById("opt-scrollbar-x-pos") as HTMLSelectElement | null;
 const optPeopleGrouping = document.getElementById("opt-people-grouping") as HTMLSelectElement | null;
 const optCrosshair = document.getElementById("opt-crosshair") as HTMLInputElement | null;
+const optDensity = document.getElementById("opt-density") as HTMLSelectElement | null;
+const optThemeTokens = document.getElementById("opt-theme-tokens") as HTMLSelectElement | null;
+const optOverflowMode = document.getElementById("opt-overflow-mode") as HTMLSelectElement | null;
+const optLocale = document.getElementById("opt-locale") as HTMLSelectElement | null;
+const optPluginsDemo = document.getElementById("opt-plugins-demo") as HTMLInputElement | null;
 const btnThemeToggle = document.getElementById("btn-theme-toggle") as HTMLButtonElement | null;
 const btnValidate = document.getElementById("btn-validate");
 const btnUndo = document.getElementById("btn-undo") as HTMLButtonElement | null;
 const btnRedo = document.getElementById("btn-redo") as HTMLButtonElement | null;
 const btnSearchOpen = document.getElementById("btn-search-open") as HTMLButtonElement | null;
+const btnLoadingDemo = document.getElementById("btn-loading-demo") as HTMLButtonElement | null;
+const btnEmptyDemo = document.getElementById("btn-empty-demo") as HTMLButtonElement | null;
+const btnDialogModal = document.getElementById("btn-dialog-modal") as HTMLButtonElement | null;
+const nativeDemoDialog = document.getElementById("native-demo-dialog") as HTMLDialogElement | null;
+const nativeDialogGridMount = document.getElementById("native-dialog-grid");
 
 const recordsetModal = document.getElementById("recordset-modal");
 const recordsetPreview = document.getElementById("recordset-preview");
@@ -124,8 +139,49 @@ let rowBeforeEnabled = false;
 let rowAfterEnabled = false;
 let crosshairEnabled = true;
 let currentTheme: GridTheme = "light";
+let densityMode: GridDensity = "default";
+let themeTokenPreset = "default";
+let overflowMode: OverflowMode = "tooltip";
+let localeMode: "zh" | "en" = "zh";
+let pluginsEnabled = false;
+let isEmptyDemo = false;
 let nextManualId = 100000;
 let savedColState: ColumnStateSnapshot[] | null = null;
+let dialogGrid: GridInstance<PersonProfileRow> | null = null;
+
+const TOKEN_PRESETS: Record<string, GridThemeTokens | null> = {
+  default: null,
+  emerald: { primaryColor: "#0d9488", primaryHover: "#0f766e", radius: 10 },
+  violet: { primaryColor: "#7c3aed", primaryHover: "#6d28d9", radius: 8 },
+  amber: { primaryColor: "#d97706", primaryHover: "#b45309", radius: 6 },
+};
+
+function getSelectedThemeTokens(): GridThemeTokens | undefined {
+  return TOKEN_PRESETS[themeTokenPreset] ?? undefined;
+}
+
+function mountPluginsIfEnabled<Row>(target: GridInstance<Row>): void {
+  if (!pluginsEnabled) return;
+  target
+    .use(
+      createColumnSettingsPlugin({
+        title: "插件工具栏 · 列显隐与 CSV 导出",
+        settingsButtonText: "列配置(插件)",
+        exportButtonText: "导出 CSV",
+      }),
+    )
+    .use(
+      createBannerLayerPlugin("demo:banner-layer", "header-after", (el, g) => {
+        el.style.cssText =
+          "padding:5px 12px;font-size:12px;background:rgba(33,150,243,0.08);color:var(--ut-primary-color);border-bottom:1px solid var(--ut-border-color);";
+        const sync = () => {
+          el.textContent = `Banner 图层插件：当前共 ${g.getData().length.toLocaleString()} 条记录（支持 header-after / body-overlay / footer-after）`;
+        };
+        sync();
+        return g.on("filter-change", sync);
+      }),
+    );
+}
 
 function syncHistoryButtons(snapshot?: HistorySnapshot): void {
   const cur = snapshot ?? { canUndo: false, canRedo: false, undoCount: 0, redoCount: 0, dirtyCount: 0 };
@@ -260,12 +316,10 @@ function buildColumns(colCount: number): ColumnDef<PersonProfileRow>[] {
       fixed: "left",
       children: [
         {
-          id: "id",
-          field: "id",
+          id: "seq",
+          type: "seq",
           title: "#",
-          width: 66,
-          sortable: true,
-          align: "center",
+          width: 58,
           summary: (rows) => `${rows.length.toLocaleString()} 人`,
         },
         {
@@ -309,6 +363,36 @@ function buildColumns(colCount: number): ColumnDef<PersonProfileRow>[] {
           },
           headerRenderer: createStackedHeaderRenderer(["档案编号", "办公协作模式"]),
           cellRenderer: archiveWorkModeRenderer,
+          tooltipRenderer: {
+            mount(tipEl, params) {
+              const card = document.createElement("div");
+              card.style.cssText = "display:flex;flex-direction:column;gap:5px;min-width:190px;";
+              const title = document.createElement("strong");
+              title.textContent = params.row
+                ? `${params.row.archiveCode} · ${params.row.fullName}`
+                : params.defaultText;
+              const sub = document.createElement("div");
+              sub.style.cssText = "font-size:11.5px;opacity:.85;";
+              sub.textContent = params.row
+                ? `${params.row.department}（${params.row.workMode}）`
+                : "";
+              const actions = document.createElement("div");
+              actions.style.cssText = "display:flex;justify-content:flex-end;";
+              const copyBtn = document.createElement("button");
+              copyBtn.type = "button";
+              copyBtn.className = "ut-biz-op-btn";
+              copyBtn.textContent = "复制档案号";
+              copyBtn.addEventListener("click", () => {
+                if (params.row) {
+                  void navigator.clipboard?.writeText(params.row.archiveCode);
+                  copyBtn.textContent = "已复制";
+                }
+              });
+              actions.appendChild(copyBtn);
+              card.append(title, sub, actions);
+              tipEl.replaceChildren(card);
+            },
+          },
         },
         {
           id: "tags",
@@ -904,6 +988,10 @@ function mountBenchmark(rowCount: number, colCount: number, regenerateData = tru
       highlightCurrentRow: true,
       border: borderMode,
       theme: currentTheme,
+      density: densityMode,
+      themeTokens: getSelectedThemeTokens(),
+      showOverflow: overflowMode,
+      locale: localeMode === "en" ? EN_US_LOCALE : ZH_CN_LOCALE,
       pinnedTopRows: pinnedNoticeRows,
       pinnedBottomRows: pinnedBottomNoticeRows,
       showSummary: true,
@@ -960,12 +1048,15 @@ function mountBenchmark(rowCount: number, colCount: number, regenerateData = tru
       search: true,
       flashChanges: true,
       highlightCrosshair: crosshairEnabled,
-      cellClassName: ({ colId }) => (colId === "id" ? "ut-demo-id" : ""),
+      cellClassName: ({ colId }) => (colId === "seq" ? "ut-demo-id" : ""),
     },
     { rowPositionMode: positionMode },
   );
   const renderMs = performance.now() - renderStart;
 
+  mountPluginsIfEnabled(grid);
+  isEmptyDemo = false;
+  if (btnEmptyDemo) btnEmptyDemo.textContent = "空数据";
   bindRangeClipboardEvents(grid);
 
   grid.on("column-reorder", ({ sourceColId, targetColId, position }) => {
@@ -1069,6 +1160,10 @@ function mountTreeScene(regenerateData = false): void {
       highlightCurrentRow: true,
       border: borderMode,
       theme: currentTheme,
+      density: densityMode,
+      themeTokens: getSelectedThemeTokens(),
+      showOverflow: overflowMode,
+      locale: localeMode === "en" ? EN_US_LOCALE : ZH_CN_LOCALE,
       showSummary: true,
       summaryLabel: "组织汇总",
       selection: {
@@ -1099,6 +1194,9 @@ function mountTreeScene(regenerateData = false): void {
   );
   const renderMs = performance.now() - renderStart;
 
+  mountPluginsIfEnabled(treeGrid);
+  isEmptyDemo = false;
+  if (btnEmptyDemo) btnEmptyDemo.textContent = "空数据";
   bindRangeClipboardEvents(treeGrid);
 
   treeGrid.on("row-drag-end", ({ sourceKey, targetKey, position }) => {
@@ -1284,6 +1382,10 @@ function mountShowcaseScene(): void {
     stripe: stripeEnabled,
     border: borderMode,
     theme: currentTheme,
+    density: densityMode,
+    themeTokens: getSelectedThemeTokens(),
+    showOverflow: overflowMode,
+    locale: localeMode === "en" ? EN_US_LOCALE : ZH_CN_LOCALE,
     showSummary: true,
     summaryLabel: "本页汇总",
     scrollbarXPosition: scrollbarXPosOption,
@@ -1336,6 +1438,10 @@ function mountShowcaseScene(): void {
         : undefined,
   });
   const renderMs = performance.now() - renderStart;
+
+  mountPluginsIfEnabled(showcaseGrid);
+  isEmptyDemo = false;
+  if (btnEmptyDemo) btnEmptyDemo.textContent = "空数据";
 
   showcaseGrid.on("column-reorder", ({ sourceColId, targetColId, position }) => {
     setLog(`column-reorder -> ${sourceColId} -> ${targetColId} (${position})`);
@@ -1856,7 +1962,103 @@ if (container) {
     document.documentElement.dataset.theme = currentTheme;
     btnThemeToggle.textContent = currentTheme === "dark" ? "浅色模式" : "暗黑模式";
     getActiveGrid()?.setTheme(currentTheme);
+    dialogGrid?.setTheme(currentTheme);
     setLog(`setTheme -> 已切换至${currentTheme === "dark" ? "暗黑" : "浅色"}主题`);
+  });
+  optDensity?.addEventListener("change", () => {
+    const val = optDensity.value;
+    densityMode = val === "compact" || val === "comfortable" ? val : "default";
+    getActiveGrid()?.setDensity(densityMode);
+    setLog(`setDensity -> ${densityMode}`);
+  });
+  optThemeTokens?.addEventListener("change", () => {
+    themeTokenPreset = optThemeTokens.value;
+    getActiveGrid()?.setThemeTokens(TOKEN_PRESETS[themeTokenPreset] ?? null);
+    setLog(`setThemeTokens -> ${themeTokenPreset}`);
+  });
+  optOverflowMode?.addEventListener("change", () => {
+    const val = optOverflowMode.value;
+    overflowMode = val === "ellipsis" ? "ellipsis" : val === "none" ? false : "tooltip";
+    remountCurrentScene();
+    setLog(`showOverflow -> ${String(overflowMode)}`);
+  });
+  optLocale?.addEventListener("change", () => {
+    localeMode = optLocale.value === "en" ? "en" : "zh";
+    getActiveGrid()?.setLocale(localeMode === "en" ? EN_US_LOCALE : ZH_CN_LOCALE);
+    setLog(`setLocale -> ${localeMode === "en" ? "EN_US_LOCALE" : "ZH_CN_LOCALE"}`);
+  });
+  optPluginsDemo?.addEventListener("change", () => {
+    pluginsEnabled = optPluginsDemo.checked;
+    if (pluginsEnabled) {
+      if (currentScene === "tree" && treeGrid) mountPluginsIfEnabled(treeGrid);
+      else if (currentScene === "showcase" && showcaseGrid) mountPluginsIfEnabled(showcaseGrid);
+      else if (grid) mountPluginsIfEnabled(grid);
+      setLog("use(plugin) -> 已挂载列设置工具栏与 Banner 图层插件");
+    } else {
+      remountCurrentScene();
+      setLog("plugins -> 已卸载插件并恢复默认视图");
+    }
+  });
+  btnLoadingDemo?.addEventListener("click", () => {
+    const active = getActiveGrid();
+    if (!active) return;
+    active.setLoading(true);
+    setLog("setLoading(true) -> 内置加载遮罩展示中...");
+    window.setTimeout(() => {
+      active.setLoading(false);
+      setLog("setLoading(false) -> 加载完成");
+    }, 700);
+  });
+  btnEmptyDemo?.addEventListener("click", () => {
+    isEmptyDemo = !isEmptyDemo;
+    if (currentScene === "tree" && treeGrid) {
+      treeGrid.setData(isEmptyDemo ? [] : treeMasterRows);
+    } else if (currentScene === "showcase" && showcaseGrid) {
+      showcaseGrid.setData(isEmptyDemo ? [] : showcaseRows);
+    } else if (grid) {
+      grid.setData(isEmptyDemo ? [] : masterRows);
+    }
+    btnEmptyDemo.textContent = isEmptyDemo ? "恢复数据" : "空数据";
+    setLog(isEmptyDemo ? "setData([]) -> 展示内置空状态视图" : "setData(rows) -> 已恢复数据");
+  });
+  btnDialogModal?.addEventListener("click", () => {
+    if (!nativeDemoDialog || !nativeDialogGridMount) return;
+    if (!nativeDemoDialog.open) {
+      nativeDemoDialog.showModal();
+    }
+    if (!dialogGrid) {
+      dialogGrid = createGrid<PersonProfileRow>(nativeDialogGridMount, {
+        rowKey: "id",
+        rowHeight: 40,
+        height: 260,
+        border: "full",
+        stripe: true,
+        theme: currentTheme,
+        focusExpand: true,
+        columns: [
+          { id: "seq", type: "seq", title: "#" },
+          { id: "employeeNo", field: "employeeNo", title: "工号", width: 112, filter: true },
+          { id: "fullName", field: "fullName", title: "姓名", width: 92 },
+          {
+            id: "bio",
+            field: "bio",
+            title: "个人简介（Top-Layer Tooltip 测试）",
+            minWidth: 200,
+            flex: 1,
+          },
+        ],
+        data: (masterRows.length > 0 ? masterRows : buildPersonRows(12)).slice(0, 12),
+      });
+    } else {
+      dialogGrid.setTheme(currentTheme);
+    }
+    setLog("<dialog open> -> 已打开原生顶层弹框内嵌 UTable");
+  });
+  document.getElementById("btn-native-dialog-close")?.addEventListener("click", () => {
+    nativeDemoDialog?.close();
+  });
+  nativeDemoDialog?.addEventListener("click", (e) => {
+    if (e.target === nativeDemoDialog) nativeDemoDialog.close();
   });
   optScrollbarXPos?.addEventListener("change", () => {
     scrollbarXPosOption = optScrollbarXPos.value === "top" ? "top" : "bottom";
