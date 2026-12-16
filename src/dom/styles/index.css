@@ -673,7 +673,18 @@ body.ut-resizing-col {
 }
 
 .ut-radio-input {
+  position: relative;
   border-radius: 50%;
+}
+
+.ut-radio-input::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--ut-primary-color);
+  transform: scale(0);
+  transition: transform 0.14s cubic-bezier(0.2, 0, 0, 1);
 }
 
 .ut-checkbox-input::before {
@@ -705,8 +716,12 @@ body.ut-resizing-col {
 }
 
 .ut-radio-input:checked {
-  border: 5px solid var(--ut-primary-color);
+  border-color: var(--ut-primary-color);
   background-color: #ffffff;
+}
+
+.ut-radio-input:checked::before {
+  transform: scale(1);
 }
 
 .ut-selector-hit:hover .ut-checkbox-input,
@@ -1954,7 +1969,7 @@ body.ut-resizing-row {
 
 .ut-root[data-theme="dark"] .ut-radio-input:checked {
   border-color: var(--ut-primary-color);
-  background-color: #ffffff;
+  background-color: #16202c;
 }
 
 .ut-root[data-theme="dark"] .ut-row--pinned {
