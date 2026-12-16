@@ -72,6 +72,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `density` | `"compact" \| "default" \| "comfortable"` | 否 | `"default"` | 布局紧凑度密度预设 |
 | `themeTokens` | `GridThemeTokens` | 否 | — | 样式 Token 化配置（覆盖内置 `--ut-*` 配色、字号、圆角、行高、内边距或 `customVars`） |
 | `loading` | `boolean` | 否 | `false` | 是否展示内置半透明加载中遮罩 |
+| `showHeader` | `boolean` | 否 | `true` | 是否显示表头行（传 `false` 可隐藏表头并自动扣减表头占位高度） |
 | `showOverflow` | `boolean \| "ellipsis" \| "tooltip"` | 否 | `"tooltip"` | 全局数据单元格溢出模式：`false` 折行、`"ellipsis"` 仅显示 `...`、`true`/`"tooltip"` 显示 `...` 并在溢出时弹出可移入 Tooltip |
 | `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip"` | 否 | `"tooltip"` | 全局表头标题溢出模式 |
 | `tooltip` | `boolean \| CellTooltipConfig<Row>` | 否 | `true` | 溢出 Tooltip 行为与全局自定义配置（含 `enterable` 默认 `true`、`hideDelay`、`formatter`、`renderer` 等） |
