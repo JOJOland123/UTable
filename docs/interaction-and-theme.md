@@ -19,7 +19,7 @@
 ## 3. 与主流 UI 组件库混用规范（Element Plus / Ant Design Vue）
 
 - **body 传送下拉框防误折叠**：当单元格内嵌 `el-select`、`el-date-picker`、`el-cascader`、`a-select`、`a-picker` 等挂载至 `document.body` 的弹出层时，点选下拉选项会触发 `pointerdown` 后紧接无 `relatedTarget` 的 `focusout` 与行数据变更渲染。UTable 默认内置白名单（`.el-popper`、`.el-select-dropdown`、`.el-picker-panel`、`.el-popover`、`.ant-select-dropdown`、`.ant-picker-dropdown`、`.ant-dropdown` 等）并结合保护窗口拦截机制，选值过程中 `FocusExpand` 不会提前收起，点击外部区域后正常恢复原宽。
-- **样式作用域零污染**：所有内置样式严格限定在 `.ut-root` / `.ut-popup*` / `--ut-*` 变量命名空间内，绝不覆盖宿主页或 Element Plus / Ant Design Vue 全局控件样式；通过 `package.json` 的 `"sideEffects": ["**/*.css"]` 确保构建工具不会误裁剪 `utable/style.css`。
+- **样式作用域零污染**：所有内置样式严格限定在 `.ut-root` / `.ut-popup*` / `--ut-*` 变量命名空间内，绝不覆盖宿主页或 Element Plus / Ant Design Vue 全局控件样式；通过 `package.json` 的 `"sideEffects": ["**/*.css"]` 确保构建工具不会误裁剪 `utable-grid/style.css`。
 
 ## 4. 空状态占位、国际化文案 (`locale`) 与单例错误气泡
 

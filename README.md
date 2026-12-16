@@ -25,8 +25,8 @@
 ### 1. 纯原生 TS/JS 用法
 
 ```ts
-import { createGrid } from "utable";
-import "utable/style.css";
+import { createGrid } from "utable-grid";
+import "utable-grid/style.css";
 
 const grid = createGrid(document.getElementById("app")!, {
   columns: [
@@ -42,8 +42,8 @@ const grid = createGrid(document.getElementById("app")!, {
 
 ```vue
 <script setup lang="ts">
-import { useTable, type VueColumnDef } from "utable/vue";
-import "utable/style.css";
+import { useTable, type VueColumnDef } from "utable-grid/vue";
+import "utable-grid/style.css";
 
 interface OrderRow {
   id: number;
@@ -73,10 +73,10 @@ const [Table, tableApi] = useTable<OrderRow>({
 ### 多入口按需引入
 
 ```ts
-import type { GridOptions, ColumnDef } from "utable/core";
-import { createGrid } from "utable/dom";
-import { createPluginRegistry } from "utable/plugins";
-import { UseTable, useTable, UTable, UTableApi } from "utable/vue";
+import type { GridOptions, ColumnDef } from "utable-grid/core";
+import { createGrid } from "utable-grid/dom";
+import { createPluginRegistry } from "utable-grid/plugins";
+import { UseTable, useTable, UTable, UTableApi } from "utable-grid/vue";
 ```
 
 ---

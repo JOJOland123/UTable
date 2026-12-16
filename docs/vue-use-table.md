@@ -1,13 +1,13 @@
 # Vue 3 胶水层接入指南 (`useTable` / `UseTable`)
 
-UTable 提供轻量化、零额外三方 UI 依赖的 Vue 3.3+ 适配层（入口 `utable/vue`），遵循 `[Table, tableApi] = useTable(options)`（同时导出大写别名 `UseTable`）与 `<UTable />` 组件两种使用风格，通过 **池化 `<Teleport>` Portal** 将 Vue 插槽渲染进底层原生 DOM 行/列对象池中，实现「原生性能 + Vue 模板体验」。
+UTable 提供轻量化、零额外三方 UI 依赖的 Vue 3.3+ 适配层（入口 `utable-grid/vue`），遵循 `[Table, tableApi] = useTable(options)`（同时导出大写别名 `UseTable`）与 `<UTable />` 组件两种使用风格，通过 **池化 `<Teleport>` Portal** 将 Vue 插槽渲染进底层原生 DOM 行/列对象池中，实现「原生性能 + Vue 模板体验」。
 
 ## 1. 安装与按需引入
 
 ```ts
-import { UseTable, useTable, UTable } from "utable/vue";
-import type { VueColumnDef, UTableApi } from "utable/vue";
-import "utable/style.css";
+import { UseTable, useTable, UTable } from "utable-grid/vue";
+import type { VueColumnDef, UTableApi } from "utable-grid/vue";
+import "utable-grid/style.css";
 ```
 
 ## 2. 推荐用法：`const [Table, tableApi] = useTable(options)`（或 `UseTable`）
@@ -16,8 +16,8 @@ import "utable/style.css";
 
 ```vue
 <script setup lang="ts">
-import { useTable, type VueColumnDef } from "utable/vue";
-import "utable/style.css";
+import { useTable, type VueColumnDef } from "utable-grid/vue";
+import "utable-grid/style.css";
 
 interface EmployeeRow {
   id: number;

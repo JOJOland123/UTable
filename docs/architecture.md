@@ -1,6 +1,6 @@
 # UTable 纯原生 JS/TS 高性能数据表格架构与核心接口设计文档
 
-> **定位**：100% 纯 TypeScript / 原生 DOM、零框架依赖的高性能通用数据表格引擎（单包多入口：`utable/core` + `utable/dom` + `utable/plugins`），彻底摆脱框架响应式 Proxy 与 VNode Diff；最后按需外挂极薄的框架胶水层（如 `utable/vue`）。
+> **定位**：100% 纯 TypeScript / 原生 DOM、零框架依赖的高性能通用数据表格引擎（单包多入口：`utable-grid/core` + `utable-grid/dom` + `utable-grid/plugins`），彻底摆脱框架响应式 Proxy 与 VNode Diff；最后按需外挂极薄的框架胶水层（如 `utable-grid/vue`）。
 
 ---
 
@@ -22,10 +22,10 @@
 
 ```mermaid
 flowchart TD
-    App["业务应用 / 可选框架胶水层 (utable/vue)"] --> API["GridInstance 门面与插件系统"]
-    API --> Plugins["utable/plugins (Tree / Group / Drag / Range / StatusBar / Search / Flash)"]
-    API --> DOM["utable/dom (100% 纯原生 DOM 渲染引擎)"]
-    DOM --> Core["utable/core (100% 纯 TS 无 DOM 引擎)"]
+    App["业务应用 / 可选框架胶水层 (utable-grid/vue)"] --> API["GridInstance 门面与插件系统"]
+    API --> Plugins["utable-grid/plugins (Tree / Group / Drag / Range / StatusBar / Search / Flash)"]
+    API --> DOM["utable-grid/dom (100% 纯原生 DOM 渲染引擎)"]
+    DOM --> Core["utable-grid/core (100% 纯 TS 无 DOM 引擎)"]
     Core -. "远期可选大数据通道 (Int32Array / Float32Array 零拷贝)" .-> Worker["Web Worker 计算线程"]
 ```
 
@@ -39,7 +39,7 @@ UTable/
 ├── tests/                        # Vitest 单元测试
 └── src/
     ├── index.ts                  # 总入口（聚合导出 core 与 dom）
-    ├── core/                     # utable/core：纯 TS 数据与布局计算内核（零 DOM，可跑在 Web Worker）
+    ├── core/                     # utable-grid/core：纯 TS 数据与布局计算内核（零 DOM，可跑在 Web Worker）
     │   ├── index.ts
     │   ├── types.ts              # 全量核心接口契约
     │   ├── DataPipeline.ts       # 浅层数据、O(1)行索引、CRUD差量集、事务更新、筛选/排序/展平管线
@@ -51,7 +51,7 @@ UTable/
     │   ├── ValidationModel.ts    # 字段级 Row Schema (支持 Zod) 全表校验与错误映射
     │   └── EventBus.ts           # 按 rowKey / colId 细粒度订阅发布
     │
-    ├── dom/                      # utable/dom：纯原生 DOM 渲染与交互引擎（零框架依赖）
+    ├── dom/                      # utable-grid/dom：纯原生 DOM 渲染与交互引擎（零框架依赖）
     │   ├── index.ts
     │   ├── GridRenderer.ts       # 主装配与实例门面（事件委托、状态协调、生命周期管理）
     │   ├── GridBodyPipeline.ts   # 表体渲染行管线（分组/展开/附属行/插件 flatten + 行高索引）
@@ -76,10 +76,10 @@ UTable/
     │   ├── OverlayScrollbar.ts   # 自绘零占位悬浮滚动条
     │   └── styles/               # 独立命名空间 CSS 变量主题（--ut-*）与亮/暗双套语义样式
     │
-    ├── plugins/                  # utable/plugins：真实接通 use(plugin) 的按需插件层
+    ├── plugins/                  # utable-grid/plugins：真实接通 use(plugin) 的按需插件层
     │   ├── index.ts              # 状态栏/撤销重做/右键/查找/闪烁及自定义 filter、layer 插件构建器
     │
-    └── vue/                      # utable/vue：最后期可选超薄胶水层（仅将 Vue Slots 桥接为 CustomMountAdapter）
+    └── vue/                      # utable-grid/vue：最后期可选超薄胶水层（仅将 Vue Slots 桥接为 CustomMountAdapter）
         └── index.ts
 ```
 
@@ -138,7 +138,7 @@ UTable/
 - **字段级全表校验（始终运行于主线程，彻底告别 `updateStatus` 与编辑模式耦合）**：
   - 校验直接基于行级字段规则（支持纯函数 / 异步接口 / `zod` Schema）在主线程对着全量 `rawData` 运行（避免闭包与异步规则无法序列化进 Worker），虚拟滚动屏外 100% 不漏校；
   - 一格多表单控件只需标注 `data-field="xxx"`，精准到具体单个输入框标红与提示；
-  - **自动消红双机制**：① 原生表单控件（`<input>` / `<textarea>` / `<select>`）由根容器捕获 `input / change / focusout` 冒泡自动重校消红；② 对于弹层 Teleported 到 `body` 的第三方组件（如 `<ElSelect>` / `<ElDatePicker>`，变更时不触发格内 DOM 冒泡），通过显式 `setValue(field, val)` 或在 `utable/vue` 胶水层对处于报错态的字段建立按需 `watch` 自动触发重校消红。
+  - **自动消红双机制**：① 原生表单控件（`<input>` / `<textarea>` / `<select>`）由根容器捕获 `input / change / focusout` 冒泡自动重校消红；② 对于弹层 Teleported 到 `body` 的第三方组件（如 `<ElSelect>` / `<ElDatePicker>`，变更时不触发格内 DOM 冒泡），通过显式 `setValue(field, val)` 或在 `utable-grid/vue` 胶水层对处于报错态的字段建立按需 `watch` 自动触发重校消红。
 - **远期 Web Worker 扩展口（不进首期，预留协议）**：`core/` 保持零 DOM 纯 TS 编写，未来如真遇前端 5 万+行客户端排序/全表搜索瓶颈，可通过 `worker: true` 将 `core/` 迁入 Worker 并以 Transferable `Int32Array` / `Float32Array` 零拷贝回传；开启 Worker 时强制要求数据写入走显式 API 或自动 patch 同步，杜绝双端撕裂。
 
 ### 原语 6：事件沙箱与唯一扩展接口
@@ -184,5 +184,5 @@ UTable/
 | **P0.5：动态高增强 & 整页吸顶** | `TextMeasurer` 离线文本预估 + `ScrollController` 整页粘性表头与吸底/置顶横向滚动条（含多区域净高扣减、KeepAlive 记忆、微前端缩放兼容）+ `FocusExpand` 原地展宽浮层 | 宽表横滚零跳动、整页吸顶丝滑无遮挡、窄列点击/编辑展开自如 |
 | **P1：高频业务闭环** | `SelectionPlugin`、`ValidationModel`（Zod 全表校验 + 双机制消红）、`TreePlugin`、`GroupPlugin`、`ExpandPlugin`、置顶/附属/空行、表尾汇总、`SpanPlugin`（三区合并层）、当前行/十字高亮、`getRecordset()`、全屏 | 覆盖中后台高密度数据工作台 90% 业务场景 |
 | **P2：重交互增强** | `DragPlugin`（列/行/树/行高拖拽）、`RangePlugin`（框选复制粘贴）、`StatusBarPlugin`、`FlashPlugin`、`UndoRedoPlugin`、`SearchPlugin`、`ContextMenuPlugin` | 交互手感对标 AG Grid / Excel |
-| **P3：Vue 胶水与灰度接入** | `utable/vue`（极薄 `<Teleport>` Portal 桥接 `CustomMountAdapter` + Teleported 表单报错字段按需 `watch` 消红 + 业务表格 API 适配） | 业务可按页面灰度接入，零痛迁移 |
+| **P3：Vue 胶水与灰度接入** | `utable-grid/vue`（极薄 `<Teleport>` Portal 桥接 `CustomMountAdapter` + Teleported 表单报错字段按需 `watch` 消红 + 业务表格 API 适配） | 业务可按页面灰度接入，零痛迁移 |
 | **Backlog（按需开启）** | Web Worker 通道、`FillHandle` 填充柄、`SSRM` 分块缓存、`Print/Import` | 仅当真实业务出现对应瓶颈或强需求时按插件独立追加 |
