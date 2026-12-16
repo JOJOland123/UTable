@@ -3,202 +3,536 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>UTable Vue 3 useTable / UseTable 胶水层与性能压测演示</title>
+    <title>UTable Vue 3 useTable / UseTable 功能画廊 (12 大场景)</title>
     <style>
       *,
       *::before,
       *::after {
         box-sizing: border-box;
       }
-      html,
-      body {
-        margin: 0;
-        padding: 0;
-        height: 100%;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        background: #f5f7f9;
-        color: #181d1f;
+
+      :root {
+        --gal-bg: #f4f6f9;
+        --gal-surface: #ffffff;
+        --gal-subtle: #f8fafc;
+        --gal-border: rgba(24, 29, 31, 0.1);
+        --gal-text: #181d1f;
+        --gal-muted: #5c6670;
+        --gal-primary: #2196f3;
+        --gal-primary-soft: rgba(33, 150, 243, 0.1);
       }
-      html[data-theme="dark"],
-      html[data-theme="dark"] body {
+
+      html[data-theme="dark"] {
         color-scheme: dark;
-        background: #0d1117;
-        color: #e2e8f0;
+        --gal-bg: #0b0f14;
+        --gal-surface: #141a22;
+        --gal-subtle: #0f141b;
+        --gal-border: rgba(148, 163, 184, 0.2);
+        --gal-text: #e2e8f0;
+        --gal-muted: #94a3b8;
+        --gal-primary: #38bdf8;
+        --gal-primary-soft: rgba(56, 189, 248, 0.15);
       }
-      .vue-demo-shell {
+
+      html,
+      body,
+      #vue-app {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        font-family: "Inter", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+        background: var(--gal-bg);
+        color: var(--gal-text);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .gal-shell {
+        height: 100vh;
+        max-width: 1640px;
+        margin: 0 auto;
+        padding: 12px 16px;
         display: flex;
         flex-direction: column;
         gap: 10px;
-        height: 100vh;
-        padding: 12px 16px;
       }
-      .vue-demo-bar {
+
+      .gal-topbar {
+        flex: 0 0 auto;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
+        gap: 12px;
+        padding: 10px 16px;
+        background: var(--gal-surface);
+        border: 1px solid var(--gal-border);
+        border-radius: 10px;
+      }
+
+      .gal-brand {
+        display: flex;
+        align-items: center;
         gap: 10px;
-        padding: 10px 14px;
-        border-radius: 8px;
-        background: #ffffff;
-        border: 1px solid rgba(24, 29, 31, 0.1);
+        min-width: 0;
       }
-      html[data-theme="dark"] .vue-demo-bar {
-        background: #161b22;
-        border-color: rgba(148, 163, 184, 0.2);
+
+      .gal-brand h1 {
+        margin: 0;
+        font-size: 15.5px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
       }
-      .vue-demo-actions {
+
+      .gal-ver-pill {
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        background: var(--gal-primary-soft);
+        color: var(--gal-primary);
+      }
+
+      .gal-brand-sub {
+        font-size: 12px;
+        color: var(--gal-muted);
+      }
+
+      .gal-topbar-right {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 6px;
-      }
-      .vue-feature-bar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
         gap: 8px;
-        padding: 7px 14px;
-        border-radius: 8px;
-        background: #ffffff;
-        border: 1px solid rgba(24, 29, 31, 0.1);
       }
-      html[data-theme="dark"] .vue-feature-bar {
-        background: #161b22;
-        border-color: rgba(148, 163, 184, 0.2);
-      }
-      .vue-scene-tabs {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 3px;
+
+      .gal-btn,
+      .gal-link-btn {
+        height: 28px;
+        padding: 0 11px;
         border-radius: 7px;
-        background: #f1f5f9;
-      }
-      html[data-theme="dark"] .vue-scene-tabs {
-        background: #0f172a;
-      }
-      .vue-scene-tab {
-        height: 26px;
-        padding: 0 10px;
-        border: none;
-        border-radius: 5px;
-        background: transparent;
-        color: #475569;
+        border: 1px solid var(--gal-border);
+        background: var(--gal-surface);
+        color: var(--gal-text);
         font-size: 12px;
         font-weight: 500;
-        cursor: pointer;
-      }
-      .vue-scene-tab.is-active {
-        background: #2196f3;
-        color: #ffffff;
-        font-weight: 600;
-      }
-      html[data-theme="dark"] .vue-scene-tab {
-        color: #94a3b8;
-      }
-      html[data-theme="dark"] .vue-scene-tab.is-active {
-        background: #0284c7;
-        color: #ffffff;
-      }
-      .vue-select {
-        height: 28px;
-        padding: 0 8px;
-        border-radius: 6px;
-        border: 1px solid rgba(24, 29, 31, 0.15);
-        background: #ffffff;
-        color: #181d1f;
-        font-size: 12px;
-      }
-      html[data-theme="dark"] .vue-select {
-        background: #1e2631;
-        border-color: rgba(148, 163, 184, 0.25);
-        color: #e2e8f0;
-      }
-      .vue-btn {
-        height: 28px;
-        padding: 0 10px;
-        border-radius: 6px;
-        border: 1px solid rgba(24, 29, 31, 0.15);
-        background: #ffffff;
-        color: #181d1f;
-        font-size: 12px;
+        font-family: inherit;
         cursor: pointer;
         text-decoration: none;
         display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: 5px;
+        white-space: nowrap;
+        transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
       }
-      .vue-btn:hover {
-        border-color: #2196f3;
-        color: #2196f3;
+
+      .gal-btn:hover,
+      .gal-link-btn:hover {
+        border-color: var(--gal-primary);
+        color: var(--gal-primary);
       }
-      .vue-btn.is-primary {
-        background: #2196f3;
-        border-color: #2196f3;
+
+      .gal-btn.is-active {
+        border-color: var(--gal-primary);
+        background: var(--gal-primary-soft);
+        color: var(--gal-primary);
+        font-weight: 600;
+      }
+
+      .gal-btn.is-primary {
+        background: var(--gal-primary);
+        border-color: var(--gal-primary);
         color: #ffffff;
         font-weight: 600;
       }
-      html[data-theme="dark"] .vue-btn {
-        background: #1e2631;
-        border-color: rgba(148, 163, 184, 0.25);
-        color: #e2e8f0;
-      }
-      html[data-theme="dark"] .vue-btn.is-primary {
-        background: #0284c7;
-        border-color: #0284c7;
+
+      .gal-btn.is-primary:hover {
         color: #ffffff;
+        opacity: 0.92;
       }
-      .vue-perf-banner {
+
+      .gal-workspace {
+        flex: 1 1 0;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 272px minmax(0, 1fr);
+        gap: 10px;
+      }
+
+      .gal-sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-height: 0;
+        padding: 10px;
+        background: var(--gal-surface);
+        border: 1px solid var(--gal-border);
+        border-radius: 10px;
+      }
+
+      .gal-search-input {
+        width: 100%;
+        height: 30px;
+        padding: 0 10px;
+        border-radius: 7px;
+        border: 1px solid var(--gal-border);
+        background: var(--gal-subtle);
+        color: var(--gal-text);
+        font-size: 12px;
+        font-family: inherit;
+        outline: none;
+      }
+
+      .gal-search-input:focus {
+        border-color: var(--gal-primary);
+      }
+
+      .gal-nav {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding-right: 2px;
+      }
+
+      .gal-cat-title {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        color: var(--gal-muted);
+        padding: 4px 6px 2px;
+      }
+
+      .gal-cat-list {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .gal-nav-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        width: 100%;
+        padding: 7px 9px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--gal-text);
+        font-size: 12px;
+        font-family: inherit;
+        text-align: left;
+        cursor: pointer;
+        transition: background-color 0.12s ease, border-color 0.12s ease;
+      }
+
+      .gal-nav-item:hover {
+        background: var(--gal-subtle);
+        border-color: var(--gal-border);
+      }
+
+      .gal-nav-item.is-active {
+        background: var(--gal-primary-soft);
+        border-color: var(--gal-primary);
+        color: var(--gal-primary);
+        font-weight: 600;
+      }
+
+      .gal-nav-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .gal-nav-badge {
+        flex: 0 0 auto;
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 500;
+        background: var(--gal-subtle);
+        color: var(--gal-muted);
+        border: 1px solid var(--gal-border);
+      }
+
+      .gal-main {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .gal-intro-card {
+        flex: 0 0 auto;
+        padding: 10px 14px;
+        background: var(--gal-surface);
+        border: 1px solid var(--gal-border);
+        border-radius: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .gal-intro-head {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        padding: 7px 14px;
-        border-radius: 8px;
-        background: #ffffff;
-        border: 1px solid rgba(24, 29, 31, 0.1);
-        font-size: 12px;
-        color: #475569;
-        font-variant-numeric: tabular-nums;
       }
-      html[data-theme="dark"] .vue-perf-banner {
-        background: #161b22;
-        border-color: rgba(148, 163, 184, 0.2);
+
+      .gal-intro-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .gal-intro-title-wrap h2 {
+        margin: 0;
+        font-size: 14.5px;
+        font-weight: 600;
+      }
+
+      .gal-summary {
+        margin: 0;
+        font-size: 12px;
+        color: var(--gal-muted);
+        line-height: 1.5;
+      }
+
+      .gal-tips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .gal-tip-pill {
+        padding: 2px 8px;
+        border-radius: 6px;
+        background: var(--gal-subtle);
+        border: 1px solid var(--gal-border);
+        font-size: 11px;
+        color: var(--gal-muted);
+      }
+
+      .gal-toolbar {
+        flex: 0 0 auto;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 12px;
+        background: var(--gal-surface);
+        border: 1px solid var(--gal-border);
+        border-radius: 9px;
+      }
+
+      .gal-code-panel {
+        flex: 0 0 auto;
+        border-radius: 9px;
+        border: 1px solid var(--gal-border);
+        background: #0f172a;
+        color: #e2e8f0;
+        overflow: hidden;
+      }
+
+      .gal-code-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 6px 12px;
+        background: rgba(255, 255, 255, 0.04);
+        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+        font-size: 11.5px;
         color: #94a3b8;
       }
-      .vue-table-stage {
+
+      .gal-code-pre {
+        margin: 0;
+        padding: 10px 14px;
+        max-height: 170px;
+        overflow: auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+        line-height: 1.5;
+        white-space: pre;
+      }
+
+      .gal-stage {
         flex: 1 1 0;
         min-height: 0;
+        display: flex;
+        flex-direction: column;
+        --ut-cell-padding-x: 10px;
+        --ut-cell-padding-y: 7px;
+        --ut-font-size: 12.5px;
+        --ut-line-height: 1.45;
+        --ut-row-min-height: 44px;
+        --ut-header-height: 44px;
       }
+
+      .vue-scene-stack {
+        flex: 1 1 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .vue-table-host {
+        flex: 1 1 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .vue-table-host > .ut-root {
+        flex: 1 1 0;
+        min-height: 0;
+        height: 100%;
+      }
+
+      .vue-perf-pill {
+        flex: 0 0 auto;
+        padding: 6px 12px;
+        border-radius: 8px;
+        background: var(--gal-primary-soft);
+        border: 1px solid var(--gal-primary);
+        font-size: 12px;
+        color: var(--gal-primary);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .vue-editable-display {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        width: 100%;
+        height: 100%;
+        cursor: pointer;
+      }
+
       .vue-slot-input {
         width: 100%;
-        height: 24px;
-        padding: 0 6px;
-        border: 1px solid rgba(24, 29, 31, 0.2);
-        border-radius: 4px;
-        background: transparent;
-        color: inherit;
+        height: 28px;
+        padding: 0 8px;
+        border-radius: 6px;
+        border: 1px solid var(--gal-border);
+        background: var(--ut-input-bg, #ffffff);
+        color: var(--ut-text-color, #181d1f);
         font-size: 12px;
+        font-family: inherit;
+        outline: none;
       }
-      .vue-slot-input.is-err {
-        border-color: #ef4444;
+
+      .vue-slot-input:focus {
+        border-color: var(--gal-primary);
+        box-shadow: 0 0 0 2px rgba(33, 150, 243, 0.16);
       }
+
       .vue-badge {
         display: inline-flex;
         align-items: center;
-        padding: 2px 7px;
+        padding: 1px 7px;
         border-radius: 999px;
         font-size: 11px;
-        font-weight: 600;
-        background: rgba(33, 150, 243, 0.12);
-        color: #1565c0;
+        font-weight: 500;
+        background: var(--gal-subtle);
+        border: 1px solid var(--gal-border);
       }
-      html[data-theme="dark"] .vue-badge {
-        background: rgba(56, 189, 248, 0.18);
-        color: #7dd3fc;
+
+      .gal-event-bar {
+        flex: 0 0 auto;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 6px 12px;
+        background: var(--gal-surface);
+        border: 1px solid var(--gal-border);
+        border-radius: 8px;
+        font-size: 12px;
+        color: var(--gal-muted);
+      }
+
+      .gal-event-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+
+      .event-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #10b981;
+        flex: 0 0 auto;
+      }
+
+      .gal-event-text {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .gal-metrics {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 auto;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .gal-metric-pill {
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--gal-subtle);
+        border: 1px solid var(--gal-border);
+        font-size: 11.5px;
+      }
+
+      .gal-metric-pill strong {
+        color: var(--gal-text);
+      }
+
+      dialog.ut-native-dialog {
+        width: min(760px, 92vw);
+        border: 1px solid var(--gal-border);
+        border-radius: 12px;
+        padding: 0;
+        background: var(--gal-surface);
+        color: var(--gal-text);
+        box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+      }
+
+      dialog.ut-native-dialog::backdrop {
+        background: rgba(15, 23, 42, 0.5);
+      }
+
+      .ut-dialog-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--gal-border);
+      }
+
+      .ut-dialog-body {
+        padding: 14px 16px;
+      }
+
+      @media (max-width: 960px) {
+        .gal-workspace {
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-rows: 170px minmax(0, 1fr);
+        }
       }
     </style>
   </head>

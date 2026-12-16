@@ -22,10 +22,11 @@ import {
   buildOrgTreeRows,
   buildPersonRows,
   createManualPersonRow,
+  MEMBER_STATUS_META,
   salaryFormatter,
   WIDE_EXTRA_FIELDS,
 } from "./mockData";
-import type { OrgTreeRow, PersonProfileRow } from "./mockData";
+import type { MemberStatus, OrgTreeRow, PersonProfileRow } from "./mockData";
 import {
   archiveWorkModeRenderer,
   bonusSummaryRenderer,
@@ -1285,6 +1286,508 @@ grid.scrollToCell(25000, "ext_250");`,
   // =========================================================================
   // 3. 编辑 · 框选 · 筛选 · 交互
   // =========================================================================
+  {
+    id: "click-to-edit",
+    category: "interaction",
+    badge: "按需编辑",
+    title: "点击激活编辑 (Click-to-Edit) · 单元格与整行编辑",
+    summary:
+      "静态态零 <input> DOM 开销：单元格平时以纯文本/标签展示，仅在单击、双击或点击整行「编辑」时按需挂载表单控件。支持 Enter/失焦提交、Esc 撤销、Tab 顺次跳转下一可编辑格，以及整行编辑的校验、保存与取消还原。",
+    tips: [
+      "常态表格体内 0 个表单控件（DOM 极轻），点击「姓名 / 部门 / 月薪 / 入职日期 / 状态」即刻激活",
+      "支持键盘 Enter 提交、Esc 取消编辑、Tab 顺次跳转到下一个可编辑单元格并自动聚焦",
+      "切换到「整行编辑」后，点击操作列「编辑」激活整行，支持「保存（含字段校验）」与「取消还原」",
+    ],
+    code: `type EditTriggerMode = "click" | "dblclick" | "row";
+let triggerMode: EditTriggerMode = "click";
+let editingCell: { rowKey: RowKey; colId: string } | null = null;
+const editingRowKeys = new Set<RowKey>();
+
+const grid = createGrid(stageEl, {
+  rowKey: "id",
+  data: rows,
+  rowSchema: (row) => (String(row.fullName ?? "").trim() ? null : { fullName: "姓名不能为空" }),
+  columns: [
+    {
+      id: "fullName",
+      title: "姓名 (点击编辑)",
+      field: "fullName",
+      cellRenderer: {
+        mount: (container, p) => renderEditableCell(container, p),
+        update: (container, p) => renderEditableCell(container, p),
+      },
+    },
+  ],
+});`,
+    mount({ stageEl, toolbarEl, theme, log, updateMetrics }) {
+      const t0 = performance.now();
+      const rows = buildPersonRows(60);
+      type EditTriggerMode = "click" | "dblclick" | "row";
+      let triggerMode: EditTriggerMode = "click";
+      let editingCell: { rowKey: RowKey; colId: string } | null = null;
+      const editingRowKeys = new Set<RowKey>();
+      const editableColIds = ["fullName", "department", "monthlySalary", "joinDate", "memberStatus"] as const;
+      const deptOptions = ["基础架构组", "交互设计部", "数据可视化组", "工程效能部", "核心研发组"];
+      const toneStyleMap: Record<string, { bg: string; color: string }> = {
+        green: { bg: "#ecfdf5", color: "#047857" },
+        blue: { bg: "#eff6ff", color: "#1d4ed8" },
+        purple: { bg: "#f5f3ff", color: "#6d28d9" },
+        amber: { bg: "#fff7ed", color: "#c2410c" },
+        red: { bg: "#fef2f2", color: "#b91c1c" },
+      };
+
+      const isCellEditing = (rowKey: RowKey, colId: string): boolean =>
+        (triggerMode === "row" && editingRowKeys.has(rowKey)) ||
+        (triggerMode !== "row" && editingCell?.rowKey === rowKey && editingCell.colId === colId);
+
+      const focusEditKey = (rowKey: RowKey, colId: string): void => {
+        queueMicrotask(() => {
+          const el = stageEl.querySelector<HTMLInputElement | HTMLSelectElement>(
+            `[data-edit-key="${String(rowKey)}:${colId}"]`,
+          );
+          if (el) {
+            el.focus();
+            if ("select" in el) el.select();
+          }
+        });
+      };
+
+      const activateCell = (rowKey: RowKey, colId: string): void => {
+        if (triggerMode === "row") return;
+        editingCell = { rowKey, colId };
+        grid.refreshRows();
+        focusEditKey(rowKey, colId);
+      };
+
+      const findNextCell = (
+        rowKey: RowKey,
+        colId: string,
+        backwards: boolean,
+      ): { rowKey: RowKey; colId: string } | null => {
+        const colIdx = editableColIds.indexOf(colId as (typeof editableColIds)[number]);
+        const curRows = grid.getData();
+        const rowIdx = curRows.findIndex((r) => r.id === rowKey);
+        if (colIdx < 0 || rowIdx < 0) return null;
+        if (!backwards) {
+          if (colIdx + 1 < editableColIds.length) {
+            return { rowKey, colId: editableColIds[colIdx + 1]! };
+          }
+          if (rowIdx + 1 < curRows.length) {
+            return { rowKey: curRows[rowIdx + 1]!.id, colId: editableColIds[0]! };
+          }
+          return null;
+        }
+        if (colIdx > 0) return { rowKey, colId: editableColIds[colIdx - 1]! };
+        if (rowIdx > 0) {
+          return {
+            rowKey: curRows[rowIdx - 1]!.id,
+            colId: editableColIds[editableColIds.length - 1]!,
+          };
+        }
+        return null;
+      };
+
+      const renderDisplayNode = (
+        text: string,
+        rowKey: RowKey,
+        colId: string,
+        opts?: { numeric?: boolean; badge?: { bg: string; color: string } },
+      ): HTMLElement => {
+        const wrap = document.createElement("div");
+        wrap.className = "ut-click-edit-display";
+        wrap.style.cssText =
+          "display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;height:100%;cursor:pointer;";
+        wrap.title =
+          triggerMode === "click"
+            ? "单击编辑"
+            : triggerMode === "dblclick"
+              ? "双击编辑"
+              : "点击操作列「编辑」";
+        if (opts?.badge) {
+          const pill = document.createElement("span");
+          pill.className = "ut-demo-badge";
+          pill.textContent = text;
+          pill.style.background = opts.badge.bg;
+          pill.style.color = opts.badge.color;
+          wrap.appendChild(pill);
+        } else {
+          const span = document.createElement("span");
+          span.textContent = text;
+          if (opts?.numeric) span.style.fontVariantNumeric = "tabular-nums";
+          wrap.appendChild(span);
+        }
+        if (triggerMode === "click") {
+          wrap.addEventListener("click", (e) => {
+            e.stopPropagation();
+            activateCell(rowKey, colId);
+          });
+        } else if (triggerMode === "dblclick") {
+          wrap.addEventListener("dblclick", (e) => {
+            e.stopPropagation();
+            activateCell(rowKey, colId);
+          });
+        }
+        return wrap;
+      };
+
+      const mountCellAdapter = (
+        buildNode: (params: {
+          row: PersonProfileRow;
+          rowKey: RowKey;
+          value: unknown;
+          setValue: (field: string, val: unknown) => void;
+        }) => HTMLElement,
+        colId: string,
+      ): ColumnDef<PersonProfileRow>["cellRenderer"] => {
+        const renderInto = (
+          container: HTMLElement,
+          p: {
+            row: PersonProfileRow;
+            rowKey: RowKey;
+            value: unknown;
+            setValue: (field: string, val: unknown) => void;
+          },
+        ) => {
+          const editing = isCellEditing(p.rowKey, colId);
+          const active = document.activeElement;
+          if (
+            editing &&
+            active instanceof HTMLElement &&
+            container.contains(active) &&
+            active.dataset.editKey === `${String(p.rowKey)}:${colId}`
+          ) {
+            return;
+          }
+          container.textContent = "";
+          container.appendChild(buildNode(p));
+        };
+        return {
+          mount: renderInto,
+          update: renderInto,
+        };
+      };
+
+      const createInputRenderer = (
+        colId: "fullName" | "monthlySalary" | "joinDate",
+        inputType: "text" | "number" | "date",
+        opts?: { numeric?: boolean },
+      ) =>
+        mountCellAdapter((p) => {
+          if (!isCellEditing(p.rowKey, colId)) {
+            const text =
+              inputType === "number"
+                ? salaryFormatter.format(Number(p.value ?? 0))
+                : String(p.value ?? "");
+            return renderDisplayNode(text, p.rowKey, colId, opts);
+          }
+          const input = document.createElement("input");
+          input.type = inputType;
+          if (inputType === "number") {
+            input.min = "0";
+            input.step = "500";
+          }
+          input.className = "ut-biz-input";
+          input.dataset.editKey = `${String(p.rowKey)}:${colId}`;
+          input.value = String(p.value ?? "");
+          let cancelled = false;
+          const parseVal = (): string | number =>
+            inputType === "number" ? Number(input.value) : input.value.trim();
+
+          const commit = (nextTarget?: { rowKey: RowKey; colId: string } | null) => {
+            if (triggerMode !== "row") editingCell = nextTarget ?? null;
+            const nextVal = parseVal();
+            const prevCompare = inputType === "number" ? Number(p.value) : String(p.value ?? "");
+            if (nextVal !== prevCompare) {
+              p.setValue(colId, nextVal);
+              log(`提交编辑：${p.row.employeeNo} ${colId} → ${String(nextVal)}`);
+            } else {
+              grid.refreshRows();
+            }
+            if (nextTarget) focusEditKey(nextTarget.rowKey, nextTarget.colId);
+          };
+
+          input.addEventListener("click", (e) => e.stopPropagation());
+          input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit();
+            } else if (e.key === "Escape") {
+              cancelled = true;
+              if (triggerMode !== "row") editingCell = null;
+              grid.refreshRows();
+            } else if (e.key === "Tab" && triggerMode !== "row") {
+              e.preventDefault();
+              commit(findNextCell(p.rowKey, colId, e.shiftKey));
+            }
+          });
+          input.addEventListener("change", () => {
+            if (triggerMode === "row") {
+              p.setValue(colId, parseVal());
+            }
+          });
+          input.addEventListener("blur", () => {
+            if (cancelled || triggerMode === "row") return;
+            if (editingCell?.rowKey === p.rowKey && editingCell.colId === colId) {
+              commit();
+            }
+          });
+          return input;
+        }, colId);
+
+      const createSelectRenderer = (
+        colId: "department" | "memberStatus",
+        options: Array<{ value: string; label: string }>,
+        isBadgeStatus: boolean,
+      ) =>
+        mountCellAdapter((p) => {
+          if (!isCellEditing(p.rowKey, colId)) {
+            if (isBadgeStatus) {
+              const st = (p.value as MemberStatus) ?? "ACTIVE";
+              const meta = MEMBER_STATUS_META[st] ?? MEMBER_STATUS_META.ACTIVE;
+              const tone = toneStyleMap[meta.tone] ?? toneStyleMap.green!;
+              return renderDisplayNode(meta.label, p.rowKey, colId, { badge: tone });
+            }
+            return renderDisplayNode(String(p.value ?? ""), p.rowKey, colId);
+          }
+          const select = document.createElement("select");
+          select.className = "ut-biz-select";
+          select.style.width = "100%";
+          select.dataset.editKey = `${String(p.rowKey)}:${colId}`;
+          for (const opt of options) {
+            const o = document.createElement("option");
+            o.value = opt.value;
+            o.textContent = opt.label;
+            select.appendChild(o);
+          }
+          select.value = String(p.value ?? options[0]?.value ?? "");
+          select.addEventListener("click", (e) => e.stopPropagation());
+          select.addEventListener("change", () => {
+            if (triggerMode !== "row") editingCell = null;
+            p.setValue(colId, select.value);
+            log(`提交编辑：${p.row.employeeNo} ${colId} → ${select.value}`);
+          });
+          select.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") {
+              if (triggerMode !== "row") editingCell = null;
+              grid.refreshRows();
+            } else if (e.key === "Tab" && triggerMode !== "row") {
+              e.preventDefault();
+              const nextTarget = findNextCell(p.rowKey, colId, e.shiftKey);
+              editingCell = nextTarget;
+              p.setValue(colId, select.value);
+              if (nextTarget) focusEditKey(nextTarget.rowKey, nextTarget.colId);
+            }
+          });
+          select.addEventListener("blur", () => {
+            if (
+              triggerMode !== "row" &&
+              editingCell?.rowKey === p.rowKey &&
+              editingCell.colId === colId
+            ) {
+              editingCell = null;
+              grid.refreshRows();
+            }
+          });
+          return select;
+        }, colId);
+
+      const columns: ColumnDef<PersonProfileRow>[] = [
+        { id: "seq", type: "seq", title: "#", width: 54, align: "center", fixed: "left" },
+        { id: "employeeNo", title: "工号", field: "employeeNo", width: 112, fixed: "left" },
+        {
+          id: "fullName",
+          title: "姓名 (文本)",
+          field: "fullName",
+          width: 150,
+          cellRenderer: createInputRenderer("fullName", "text"),
+        },
+        {
+          id: "department",
+          title: "部门 (下拉)",
+          field: "department",
+          width: 155,
+          cellRenderer: createSelectRenderer(
+            "department",
+            deptOptions.map((d) => ({ value: d, label: d })),
+            false,
+          ),
+        },
+        {
+          id: "monthlySalary",
+          title: "月薪 ¥ (数值)",
+          field: "monthlySalary",
+          width: 138,
+          align: "right",
+          cellRenderer: createInputRenderer("monthlySalary", "number", { numeric: true }),
+        },
+        {
+          id: "joinDate",
+          title: "入职日期 (日期)",
+          field: "joinDate",
+          width: 148,
+          cellRenderer: createInputRenderer("joinDate", "date", { numeric: true }),
+        },
+        {
+          id: "memberStatus",
+          title: "状态 (标签/下拉)",
+          field: "memberStatus",
+          width: 132,
+          cellRenderer: createSelectRenderer(
+            "memberStatus",
+            Object.entries(MEMBER_STATUS_META).map(([value, meta]) => ({
+              value,
+              label: meta.label,
+            })),
+            true,
+          ),
+        },
+        {
+          id: "actions",
+          title: "操作",
+          width: 150,
+          fixed: "right",
+          align: "center",
+          cellRenderer: mountCellAdapter((p) => {
+            const box = document.createElement("div");
+            box.style.cssText = "display:flex;align-items:center;justify-content:center;gap:6px;";
+            if (triggerMode === "row") {
+              if (editingRowKeys.has(p.rowKey)) {
+                const saveBtn = document.createElement("button");
+                saveBtn.type = "button";
+                saveBtn.className = "ut-biz-btn primary";
+                saveBtn.textContent = "保存";
+                saveBtn.onclick = async (e) => {
+                  e.stopPropagation();
+                  const errs = await grid.validate([p.rowKey]);
+                  if (errs && errs.size > 0) {
+                    log(`保存失败：${p.row.employeeNo} 存在字段校验错误`);
+                    return;
+                  }
+                  editingRowKeys.delete(p.rowKey);
+                  grid.refreshRows();
+                  log(`整行保存通过：${p.row.employeeNo} (${p.row.fullName})`);
+                };
+                const cancelBtn = document.createElement("button");
+                cancelBtn.type = "button";
+                cancelBtn.className = "ut-biz-btn";
+                cancelBtn.textContent = "取消";
+                cancelBtn.onclick = (e) => {
+                  e.stopPropagation();
+                  editingRowKeys.delete(p.rowKey);
+                  grid.revertData([p.rowKey]);
+                  grid.clearValidation();
+                  grid.refreshRows();
+                  log(`整行编辑取消并还原：${p.row.employeeNo}`);
+                };
+                box.append(saveBtn, cancelBtn);
+              } else {
+                const editBtn = document.createElement("button");
+                editBtn.type = "button";
+                editBtn.className = "ut-biz-btn";
+                editBtn.textContent = "编辑";
+                editBtn.onclick = (e) => {
+                  e.stopPropagation();
+                  editingRowKeys.add(p.rowKey);
+                  grid.refreshRows();
+                  log(`进入整行编辑：${p.row.employeeNo}`);
+                  focusEditKey(p.rowKey, "fullName");
+                };
+                box.appendChild(editBtn);
+              }
+              return box;
+            }
+            const revertBtn = document.createElement("button");
+            revertBtn.type = "button";
+            revertBtn.className = "ut-biz-btn";
+            revertBtn.textContent = "还原";
+            revertBtn.onclick = (e) => {
+              e.stopPropagation();
+              editingCell = null;
+              grid.revertData([p.rowKey]);
+              grid.clearValidation();
+              log(`已还原行：${p.row.employeeNo}`);
+            };
+            box.appendChild(revertBtn);
+            return box;
+          }, "actions"),
+        },
+      ];
+
+      const grid = createGrid(stageEl, {
+        rowKey: "id",
+        data: rows,
+        columns,
+        theme,
+        border: "full",
+        stripe: true,
+        rowHeight: 40,
+        rowSchema: (row) => {
+          const errs: Record<string, string> = {};
+          if (!String(row.fullName ?? "").trim()) errs.fullName = "姓名不能为空";
+          if (Number(row.monthlySalary) < 5000) errs.monthlySalary = "月薪需 ≥ ¥5,000";
+          if (!String(row.joinDate ?? "").trim()) errs.joinDate = "请选择入职日期";
+          return Object.keys(errs).length > 0 ? errs : null;
+        },
+      });
+
+      const countIdleInputs = () => {
+        const inputCount = stageEl.querySelectorAll(".ut-body input, .ut-body select").length;
+        log(`当前 .ut-body 内表单控件 DOM 数：${inputCount}（模式：${triggerMode}）`);
+      };
+
+      addSelect(
+        toolbarEl,
+        "触发方式",
+        [
+          { label: "单击编辑 (click)", value: "click" },
+          { label: "双击编辑 (dblclick)", value: "dblclick" },
+          { label: "整行编辑 (row)", value: "row" },
+        ],
+        triggerMode,
+        (val) => {
+          triggerMode = val as EditTriggerMode;
+          editingCell = null;
+          editingRowKeys.clear();
+          grid.refreshRows();
+          countIdleInputs();
+        },
+        "sel-edit-trigger",
+      );
+      addButton(toolbarEl, "撤销 Undo", () => {
+        editingCell = null;
+        grid.undo();
+        log("执行 Undo");
+      });
+      addButton(toolbarEl, "重做 Redo", () => {
+        editingCell = null;
+        grid.redo();
+        log("执行 Redo");
+      });
+      addButton(toolbarEl, "全表校验", async () => {
+        const errs = await grid.validate();
+        log(errs && errs.size > 0 ? `校验发现 ${errs.size} 行错误` : "全表校验全部通过");
+      });
+      addButton(toolbarEl, "查看差量集", () => {
+        const rs = grid.getRecordset();
+        log(
+          `差量集：新增 ${rs.insertRecords.length} · 修改 ${rs.updateRecords.length} · 删除 ${rs.removeRecords.length}`,
+        );
+      });
+      addButton(toolbarEl, "统计当前控件 DOM", countIdleInputs, { primary: true });
+
+      updateMetrics({
+        rows: rows.length,
+        cols: columns.length,
+        initMs: Math.round((performance.now() - t0) * 10) / 10,
+      });
+      countIdleInputs();
+      return {
+        setTheme: (nextTheme) => grid.setTheme(nextTheme),
+        getGrid: () => grid,
+        destroy: () => grid.destroy(),
+      };
+    },
+  },
   {
     id: "editing-validation",
     category: "interaction",
