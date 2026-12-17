@@ -890,6 +890,7 @@ export function createGrid<Row = Record<string, unknown>>(
     getRadioRowKey: () => instance.getRadioRowKey(),
     getRadioRow: () => instance.getRadioRow(),
     setRadioRowKey: (k) => instance.setRadioRowKey(k),
+    clearRadio: () => instance.clearRadio(),
     getSelectedRange: () => instance.getSelectedRange(),
     setSelectedRange: (r) => instance.setSelectedRange(r),
     copySelection: (opts) => instance.copySelection(opts),
@@ -1041,8 +1042,13 @@ export function createGrid<Row = Record<string, unknown>>(
     statusBarRenderer.render(computeStatusBarSummary());
   };
 
-  const emitSelectionChange = (): void => {
-    emit("selection-change", { state: selectionModel.getState() });
+  const emitCheckboxChange = (meta?: {
+    checked?: boolean;
+    row?: Row;
+    rowKey?: RowKey;
+    isAll?: boolean;
+  }): void => {
+    emit("checkbox-change", { state: selectionModel.getState(), ...meta });
     refreshStatusBar();
   };
 
@@ -2659,7 +2665,7 @@ export function createGrid<Row = Record<string, unknown>>(
             expandedRowKeys.delete(removedKeys[i]!);
           }
           const pruned = selectionModel.pruneKeys(removedKeys);
-          if (pruned.selectionChanged) emitSelectionChange();
+          if (pruned.selectionChanged) emitCheckboxChange();
           if (pruned.radioChanged) emitRadioChange();
         }
       }
@@ -3078,7 +3084,10 @@ export function createGrid<Row = Record<string, unknown>>(
       }
       selectionVersion += 1;
       forceRender = true;
-      emitSelectionChange();
+      const nextChecked = selectionModel.isSelected(rowKey);
+      const idx = rowIndexMap.get(rowKey);
+      const row = idx !== undefined ? getDataAtRenderIndex(idx)?.row : undefined;
+      emitCheckboxChange({ checked: nextChecked, rowKey, row });
       renderSync();
     },
     toggleAllSelection(checked?: boolean): void {
@@ -3086,7 +3095,9 @@ export function createGrid<Row = Record<string, unknown>>(
       rowPool.markAllDirty();
       selectionVersion += 1;
       forceRender = true;
-      emitSelectionChange();
+      const st = selectionModel.getState();
+      const nextChecked = st.selectAllMode || st.headerState === "all";
+      emitCheckboxChange({ checked: nextChecked, isAll: true });
       renderSync();
     },
     clearSelection(): void {
@@ -3094,7 +3105,7 @@ export function createGrid<Row = Record<string, unknown>>(
       rowPool.markAllDirty();
       selectionVersion += 1;
       forceRender = true;
-      emitSelectionChange();
+      emitCheckboxChange({ checked: false });
       renderSync();
     },
     getSelectionState(): SelectionState {
@@ -3121,6 +3132,9 @@ export function createGrid<Row = Record<string, unknown>>(
       forceRender = true;
       emitRadioChange();
       renderSync();
+    },
+    clearRadio(): void {
+      instance.setRadioRowKey(null);
     },
     getSelectedRange(): CellRange | null {
       return rangeController.toPublicRange();

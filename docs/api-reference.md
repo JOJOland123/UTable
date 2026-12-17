@@ -392,6 +392,11 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `rowKey`      | `string`                                                    | 否   | —        | 行主键字段名，支持点路径，见第 1 节                                                                                          |
 | `getRowKey`   | `(row, index) => RowKey`                                    | 否   | —        | 行主键函数，优先于 `rowKey`                                                                                                |
 | `columns`     | `MaybeRefOrGetter<VueColumnDef<Row>[]>`                     | 否   | —        | 列定义，可传数组、`ref`、`computed` 或 getter                                                                            |
+| `showCheckbox` | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置多选列（`true` 或 `{ width, fixed, slots }` 局部分配，支持自动左固定与去重） |
+| `showRadio`   | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置单选列（`true` 或局部分配，支持自动左固定与去重） |
+| `showSeq`     | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置序号列（`true` 或 `{ title, seqStartIndex, ... }`，支持自动左固定与去重） |
+| `showExpand`  | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置展开箭头列（`true` 或局部分配，支持自动左固定与去重） |
+| `showDrag`    | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置行拖拽手柄列（`true` 或局部分配，支持自动左固定与去重） |
 | `data`        | `MaybeRefOrGetter<Row[]>`                                   | 否   | —        | **单向**数据源（不支持 `v-model`），修改数据请用 `tableApi`                                                        |
 | `api`         | `(params: UTableFetchParams) => Promise<unknown> \| unknown` | 否   | —        | 远程请求函数，配合 `reload()`                                                                                              |
 | `immediate`   | `boolean`                                                   | 否   | `true`  | 配置了 `api` 时挂载后立即请求                                                                                              |
@@ -412,6 +417,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | :--------------------------------------- | :-------------------------------------- | :------------------------------------- |
 | `data`                                 | `Row[] \| Ref \| getter`                | 数据源（仅按引用变化浅监听刷新）    |
 | `columns`                              | `VueColumnDef[] \| Ref \| getter`       | 列定义                                 |
+| `showCheckbox` / `showRadio` / `showSeq` / `showExpand` / `showDrag` | `VueUtilityColumnOption` | 动态开关或微调前置功能列（支持对象与响应式切换） |
 | `rowKey` / `getRowKey`               | 见第 1 节                               | 行主键                                 |
 | `height`                               | `number \| "auto"`                     | 高度                                   |
 | `theme`                                | `"light" \| "dark"`                    | 主题                                   |
@@ -425,7 +431,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `pinnedTopRows` / `pinnedBottomRows` | `Row[]`                               | 置顶 / 置底行                          |
 | `tableApi`                             | `UTableApi`                           | 直接使用 `<UTable>` 时手动传入控制器 |
 
-事件以 `@事件名` 监听，见第 6 节，例如 `@row-click`、`@selection-change`。
+事件以 `@事件名` 监听，见第 6 节，例如 `@row-click`、`@checkbox-change`。
 
 ### 5.3 插槽
 
@@ -456,7 +462,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | :------------------------- | :------------------------------------------------------------ | :----------------------------------------- |
 | `row-click`              | `{ row, rowKey, rowIndex, event }`                          | 单击数据行                                 |
 | `cell-click`             | `{ row, rowKey, rowIndex, column, colId, event }`           | 单击单元格                                 |
-| `selection-change`       | `{ state: SelectionState }`                                 | 多选勾选变化                               |
+| `checkbox-change`        | `{ state, checked?, row?, rowKey?, isAll? }`                | 多选勾选变化                               |
 | `radio-change`           | `{ rowKey, row }`                                           | 单选变化                                   |
 | `row-change`             | `{ row, rowKey, rowIndex, changes: FieldChange[], source }` | 行内字段变更（同一行多个字段聚合一次触发） |
 | `sort-change`            | `{ sorts, triggerColId, order }`                            | 排序变化                                   |
@@ -490,14 +496,16 @@ createGrid(el, { columns, data, rowKey: "id" });
 | :------------------------------------------------------------------------ | :---------------------------------------------------------------- |
 | `loading`                                                               | `Ref<boolean>`，加载状态                                        |
 | `selectedKeys` / `selectedRows`                                       | `ShallowRef`，勾选主键 / 行数据镜像，选中变化时自动同步         |
+| `radioRowKey` / `radioRow`                                            | `Ref` / `ShallowRef`，单选选中主键 / 行数据镜像，自动同步         |
 | `reload(params?)`                                                       | 配置了 `api` 时重新请求（自动带当前排序与筛选），否则刷新可见行 |
 | `setProps(props)` / `setState(patch)`                                 | 更新配置并同步到表格                                              |
 | `setLoading(loading)`                                                   | 设置加载状态                                                      |
 | `getDataSource()` / `setData(rows)`                                   | 读取 / 整体替换数据                                               |
 | `insert(records)` / `remove(rowKeys)`                                 | 增量新增 / 按主键删除                                             |
 | `setTableColumns(columns)`                                              | 更新列定义（支持 Vue 插槽配置）                                   |
-| `getSelectRowKeys()` / `getSelectRows()`                              | 读取勾选主键 / 行数据                                             |
+| `getSelectedRowKeys()` / `getSelectedRows()`                          | 读取勾选主键 / 行数据                                             |
 | `setSelectedRowKeys(keys, checked = true)` / `clearSelectedRowKeys()` | 批量设置 / 清空勾选                                               |
+| `getRadioRowKey()` / `getRadioRow()` / `setRadioRowKey()` / `clearRadio()` | 读取 / 设置 / 清空单选选中行                                 |
 | `getGrid()` / `getTableInstance()`                                    | 获取原生 `GridInstance`                                         |
 
 ### 7.2 数据与事务

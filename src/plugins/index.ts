@@ -58,7 +58,7 @@ export function createStatusBarPlugin<Row = Record<string, unknown>>(
 
       const removeLayer = ctx.registerLayer("footer-after", bar);
       syncText();
-      const unsubSelection = ctx.on("selection-change", syncText);
+      const unsubSelection = ctx.on("checkbox-change", syncText);
       const unsubRange = ctx.on("range-selection-change", syncText);
       const unsubFilter = ctx.on("filter-change", syncText);
       const unsubRow = ctx.on("row-change", syncText);

@@ -1,4 +1,4 @@
-import { ref, shallowRef, toValue, type ShallowRef } from "vue";
+import { ref, shallowRef, toValue, type Ref, type ShallowRef } from "vue";
 import type {
   ColumnDefaults,
   ColumnFilterMap,
@@ -62,6 +62,10 @@ export class UTableApi<Row = Record<string, unknown>> {
   public readonly selectedKeys = shallowRef<RowKey[]>([]);
   /** 当前已勾选行数据镜像 */
   public readonly selectedRows = shallowRef<Row[]>([]);
+  /** 当前单选选中行主键镜像 */
+  public readonly radioRowKey: Ref<RowKey | null> = ref<RowKey | null>(null);
+  /** 当前单选选中行数据镜像 */
+  public readonly radioRow: ShallowRef<Row | null> = shallowRef<Row | null>(null);
 
   private grid: GridInstance<Row> | null = null;
   private callbacks: UTableApiCallbacks<Row> | null = null;
@@ -153,9 +157,11 @@ export class UTableApi<Row = Record<string, unknown>> {
     }
   }
 
-  /** 同步选中态镜像（由 UTable 在 selection-change / radio-change 时触发） */
+  /** 同步选中态镜像（由 UTable 在 checkbox-change / radio-change 时触发） */
   syncSelectionFromGrid(): void {
     if (!this.grid) return;
+    this.radioRowKey.value = this.grid.getRadioRowKey();
+    this.radioRow.value = this.grid.getRadioRow();
     const state = this.grid.getSelectionState();
     if (state.selectAllMode) {
       const rows = this.grid.getSelectedRows();
@@ -251,12 +257,12 @@ export class UTableApi<Row = Record<string, unknown>> {
   }
 
   /** 获取已勾选行主键列表 */
-  getSelectRowKeys(): RowKey[] {
+  getSelectedRowKeys(): RowKey[] {
     return this.selectedKeys.value;
   }
 
   /** 获取已勾选行数据列表 */
-  getSelectRows(): Row[] {
+  getSelectedRows(): Row[] {
     return this.grid?.getSelectedRows() ?? [];
   }
 
@@ -300,6 +306,11 @@ export class UTableApi<Row = Record<string, unknown>> {
   setRadioRowKey(rowKey: RowKey | null): void {
     this.grid?.setRadioRowKey(rowKey);
     this.syncSelectionFromGrid();
+  }
+
+  /** 清空单选选中状态 */
+  clearRadio(): void {
+    this.setRadioRowKey(null);
   }
 
   /** 设置指定列筛选条件 */

@@ -37,10 +37,23 @@ import { getValueByPath, isFunction, isObject, isRowKey, isString } from "../cor
 import { createGrid } from "../dom";
 import { createVuePortalPool, VuePortalLayer, type VuePortalPool } from "./portal";
 import { UTableApi } from "./tableApi";
-import type { UTableProps, VueColumnDef, VueTooltipConfig } from "./types";
+import type {
+  UTableProps,
+  VueColumnDef,
+  VueTooltipConfig,
+  VueUtilityColumnOption,
+} from "./types";
 
 const UTABLE_CONTEXT_KEY: InjectionKey<UTableApi<Record<string, unknown>>> =
   Symbol("UTableContext");
+
+const UTILITY_SHORTCUT_SPECS = [
+  { key: "showDrag", type: "drag", defaultTitle: "" },
+  { key: "showExpand", type: "expand", defaultTitle: "" },
+  { key: "showCheckbox", type: "checkbox", defaultTitle: "" },
+  { key: "showRadio", type: "radio", defaultTitle: "单选" },
+  { key: "showSeq", type: "seq", defaultTitle: "#" },
+] as const;
 
 const COLUMN_DEFAULT_KEYS = [
   "editIcon",
@@ -127,6 +140,58 @@ function convertVueColumns<Row>(
   return result;
 }
 
+function scanColumnMeta<Row>(
+  cols: readonly VueColumnDef<Row>[],
+  existingTypes: Set<string>,
+): boolean {
+  let hasLeftFixed = false;
+  for (let i = 0; i < cols.length; i++) {
+    const col = cols[i]!;
+    if (col.fixed === "left") hasLeftFixed = true;
+    if (col.type) existingTypes.add(col.type);
+    if (col.children && col.children.length > 0 && scanColumnMeta(col.children, existingTypes)) {
+      hasLeftFixed = true;
+    }
+  }
+  return hasLeftFixed;
+}
+
+function prependUtilityColumns(
+  columns: VueColumnDef<Record<string, unknown>>[],
+  opts: UTableProps<Record<string, unknown>>,
+): VueColumnDef<Record<string, unknown>>[] {
+  let hasAnyShortcut = false;
+  for (let i = 0; i < UTILITY_SHORTCUT_SPECS.length; i++) {
+    if (opts[UTILITY_SHORTCUT_SPECS[i]!.key]) {
+      hasAnyShortcut = true;
+      break;
+    }
+  }
+  if (!hasAnyShortcut) return columns;
+
+  const existingTypes = new Set<string>();
+  const hasLeftFixed = scanColumnMeta(columns, existingTypes);
+  const prepended: VueColumnDef<Record<string, unknown>>[] = [];
+
+  for (let i = 0; i < UTILITY_SHORTCUT_SPECS.length; i++) {
+    const spec = UTILITY_SHORTCUT_SPECS[i]!;
+    const opt = opts[spec.key];
+    if (!opt || existingTypes.has(spec.type)) continue;
+    const overrides = isObject(opt)
+      ? (opt as Omit<Partial<VueColumnDef<Record<string, unknown>>>, "type" | "children">)
+      : undefined;
+    const col: VueColumnDef<Record<string, unknown>> = overrides
+      ? { title: spec.defaultTitle, ...overrides, type: spec.type }
+      : { type: spec.type, title: spec.defaultTitle };
+    if (hasLeftFixed && !(overrides && "fixed" in overrides)) {
+      col.fixed = "left";
+    }
+    prepended.push(col);
+  }
+
+  return prepended.length > 0 ? [...prepended, ...columns] : columns;
+}
+
 function buildRowKeyGetter<Row>(
   opts: UTableProps<Row>,
 ): (row: Row, index: number) => RowKey {
@@ -163,6 +228,31 @@ export const UTable = defineComponent({
     /** 列配置列表（支持数组、Ref 或 Getter） */
     columns: {
       type: [Array, Object, Function] as PropType<UTableProps<Record<string, unknown>>["columns"]>,
+      default: undefined,
+    },
+    /** 快捷前置多选复选框列（true 或局部列配置；columns 已手写同 type 时自动去重） */
+    showCheckbox: {
+      type: [Boolean, Object] as PropType<VueUtilityColumnOption<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 快捷前置单选框列（true 或局部列配置；columns 已手写同 type 列时自动去重） */
+    showRadio: {
+      type: [Boolean, Object] as PropType<VueUtilityColumnOption<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 快捷前置序号列（true 或局部列配置如 seqStartIndex；columns 已手写同 type 列时自动去重） */
+    showSeq: {
+      type: [Boolean, Object] as PropType<VueUtilityColumnOption<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 快捷前置展开箭头列（true 或局部列配置；columns 已手写同 type 列时自动去重） */
+    showExpand: {
+      type: [Boolean, Object] as PropType<VueUtilityColumnOption<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 快捷前置行拖拽手柄列（true 或局部列配置；columns 已手写同 type 列时自动去重） */
+    showDrag: {
+      type: [Boolean, Object] as PropType<VueUtilityColumnOption<Record<string, unknown>>>,
       default: undefined,
     },
     /** 行主键字段名（支持点路径如 'meta.uid'） */
@@ -264,7 +354,7 @@ export const UTable = defineComponent({
   emits: [
     "row-click",
     "cell-click",
-    "selection-change",
+    "checkbox-change",
     "radio-change",
     "row-change",
     "sort-change",
@@ -302,6 +392,11 @@ export const UTable = defineComponent({
       };
       if (props.data !== undefined) merged.data = props.data;
       if (props.columns !== undefined) merged.columns = props.columns;
+      if (props.showCheckbox !== undefined) merged.showCheckbox = props.showCheckbox;
+      if (props.showRadio !== undefined) merged.showRadio = props.showRadio;
+      if (props.showSeq !== undefined) merged.showSeq = props.showSeq;
+      if (props.showExpand !== undefined) merged.showExpand = props.showExpand;
+      if (props.showDrag !== undefined) merged.showDrag = props.showDrag;
       if (props.rowKey !== undefined) merged.rowKey = props.rowKey;
       if (props.getRowKey !== undefined) merged.getRowKey = props.getRowKey;
       if (props.height !== undefined) merged.height = props.height;
@@ -360,6 +455,11 @@ export const UTable = defineComponent({
         rowKey: _rk,
         getRowKey: _gk,
         columns: rawCols,
+        showCheckbox: _sc,
+        showRadio: _sr,
+        showSeq: _ss,
+        showExpand: _se,
+        showDrag: _sd,
         data: _d,
         api: _api,
         immediate: _imm,
@@ -373,7 +473,8 @@ export const UTable = defineComponent({
       } = opts;
 
       const vueCols = rawCols ? toValue(rawCols) : [];
-      const columns = convertVueColumns(vueCols, portalPool, slots, tooltipPortalPool);
+      const effectiveCols = prependUtilityColumns(vueCols, opts);
+      const columns = convertVueColumns(effectiveCols, portalPool, slots, tooltipPortalPool);
 
       const expandSlot = slots.expand ?? slots["expand-content"];
       let expandable = restOpts.expandable as ExpandConfig<Record<string, unknown>> | undefined;
@@ -474,6 +575,17 @@ export const UTable = defineComponent({
       };
     };
 
+    const applyVueColumns = (
+      rawCols?: VueColumnDef<Record<string, unknown>>[],
+    ): void => {
+      if (!grid) return;
+      const opts = getMergedOptions();
+      if (rawCols === undefined && !opts.columns) return;
+      const baseCols = rawCols ?? (opts.columns ? toValue(opts.columns) : []);
+      const effectiveCols = prependUtilityColumns(baseCols, opts);
+      grid.setColumns(convertVueColumns(effectiveCols, portalPool, slots, tooltipPortalPool));
+    };
+
     onMounted(() => {
       if (!hostEl.value) return;
       const merged = getMergedOptions();
@@ -484,7 +596,7 @@ export const UTable = defineComponent({
 
       bindForwardEvent(instance, "row-click");
       bindForwardEvent(instance, "cell-click");
-      bindForwardEvent(instance, "selection-change", () => activeApi.syncSelectionFromGrid());
+      bindForwardEvent(instance, "checkbox-change", () => activeApi.syncSelectionFromGrid());
       bindForwardEvent(instance, "radio-change", () => activeApi.syncSelectionFromGrid());
       bindForwardEvent(instance, "row-change");
       bindForwardEvent(instance, "sort-change");
@@ -507,9 +619,11 @@ export const UTable = defineComponent({
       activeApi.mount(instance, {
         applyProps(patch) {
           if (!grid) return;
-          if (patch.columns !== undefined) {
-            const cols = toValue(patch.columns);
-            grid.setColumns(convertVueColumns(cols, portalPool, slots, tooltipPortalPool));
+          const hasShortcutPatch = UTILITY_SHORTCUT_SPECS.some((spec) => spec.key in patch);
+          if (patch.columns !== undefined || hasShortcutPatch) {
+            applyVueColumns(
+              patch.columns !== undefined ? toValue(patch.columns) : undefined,
+            );
           }
           if (patch.data !== undefined) {
             grid.setData(toValue(patch.data));
@@ -579,7 +693,7 @@ export const UTable = defineComponent({
           }
         },
         setColumns(cols) {
-          grid?.setColumns(convertVueColumns(cols, portalPool, slots, tooltipPortalPool));
+          applyVueColumns(cols);
         },
       });
 
@@ -604,11 +718,17 @@ export const UTable = defineComponent({
     watch(
       () => {
         const c = props.columns ?? activeApi.state.value.columns;
-        return c ? toValue(c) : undefined;
+        return [
+          c ? toValue(c) : undefined,
+          props.showDrag,
+          props.showExpand,
+          props.showCheckbox,
+          props.showRadio,
+          props.showSeq,
+        ] as const;
       },
-      (nextCols) => {
-        if (!grid || !nextCols) return;
-        grid.setColumns(convertVueColumns(nextCols, portalPool, slots, tooltipPortalPool));
+      ([nextCols]) => {
+        applyVueColumns(nextCols);
       },
     );
 

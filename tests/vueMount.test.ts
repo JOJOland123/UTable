@@ -334,8 +334,8 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     expect(rootEl.classList.contains("ut-no-header")).toBe(false);
   });
 
-  it("reconciles selection quietly on reload/setData without emitting selection-change", async () => {
-    let selectionChangeCalls = 0;
+  it("reconciles selection quietly on reload/setData without emitting checkbox-change", async () => {
+    const payloads: Array<{ checked?: boolean; rowKey?: unknown; name?: string; isAll?: boolean }> = [];
     let page = 1;
     const columns: VueColumnDef<EmployeeRow>[] = [
       { type: "checkbox", title: "", width: 44 },
@@ -368,8 +368,13 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
       createApp({
         render: () =>
           h(Table, {
-            onSelectionChange: () => {
-              selectionChangeCalls += 1;
+            onCheckboxChange: (payload) => {
+              payloads.push({
+                checked: payload.checked,
+                rowKey: payload.rowKey,
+                name: payload.row?.name,
+                isAll: payload.isAll,
+              });
             },
           }),
       }),
@@ -377,31 +382,43 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     await nextTick();
     await nextTick();
 
-    // 勾选 id=1, 2 -> 触发 2 次 selection-change
+    // 勾选 id=1, 2 -> 触发 2 次 checkbox-change 并附带行级上下文
     tableApi.setSelectedRowKeys([1, 2], true);
-    expect(selectionChangeCalls).toBe(2);
-    expect(tableApi.getSelectRowKeys()).toEqual([1, 2]);
+    expect(payloads).toEqual([
+      { checked: true, rowKey: 1, name: "张伟", isAll: undefined },
+      { checked: true, rowKey: 2, name: "李娜", isAll: undefined },
+    ]);
+    expect(tableApi.getSelectedRowKeys()).toEqual([1, 2]);
 
-    // reload 返回 [2(更新字段), 3]：不触发 selection-change，但 id=2 保留且 selectedRows 镜像更新为新数据，已消失的 id=1 自动踢除
+    // reload 返回 [2(更新字段), 3]：不触发 checkbox-change，但 id=2 保留且 selectedRows 镜像更新为新数据，已消失的 id=1 自动踢除
     await tableApi.reload();
-    expect(selectionChangeCalls).toBe(2);
-    expect(tableApi.getSelectRowKeys()).toEqual([2]);
+    expect(payloads.length).toBe(2);
+    expect(tableApi.getSelectedRowKeys()).toEqual([2]);
     expect(tableApi.selectedRows.value[0]?.name).toBe("李娜-更新后");
-    expect(tableApi.getSelectRows()[0]?.name).toBe("李娜-更新后");
+    expect(tableApi.getSelectedRows()[0]?.name).toBe("李娜-更新后");
 
     // 之前全选后切换全新数据（id=10）：不应把新数据自动选中
     tableApi.toggleAllSelection(true);
-    expect(selectionChangeCalls).toBe(3);
+    expect(payloads.length).toBe(3);
+    expect(payloads[2]).toEqual({ checked: true, rowKey: undefined, name: undefined, isAll: true });
     page = 2;
     await tableApi.reload();
-    expect(selectionChangeCalls).toBe(3);
-    expect(tableApi.getSelectRowKeys()).toEqual([]);
+    expect(payloads.length).toBe(3);
+    expect(tableApi.getSelectedRowKeys()).toEqual([]);
     expect(tableApi.selectedRows.value).toEqual([]);
 
-    // tableApi.setData 同样静默同步 selectedRows/selectedKeys 且不额外抛 selection-change
+    // tableApi.setData 同样静默同步 selectedRows/selectedKeys 且不额外抛 checkbox-change
     tableApi.setData([{ id: 10, name: "新成员-二改", role: "研发" }]);
-    expect(selectionChangeCalls).toBe(3);
-    expect(tableApi.getSelectRowKeys()).toEqual([]);
+    expect(payloads.length).toBe(3);
+    expect(tableApi.getSelectedRowKeys()).toEqual([]);
+
+    // 单选响应式镜像 radioRowKey / radioRow 与 clearRadio
+    tableApi.setRadioRowKey(10);
+    expect(tableApi.radioRowKey.value).toBe(10);
+    expect(tableApi.radioRow.value?.name).toBe("新成员-二改");
+    tableApi.clearRadio();
+    expect(tableApi.radioRowKey.value).toBeNull();
+    expect(tableApi.radioRow.value).toBeNull();
   });
 
   it("synchronizes batched appearance & layout prop updates through unified config watcher", async () => {
@@ -483,5 +500,105 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     tableApi.setColumnDefaults({ resizable: true });
     expect(editIconEl?.style.display).toBe("");
     expect(nameHeader.querySelector<HTMLElement>("[data-ut-resizer]")?.style.display).toBe("");
+  });
+
+  it("supports showCheckbox/showRadio/showSeq/showExpand/showDrag shortcut props with fixed inheritance, deduplication, and reactive toggling", async () => {
+    const showCheckboxRef = ref<boolean>(true);
+    const [Table, tableApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      rowDrag: true,
+      showDrag: true,
+      showExpand: true,
+      showRadio: { title: "单选列", fixed: undefined },
+      showSeq: { title: "序号", seqStartIndex: 11 },
+      columns: [
+        { field: "name", title: "姓名", width: 120, fixed: "left" },
+        { field: "role", title: "角色", width: 140 },
+      ],
+      data: [
+        { id: 1, name: "张伟", role: "架构师" },
+        { id: 2, name: "李娜", role: "前端" },
+      ],
+    });
+
+    const { host } = mountVue(() =>
+      createApp({
+        render: () =>
+          h(Table, {
+            showCheckbox: showCheckboxRef.value,
+          }),
+      }),
+    );
+    await nextTick();
+    await nextTick();
+
+    const getVisibleColOrder = () =>
+      Array.from(host.querySelectorAll<HTMLElement>(".ut-header-cell"))
+        .filter((el) => el.style.display !== "none")
+        .map((el) => el.dataset.colId!);
+
+    // 1. 按固定顺序前置；其中显式 fixed: undefined 的 radio 留在中间区（排在左固定的 name 之后）
+    expect(getVisibleColOrder()).toEqual([
+      "drag",
+      "expand",
+      "checkbox",
+      "seq",
+      "name",
+      "radio",
+      "role",
+    ]);
+
+    // 验证序号起始值与标题覆盖生效
+    const seqHeader = host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="seq"]')!;
+    expect(seqHeader.querySelector(".ut-header-title")?.textContent).toBe("序号");
+    expect(
+      host
+        .querySelector('.ut-body .ut-row[data-row-index="0"] .ut-cell[data-col-id="seq"]')
+        ?.textContent?.trim(),
+    ).toBe("11");
+
+    // 2. 业务列存在 fixed:"left" 时，未显式覆盖的功能列自动继承左固定；显式 fixed:undefined 的 radio 不固定
+    expect(seqHeader.classList.contains("is-fixed-left")).toBe(true);
+    expect(
+      host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="checkbox"]')?.classList.contains("is-fixed-left"),
+    ).toBe(true);
+    expect(
+      host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="radio"]')?.classList.contains("is-fixed-left"),
+    ).toBe(false);
+
+    const flushFrame = () => new Promise<void>((r) => setTimeout(r, 32));
+
+    // 3. 响应式关闭 <Table :show-checkbox="false" /> 与 tableApi.setProps({ showSeq: false })
+    showCheckboxRef.value = false;
+    await nextTick();
+    await nextTick();
+    await flushFrame();
+    expect(getVisibleColOrder()).toEqual(["drag", "expand", "seq", "name", "radio", "role"]);
+
+    tableApi.setProps({ showSeq: false });
+    await nextTick();
+    await flushFrame();
+    expect(getVisibleColOrder()).toEqual(["drag", "expand", "name", "radio", "role"]);
+
+    // 4. 恢复 showCheckbox + showSeq，并通过 setTableColumns 更新为含分组手写 checkbox 且无 left 固定的列：自动去重且不强加左固定
+    showCheckboxRef.value = true;
+    await nextTick();
+    await nextTick();
+    tableApi.setProps({ showSeq: true });
+    tableApi.setTableColumns([
+      {
+        title: "选择组",
+        children: [{ type: "checkbox", title: "手动多选", width: 80 }],
+      },
+      { field: "name", title: "姓名", width: 120 },
+    ]);
+    await nextTick();
+    await flushFrame();
+    const afterSetColsOrder = getVisibleColOrder();
+    expect(afterSetColsOrder).toEqual(["drag", "expand", "radio", "seq", "checkbox", "name"]);
+    expect(host.querySelectorAll('.ut-header-cell[data-col-id="checkbox"]').length).toBe(1);
+    expect(
+      host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="seq"]')?.classList.contains("is-fixed-left"),
+    ).toBe(false);
   });
 });

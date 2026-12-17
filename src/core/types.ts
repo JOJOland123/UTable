@@ -940,7 +940,13 @@ export interface GridEventMap<Row = Record<string, unknown>> {
     event: MouseEvent;
   }) => void;
   /** 多选勾选状态变化触发 */
-  "selection-change": (payload: { state: SelectionState }) => void;
+  "checkbox-change": (payload: {
+    state: SelectionState;
+    checked?: boolean;
+    row?: Row;
+    rowKey?: RowKey;
+    isAll?: boolean;
+  }) => void;
   /** 单选选中行变化触发 */
   "radio-change": (payload: { rowKey: RowKey | null; row: Row | null }) => void;
   /** 行内一个或多个字段值变更后按行聚合触发 */
@@ -1329,6 +1335,8 @@ export interface GridInstance<Row = Record<string, unknown>> {
    * @param rowKey 目标行唯一主键，传 null 则清空单选
    */
   setRadioRowKey(rowKey: RowKey | null): void;
+  /** 清空当前单选选中状态 */
+  clearRadio(): void;
   /** 获取当前单元格框选范围（无选区返回 null） */
   getSelectedRange(): CellRange | null;
   /**

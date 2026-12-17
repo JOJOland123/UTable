@@ -345,7 +345,6 @@ const VueClickEditScene = defineComponent({
     };
 
     const cols: VueColumnDef<PersonProfileRow>[] = [
-      { type: "seq", title: "#", width: 52, fixed: "left", align: "center" },
       { title: "工号", field: "employeeNo", width: 108, fixed: "left", editIcon: false },
       { title: "姓名 (文本)", field: "fullName", width: 144 },
       { title: "部门 (下拉)", field: "department", width: 148 },
@@ -360,6 +359,7 @@ const VueClickEditScene = defineComponent({
       rowKey: "id",
       data: initialRows,
       columns: cols,
+      showSeq: true,
       rowHeight: 40,
       border: "full",
       stripe: true,

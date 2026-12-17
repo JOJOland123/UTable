@@ -29,9 +29,6 @@ interface EmployeeRow {
 }
 
 const columns: VueColumnDef<EmployeeRow>[] = [
-  { type: "checkbox", title: "", width: 42, fixed: "left" },
-  { type: "seq", title: "#", fixed: "left" },
-  { type: "expand", title: "详情", width: 54, fixed: "left" },
   { field: "empNo", title: "工号", width: 130, fixed: "left", sortable: true, filter: true },
   {
     field: "name",
@@ -53,6 +50,9 @@ const columns: VueColumnDef<EmployeeRow>[] = [
 const [Table, tableApi] = useTable<EmployeeRow>({
   rowKey: "id",
   rowHeight: 46,
+  showCheckbox: true,
+  showSeq: true,
+  showExpand: { title: "详情", width: 54 },
   api: async (params) => fetchEmployeePage(params),
   beforeFetch: (params) => ({ ...params, pageSize: 50 }),
   afterFetch: (res) => res.records,
@@ -85,7 +85,16 @@ const [Table, tableApi] = useTable<EmployeeRow>({
 
 > 提示：Vue 封装已刻意隐藏底层原生 DOM 渲染器字段（`cellRenderer`、`headerRenderer`、`tooltipRenderer`、`emptyRenderer` 等），自定义单元格/表头/弹窗/空状态一律直接使用 `#插槽` 或列上的 `slots`。
 
-常用动态 Props（`data`、`columns`、`theme`、`height`、`stripe`、`border`、`locale`、`highlightCrosshair`、`scrollbarXPosition`、`grouping`、`pinnedTopRows`、`pinnedBottomRows`）均支持响应式同步生效：
+常用动态 Props（`data`、`columns`、`showCheckbox`、`showRadio`、`showSeq`、`showExpand`、`showDrag`、`theme`、`height`、`stripe`、`border`、`locale`、`highlightCrosshair`、`scrollbarXPosition`、`grouping`、`pinnedTopRows`、`pinnedBottomRows`）均支持响应式同步生效：
+
+### 内置非业务功能列快捷 Props
+
+Vue 层将复选框、单选框、序号、展开行、行拖拽手柄抽离为独立的表格级 Props（均支持传 `boolean` 或对象覆写标题/宽度/`seqStartIndex`/`fixed` 等），让业务 `columns` 保持纯粹：
+
+- `showCheckbox` / `showRadio` / `showSeq` / `showExpand` / `showDrag`（类型：`VueUtilityColumnOption`）
+- **固定前置顺序**：`drag` → `expand` → `checkbox` → `radio` → `seq` → 业务 `columns`
+- **智能左固定**：当业务列中存在 `fixed: "left"` 时，快捷功能列默认自动继承 `fixed: "left"`（对象中显式传 `fixed: undefined` 可关闭）
+- **兼容与自动去重**：`columns` 中仍可直接手写 `{ type: "seq" }` 等功能列以自定义插入位置；若 `columns` 已包含同 `type` 列，对应快捷开关会自动跳过不重复生成
 
 ```vue
 <UTable
@@ -93,10 +102,12 @@ const [Table, tableApi] = useTable<EmployeeRow>({
   :data="rows"
   row-key="id"
   :columns="columns"
+  show-checkbox
+  :show-seq="{ title: '序号', seqStartIndex: 21 }"
   :theme="theme"
   :stripe="stripe"
   :border="borderMode"
-  @selection-change="handleSelect"
+  @checkbox-change="handleSelect"
 >
   <template #ops="{ row }">...</template>
   <template #expand="{ row }">...</template>
@@ -110,11 +121,11 @@ const [Table, tableApi] = useTable<EmployeeRow>({
 
 | 分类 | 方法 / 响应式属性 |
 | :--- | :--- |
-| 响应式状态 | `state`、`loading`、`selectedKeys`、`selectedRows` |
+| 响应式状态 | `state`、`loading`、`selectedKeys`、`selectedRows`、`radioRowKey`、`radioRow` |
 | 配置与生命周期 | `setState()`、`setProps()`、`reload(params?)`（自动携带当前 `sorts` / `filters`）、`setLoading(bool)`、`getGrid()` / `getTableInstance()` |
 | 数据与差量 | `getDataSource()`、`setData(rows)`、`insert()`、`remove()`、`updateRow()`、`applyTransaction()`、`getRecordset()`、`revertData()`、`refreshRows()` |
 | 列配置 | `setTableColumns(cols)`、`getColumnState()`、`applyColumnState()` |
-| 选择态 | `getSelectRowKeys()`、`getSelectRows()`、`getSelectionState()`、`setSelectedRowKeys()`、`clearSelectedRowKeys()`、`toggleAllSelection()`、`getRadioRowKey()`、`getRadioRow()`、`setRadioRowKey()` |
+| 选择态 | `getSelectedRowKeys()`、`getSelectedRows()`、`getSelectionState()`、`setSelectedRowKeys()`、`clearSelectedRowKeys()`、`toggleAllSelection()`、`getRadioRowKey()`、`getRadioRow()`、`setRadioRowKey()`、`clearRadio()` |
 | 筛选 / 校验 / 样式与交互 | `setFilter()`、`setFilters()`、`clearFilters()`、`getFilters()`、`getSorts()`、`validate()`、`clearValidation()`、`getValidationErrors()`、`undo()`、`redo()`、`openSearch()`、`closeSearch()`、`scrollToCell()`、`toggleMaximize()`、`getExportData()`、`toggleRowExpand()`、`expandAllRows()`、`collapseAllRows()`、`toggleTreeNode()`、`expandAllTreeNodes()`、`collapseAllTreeNodes()`、`setPinnedTopRows()`、`setPinnedBottomRows()`、`setTheme()`、`getTheme()`、`setDensity()`、`setThemeTokens()`、`setHeight()`、`setStripe()`、`setBorder()`、`setLocale()`、`setHighlightCrosshair()`、`setScrollbarXPosition()`、`setGrouping()` |
 
 ## 5. 插槽复用与性能优化机制 (`createVuePortalPool`)

@@ -21,4 +21,5 @@ export type {
   UseTableReturnType,
   VueColumnDef,
   VueColumnSlots,
+  VueUtilityColumnOption,
 } from "./types";

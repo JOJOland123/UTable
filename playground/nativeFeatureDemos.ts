@@ -100,7 +100,7 @@ export const NATIVE_CORE_SPLIT_DEMOS: readonly ShowcaseDemo[] = [
             defaultSelectedRowKeys: [rows[0]!.id, rows[3]!.id],
           },
         });
-        grid.on("selection-change", ({ state }) => {
+        grid.on("checkbox-change", ({ state }) => {
           ctx.log(
             `多选变更：已选 ${state.selectedCount} 行（表头态=${state.headerState}）`,
           );
@@ -831,7 +831,7 @@ expandable: { height: "auto", accordion: true, renderer: ... }`,
           cascadeSelection: true,
         },
       });
-      grid.on("selection-change", ({ state }) => {
+      grid.on("checkbox-change", ({ state }) => {
         ctx.log(`树形级联勾选：已选 ${state.selectedCount} 个节点`);
       });
       ctx.updateMetrics({

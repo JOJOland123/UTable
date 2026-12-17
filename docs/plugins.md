@@ -116,7 +116,7 @@ export function createSelectionBadgePlugin<Row>(): GridPlugin<Row> {
       };
 
       const removeLayer = ctx.registerLayer("footer-after", badge);
-      const unsub = ctx.on("selection-change", sync);
+      const unsub = ctx.on("checkbox-change", sync);
       sync();
 
       // 返回的清理函数会在 grid.destroy() 时自动触发

@@ -60,6 +60,11 @@ export type VueTooltipConfig<Row = Record<string, unknown>> = Omit<
   "renderer"
 >;
 
+/** Vue 内置功能列快捷开关配置（传 true 开启默认列，或传对象微调标题/宽度/固定/序号起点等参数） */
+export type VueUtilityColumnOption<Row = Record<string, unknown>> =
+  | boolean
+  | Omit<Partial<VueColumnDef<Row>>, "type" | "children">;
+
 /** 表格远程取数入参 */
 export interface UTableFetchParams {
   currentPage?: number;
@@ -94,6 +99,16 @@ export interface UTableProps<Row = Record<string, unknown>>
   getRowKey?: (row: Row, index: number) => RowKey;
   /** 列定义（支持传普通数组或 ref/computed/getter） */
   columns?: MaybeRefOrGetter<VueColumnDef<Row>[]>;
+  /** 快捷前置多选复选框列（true 或局部列配置；columns 已手写同 type 列时自动去重） */
+  showCheckbox?: VueUtilityColumnOption<Row>;
+  /** 快捷前置单选框列（true 或局部列配置；columns 已手写同 type 列时自动去重） */
+  showRadio?: VueUtilityColumnOption<Row>;
+  /** 快捷前置序号列（true 或局部列配置如 seqStartIndex；columns 已手写同 type 列时自动去重） */
+  showSeq?: VueUtilityColumnOption<Row>;
+  /** 快捷前置展开箭头列（true 或局部列配置；columns 已手写同 type 列时自动去重） */
+  showExpand?: VueUtilityColumnOption<Row>;
+  /** 快捷前置行拖拽手柄列（true 或局部列配置；columns 已手写同 type 列时自动去重） */
+  showDrag?: VueUtilityColumnOption<Row>;
   /** 单向数据源（支持传普通数组或 ref/computed/getter） */
   data?: MaybeRefOrGetter<Row[]>;
   /** 行展开配置（内容通过 #expand 插槽渲染） */

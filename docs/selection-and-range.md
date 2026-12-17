@@ -25,7 +25,7 @@ const grid = createGrid(container, {
 
 ### Vue 3 选中态与自定义多选插槽
 
-在 Vue 3 中可直接监听 `@selection-change`，并通过 `tableApi.getSelectRows()` / `tableApi.getSelectRowKeys()` 读取选中结果；若需在多选框旁展示标签或角标，也可给 `type: "checkbox"` 列配置 `slots.default`（参数携带 `{ checked, disabled }`）：
+在 Vue 3 中可直接监听 `@checkbox-change`（事件载荷附带 `{ state, checked?, row?, rowKey?, isAll? }`）与 `@radio-change`，并通过 `tableApi.getSelectedRows()` / `tableApi.getSelectedRowKeys()` 或 `tableApi.radioRow` / `tableApi.radioRowKey` 读取选中结果；若需在多选框旁展示标签或角标，也可给 `type: "checkbox"` 列配置 `slots.default`（参数携带 `{ checked, disabled }`）：
 
 ```ts
 const [Table, tableApi] = useTable({
@@ -51,8 +51,8 @@ const [Table, tableApi] = useTable({
 - `grid.toggleRowSelection(rowKey, checked?)`：单行切换
 - `grid.getSelectionState()`：返回 `{ selectAllMode, selectedKeys, excludedKeys, selectedCount, headerState }`
 - `grid.getSelectedRows()`：读取已选业务行对象数组
-- `grid.setRadioRowKey(rowKey)` / `grid.getRadioRowKey()` / `grid.getRadioRow()`
-- 事件监听：`selection-change`、`radio-change`
+- `grid.setRadioRowKey(rowKey)` / `grid.clearRadio()` / `grid.getRadioRowKey()` / `grid.getRadioRow()`
+- 事件监听：`checkbox-change`、`radio-change`
 - 支持 `Shift + 点击` 连选，以及树形模式下父子节点级联勾选（`tree.cascadeSelection`）。
 
 ## 2. Excel 风格区域框选与自定义复制 (`rangeSelection` & `clipboard`)

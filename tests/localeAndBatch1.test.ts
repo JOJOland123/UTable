@@ -53,6 +53,8 @@ describe("Locale presets & Batch 1 Vue UTableApi enhancements", () => {
         headerState: "none" as const,
       }),
       getSelectedRows: () => [],
+      getRadioRowKey: () => null,
+      getRadioRow: () => null,
       setData: () => calls.push("setData"),
       setHeight: (h: number | "auto" | undefined) => calls.push(`setHeight:${String(h)}`),
       setStripe: (v: boolean) => calls.push(`setStripe:${String(v)}`),

@@ -1710,12 +1710,34 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(r2.rdInput.checked).toBe(true);
     expect(r2.rdHit.classList.contains("is-disabled")).toBe(true);
 
+    const checkboxPayloads: Array<{ checked?: boolean; rowKey?: unknown; isAll?: boolean; count: number }> = [];
+    grid.on("checkbox-change", (p) => {
+      checkboxPayloads.push({
+        checked: p.checked,
+        rowKey: p.rowKey,
+        isAll: p.isAll,
+        count: p.state.selectedCount,
+      });
+    });
+
     // 尝试点击禁用复选框/单选框或通过 API 切换禁用行，状态不可改变
     r1.cbInput.click();
     r1.rdInput.click();
     grid.toggleRowSelection(2, true);
     expect(grid.getSelectionState().selectedKeys).toEqual([1]);
     expect(grid.getRadioRowKey()).toBe(3);
+
+    // 验证 checkbox-change 上下文及 grid.clearRadio
+    grid.toggleRowSelection(1, false);
+    grid.toggleAllSelection(true);
+    grid.clearSelection();
+    expect(checkboxPayloads).toEqual([
+      { checked: false, rowKey: 1, isAll: undefined, count: 0 },
+      { checked: true, rowKey: undefined, isAll: true, count: 1 },
+      { checked: false, rowKey: undefined, isAll: undefined, count: 0 },
+    ]);
+    grid.clearRadio();
+    expect(grid.getRadioRowKey()).toBeNull();
   });
 
   it("renders unified 3-state editIcon across table and columns with localization support", () => {
