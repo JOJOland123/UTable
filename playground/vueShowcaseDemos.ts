@@ -3,6 +3,7 @@ import {
   h,
   nextTick,
   onMounted,
+  onUnmounted,
   ref,
   Teleport,
   type PropType,
@@ -10,6 +11,7 @@ import {
 } from "vue";
 import { EN_US_LOCALE, ZH_CN_LOCALE } from "../src/core";
 import {
+  getPopupHost,
   type CellTooltipRenderParams,
   type GridTheme,
   type RowKey,
@@ -960,6 +962,7 @@ const ModalInnerTable = defineComponent({
       type: Function as PropType<
         (payload: {
           rect: DOMRect;
+          hostEl: HTMLElement;
           currentVal: string;
           setValue: (field: keyof PersonProfileRow, v: unknown) => void;
         }) => void
@@ -1010,9 +1013,11 @@ const ModalInnerTable = defineComponent({
                   "display:flex;align-items:center;justify-content:space-between;padding:0 8px;height:26px;border:1px solid #cbd5e1;border-radius:4px;cursor:pointer;font-size:12px;",
                 onClick: (e: MouseEvent) => {
                   e.stopPropagation();
-                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  const triggerEl = e.currentTarget as HTMLElement;
+                  const rect = triggerEl.getBoundingClientRect();
                   props.onOpenPopper({
                     rect,
+                    hostEl: getPopupHost(triggerEl),
                     currentVal: String(value ?? ""),
                     setValue: (f, v) => {
                       setValue(f, v);
@@ -1042,9 +1047,31 @@ const VueModalUiLibScene = defineComponent({
       open: boolean;
       top: number;
       left: number;
+      hostEl: HTMLElement;
       currentVal: string;
       setValue: ((field: keyof PersonProfileRow, v: unknown) => void) | null;
-    }>({ open: false, top: 0, left: 0, currentVal: "", setValue: null });
+    }>({ open: false, top: 0, left: 0, hostEl: document.body, currentVal: "", setValue: null });
+
+    const closePopper = () => {
+      if (popperState.value.open) {
+        popperState.value = { ...popperState.value, open: false };
+      }
+    };
+
+    const handleOutsidePopperPointerDown = (event: PointerEvent) => {
+      if (!popperState.value.open) return;
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest("#demo-el-popper, .modal-el-select-input")) return;
+      closePopper();
+    };
+
+    onMounted(() => {
+      document.addEventListener("pointerdown", handleOutsidePopperPointerDown, true);
+    });
+    onUnmounted(() => {
+      document.removeEventListener("pointerdown", handleOutsidePopperPointerDown, true);
+    });
 
     const outerRows = buildPersonRows(30);
     const [OuterTable] = useTable<PersonProfileRow>({
@@ -1063,6 +1090,7 @@ const VueModalUiLibScene = defineComponent({
 
     const openPopper = (payload: {
       rect: DOMRect;
+      hostEl: HTMLElement;
       currentVal: string;
       setValue: (field: keyof PersonProfileRow, v: unknown) => void;
     }) => {
@@ -1070,6 +1098,7 @@ const VueModalUiLibScene = defineComponent({
         open: true,
         top: Math.round(payload.rect.bottom + 4),
         left: Math.round(payload.rect.left),
+        hostEl: payload.hostEl,
         currentVal: payload.currentVal,
         setValue: payload.setValue,
       };
@@ -1150,20 +1179,33 @@ const VueModalUiLibScene = defineComponent({
               ],
             )
           : null,
-        h("dialog", { class: "ut-native-dialog", ref: nativeDialogRef }, [
-          h("div", { class: "ut-dialog-head" }, [
-            h("strong", "原生 Top-Layer <dialog> 挂载测试"),
-            vBtn("关闭", () => nativeDialogRef.value?.close()),
-          ]),
-          h("div", { class: "ut-dialog-body" }, [
-            h(ModalInnerTable, {
-              theme: props.theme,
-              onOpenPopper: openPopper,
-              onLog: (m: string) => emit("log", m),
-            }),
-          ]),
-        ]),
-        h(Teleport, { to: "body" }, [
+        h(
+          "dialog",
+          {
+            class: "ut-native-dialog",
+            ref: nativeDialogRef,
+            onClose: closePopper,
+            onClick: (e: MouseEvent) => {
+              if (e.target === e.currentTarget) {
+                nativeDialogRef.value?.close();
+              }
+            },
+          },
+          [
+            h("div", { class: "ut-dialog-head" }, [
+              h("strong", "原生 Top-Layer <dialog> 挂载测试"),
+              vBtn("关闭", () => nativeDialogRef.value?.close()),
+            ]),
+            h("div", { class: "ut-dialog-body" }, [
+              h(ModalInnerTable, {
+                theme: props.theme,
+                onOpenPopper: openPopper,
+                onLog: (m: string) => emit("log", m),
+              }),
+            ]),
+          ],
+        ),
+        h(Teleport, { to: popperState.value.hostEl }, [
           popperState.value.open
             ? h(
                 "div",
@@ -1321,13 +1363,16 @@ const errs = await tableApi.validate(undefined, { scrollToError: true });`,
       "点击「打开高层级弹窗表格」，再点击表格内「部门」列触发 #demo-el-popper 下拉修改部门",
       "也可打开原生 HTML5 <dialog showModal()> 验证 Top-Layer 层级下弹层挂载表现",
     ],
-    code: `const [ModalTable] = useTable({
+    code: `import { getPopupHost } from "utable-grid";
+
+const [ModalTable] = useTable({
   rowKey: "id",
   data: modalRows,
   columns,
   popupZIndex: 30010,
 });
-// body 下 Teleport 出的 .el-popper / .ant-select-dropdown 点击受保护`,
+// 第三方下拉在原生 <dialog showModal()> 内需挂载到 getPopupHost(triggerEl)
+// 避免落到 backdrop 下方被遮挡`,
     component: VueModalUiLibScene,
   },
 ];

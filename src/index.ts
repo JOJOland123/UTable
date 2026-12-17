@@ -1,5 +1,6 @@
 export { UTABLE_VERSION } from "./core";
-export { createGrid } from "./dom";
+export { attachPopupLayer, createGrid, getPopupHost } from "./dom";
+export type { PopupLayerOptions } from "./dom";
 export {
   createBannerLayerPlugin,
   createColumnSettingsPlugin,

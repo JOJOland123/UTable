@@ -1,4 +1,4 @@
-import { createGrid } from "../src";
+import { createGrid, getPopupHost } from "../src";
 import { isString } from "../src/core";
 import type {
   ClipboardCopyMode,
@@ -1477,6 +1477,14 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
         popperEl?.remove();
         popperEl = null;
       };
+      const handleOutsidePopperPointerDown = (event: PointerEvent): void => {
+        if (!popperEl) return;
+        const target = event.target as HTMLElement | null;
+        if (!target) return;
+        if (target.closest(".el-popper, .el-select")) return;
+        closePopper();
+      };
+      document.addEventListener("pointerdown", handleOutsidePopperPointerDown, true);
 
       const buildInteropCols = (targetGridRef: () => GridInstance<PersonProfileRow> | null): ColumnDef<PersonProfileRow>[] => [
         { type: "seq", title: "#", fixed: "left" },
@@ -1514,7 +1522,7 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
                   });
                   pop.appendChild(li);
                 }
-                document.body.appendChild(pop);
+                getPopupHost(input).appendChild(pop);
                 popperEl = pop;
               });
               box.appendChild(input);
@@ -1598,6 +1606,7 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
           mount.style.height = "260px";
           body.appendChild(mount);
           dlg.append(head, body);
+          dlg.addEventListener("close", closePopper);
           dlg.addEventListener("click", (e) => {
             if (e.target === dlg) dlg.close();
           });
@@ -1629,6 +1638,7 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
         },
         getGrid: () => grid,
         destroy: () => {
+          document.removeEventListener("pointerdown", handleOutsidePopperPointerDown, true);
           closePopper();
           modalGrid?.destroy();
           modalBackdrop?.remove();
