@@ -871,7 +871,12 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(rightSpanCell.classList.contains("is-fixed-right-first")).toBe(true);
     expect(rightSpanCell.classList.contains("is-fixed-right-last")).toBe(false);
 
-    // 3. 分组表头固定区分界类：左末组 is-left-zone-last、中末组 is-zone-last、右首组 is-right-zone-first 且末组 is-zone-last
+    // 3. 分组表头固定区分界类：左末组 is-left-zone-last、中末列/组 is-before-fixed-right / is-zone-last、右首组 is-right-zone-first 且末组 is-zone-last
+    expect(
+      container
+        .querySelector(".ut-header-center .ut-header-cell[data-col-id='dept']")
+        ?.classList.contains("is-before-fixed-right"),
+    ).toBe(true);
     expect(
       container
         .querySelector(".ut-header-fixed-left .ut-header-group-cell")

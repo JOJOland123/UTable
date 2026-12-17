@@ -234,6 +234,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     selectionHeaderState: "none" | "indeterminate" | "all",
     isLastLeftFixed: boolean,
     isFirstRightFixed: boolean,
+    isBeforeFixedRight = false,
   ): void {
     const el = slot.el;
     if (slot.lastWidth !== col.width) {
@@ -252,6 +253,8 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     } else if (col.fixed === "right") {
       cls += " is-fixed-right";
       if (isFirstRightFixed) cls += " is-fixed-right-first";
+    } else if (isBeforeFixedRight) {
+      cls += " is-before-fixed-right";
     }
 
     if (col.def.sortable) cls += " is-sortable";
@@ -712,6 +715,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         selectionHeaderState,
         false,
         false,
+        rightCols.length > 0 && startCol + i === centerCols.length - 1,
       );
     }
 

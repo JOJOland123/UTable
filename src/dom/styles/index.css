@@ -369,6 +369,7 @@ body.ut-dragging-scrollbar {
   letter-spacing: 0.005em;
   color: var(--ut-header-text-color);
   background-color: var(--ut-header-bg);
+  border-right: 1px solid var(--ut-col-border-color);
   user-select: none;
   overflow: hidden;
   transition: background-color 0.12s ease, color 0.12s ease;
@@ -473,23 +474,6 @@ body.ut-dragging-scrollbar {
   fill: var(--ut-primary-color);
 }
 
-/* Quartz 标志性居中悬空短分隔线 */
-.ut-header-cell--selector::after {
-  content: "";
-  position: absolute;
-  top: 27%;
-  right: 0;
-  width: 1px;
-  height: 46%;
-  background-color: var(--ut-header-sep-color);
-  pointer-events: none;
-}
-
-.ut-header-cell--selector.is-fixed-left-last::after,
-.ut-header-cell--selector:last-child::after {
-  display: none;
-}
-
 .ut-col-resizer {
   position: absolute;
   top: 0;
@@ -508,18 +492,12 @@ body.ut-dragging-scrollbar {
   width: 1px;
   height: 46%;
   border-radius: 1px;
-  background-color: var(--ut-header-sep-color);
+  background-color: transparent;
   transition: background-color 0.12s ease, width 0.12s ease;
 }
 
 .ut-header-cell.is-resizing {
   background-color: var(--ut-header-hover-bg);
-}
-
-.ut-header-cell.is-fixed-left-last .ut-col-resizer::after,
-.ut-header-cell.is-fixed-right-first .ut-col-resizer::after,
-.ut-header-cell.is-fixed-right:last-child .ut-col-resizer::after {
-  background-color: transparent;
 }
 
 .ut-col-resizer:hover:not(.is-resizing)::after {
@@ -1205,6 +1183,7 @@ body.ut-resizing-col {
 }
 
 .ut-cell.is-before-fixed-right,
+.ut-header-cell.is-before-fixed-right,
 .ut-header-group-cell.is-zone-last {
   border-right: none;
 }
