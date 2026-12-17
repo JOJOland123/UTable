@@ -745,6 +745,67 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     }
   });
 
+  it("keeps tooltip visible on left-click of plain cell while hiding on right-click, interactive controls, edit focus, and outside clicks", () => {
+    const container = createContainer();
+    const grid = createGrid<Employee>(container, {
+      columns: [
+        { field: "dept", title: "部门", width: 80, showOverflow: true },
+        { field: "name", title: "姓名", width: 120 },
+      ],
+      data: makeRows(2),
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      tooltip: { showDelay: 0 },
+    });
+    activeGrids.push(grid);
+
+    const deptCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='dept']",
+    )!;
+    Object.defineProperty(deptCell, "clientWidth", { value: 40, configurable: true });
+    Object.defineProperty(deptCell, "scrollWidth", { value: 180, configurable: true });
+
+    const showTipOnDept = (): HTMLElement => {
+      deptCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      return document.body.querySelector<HTMLElement>(".ut-cell-tooltip")!;
+    };
+
+    // 1. 左键点击当前纯展示单元格：保持 Tooltip 显示
+    const tip = showTipOnDept();
+    expect(tip.hidden).toBe(false);
+    deptCell.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    expect(tip.hidden).toBe(false);
+
+    // 2. 右键点击当前单元格：隐藏 Tooltip
+    deptCell.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
+    expect(tip.hidden).toBe(true);
+
+    // 3. 点击其他单元格：隐藏 Tooltip
+    showTipOnDept();
+    expect(tip.hidden).toBe(false);
+    const otherCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='1'] .ut-cell[data-col-id='dept']",
+    )!;
+    otherCell.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    expect(tip.hidden).toBe(true);
+
+    // 4. 左键点击单元格内按钮等交互控件：隐藏 Tooltip
+    showTipOnDept();
+    const innerBtn = document.createElement("button");
+    deptCell.appendChild(innerBtn);
+    innerBtn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    expect(tip.hidden).toBe(true);
+    innerBtn.remove();
+
+    // 5. 单元格内出现编辑输入框并触发 focusin：隐藏 Tooltip
+    showTipOnDept();
+    const editorInput = document.createElement("input");
+    deptCell.appendChild(editorInput);
+    editorInput.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    expect(tip.hidden).toBe(true);
+    editorInput.remove();
+  });
+
   it("short-circuits canDescendantScrollY without reading layout on normal cells and skips redundant idle re-render in fixed rowHeight mode", async () => {
     const vp = document.createElement("div");
     const row = document.createElement("div");

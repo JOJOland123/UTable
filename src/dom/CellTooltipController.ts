@@ -56,6 +56,9 @@ type MatchedTooltipTarget<Row> =
     };
 
 const SKIP_OVERFLOW_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT", "BUTTON", "SVG"]);
+const INTERACTIVE_POINTER_SELECTOR =
+  'input, textarea, select, button, a, label, [role="button"], [role="combobox"], [role="option"], [role="menuitem"], [contenteditable="true"], [data-ut-filter], [data-ut-sort], [data-ut-resizer], .ut-selector-hit, .ut-drag-handle, .ut-expand-btn, .ut-tree-toggle';
+const EDIT_FOCUS_SELECTOR = 'input, textarea, select, [role="combobox"]';
 
 /**
  * 全局单例溢出文本与自定义内容 Tooltip 控制器：
@@ -81,6 +84,7 @@ export class CellTooltipController<Row = Record<string, unknown>> {
     this.opts = options;
     this.opts.rootEl.addEventListener("pointerover", this.handlePointerOver);
     this.opts.rootEl.addEventListener("pointerout", this.handlePointerOut);
+    this.opts.rootEl.addEventListener("focusin", this.handleFocusIn);
   }
 
   private getSettings(): TooltipSettings<Row> {
@@ -523,7 +527,26 @@ export class CellTooltipController<Row = Record<string, unknown>> {
     if (target instanceof Node && this.tooltipEl.contains(target)) {
       return;
     }
+    // 左键点击当前锚点单元格本身的纯展示区域时保持 Tooltip 显示，点击内部交互控件仍立即收起
+    if (event.button === 0 && target instanceof Element && this.activeAnchor.contains(target)) {
+      const interactiveEl = target.closest(INTERACTIVE_POINTER_SELECTOR);
+      if (!interactiveEl || !this.activeAnchor.contains(interactiveEl)) {
+        return;
+      }
+    }
     this.hide();
+  };
+
+  private readonly handleFocusIn = (event: FocusEvent): void => {
+    if (!this.activeAnchor || !this.tooltipEl || this.tooltipEl.hidden) return;
+    const target = event.target;
+    if (!(target instanceof Element) || !this.activeAnchor.contains(target)) return;
+    if (
+      target.matches(EDIT_FOCUS_SELECTOR) ||
+      (target instanceof HTMLElement && target.isContentEditable)
+    ) {
+      this.hide();
+    }
   };
 
   private readonly handleWindowBlur = (): void => {
@@ -663,6 +686,7 @@ export class CellTooltipController<Row = Record<string, unknown>> {
     this.hide();
     this.opts.rootEl.removeEventListener("pointerover", this.handlePointerOver);
     this.opts.rootEl.removeEventListener("pointerout", this.handlePointerOut);
+    this.opts.rootEl.removeEventListener("focusin", this.handleFocusIn);
     if (this.tooltipEl) {
       this.tooltipEl.removeEventListener("pointerenter", this.handleTooltipPointerEnter);
       this.tooltipEl.removeEventListener("pointerleave", this.handleTooltipPointerLeave);

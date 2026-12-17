@@ -1094,6 +1094,7 @@ export function createGrid<Row = Record<string, unknown>>(
       instance.toggleAllSelection();
     },
     onFilterClick: (colId, anchorEl) => {
+      cellTooltipController.hide();
       filterPopoverController.toggle(colId, anchorEl);
     },
     onSortClick: (colId, shiftKey) => {
@@ -2165,6 +2166,9 @@ export function createGrid<Row = Record<string, unknown>>(
       pos &&
       (!rangeEnd || rangeEnd.rowIndex !== pos.rowIndex || rangeEnd.colIndex !== pos.colIndex)
     ) {
+      if (pos.rowIndex !== rangeAnchor.rowIndex || pos.colIndex !== rangeAnchor.colIndex) {
+        cellTooltipController.hide();
+      }
       updateRangeSelection(rangeAnchor, pos);
     }
     const { deltaX, deltaY } = computeRangeAutoScrollDelta(lastRangePointer);
