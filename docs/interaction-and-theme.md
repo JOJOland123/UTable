@@ -6,11 +6,11 @@
 
 - **点击即放大**：单元格内容实际溢出或显式配置 `onlyWhenOverflow: false` 时，点击只读单元格直接原地展宽查看与复制；若列宽/行高经用户手动拖拽拉宽至内容已完整显示，则不再多余放大。
 - **编辑态聚焦自动扩宽**：窄列内的 `<input>` / `<select>` / `<textarea>` / `[role="combobox"]` 获取焦点时自动向周围扩宽至清晰可编辑尺寸，失去焦点自动还原。
-- **三区图层与行高严格隔离**：放大期间仅被放大的目标单元格提升层级，所在行临时剥离 `transform` 合成层上下文，确保同行的其他滚动列依然严格位于左右固定列与 Span 合并层之下，不发生数据错层压盖。
+- **不挡固定列、不串行**：放大期间只提升当前单元格的显示层级，同行的其他普通滚动列依然严格压在左右固定列与合并单元格下方，不会压盖或错乱。
 
 ## 2. 溢出省略、可移入自定义 Tooltip 与弹框适配
 
-- **全表 / 列级溢出控制 (`showOverflow` / `showHeaderOverflow`)**：支持 `"tooltip"`（默认，省略并悬停弹窗）、`"ellipsis"`（仅省略号截断）与 `false`（多行折行并参与动态行高测算）；现代内核采用零额外 DOM 的 `.ut-cell--text`（`display: block; align-content: center`）节省节点数，老版本 Chromium（如 Chrome < 123 / Win7 Chromium 109）通过一次性布局探测自动回退至 `.ut-cell-text` 弹性居中容器，保证兼容性与视觉一致。
+- **全表 / 列级溢出控制 (`showOverflow` / `showHeaderOverflow`)**：支持 `"tooltip"`（默认，单行省略并悬停弹窗）、`"ellipsis"`（单行省略号截断）、`false`（自动折行撑开行高），以及传入**数字（如 `2`）或 `{ lines: 2, tooltip?: boolean }`** 控制**最多显示 N 行再省略**；现代浏览器下使用单层 `.ut-cell--text` 直出文本（减少 DOM 节点），老版本浏览器（如 Chrome < 123）自动兼容回退为 `.ut-cell-text`。
 - **可移入 4 级自定义 Tooltip (`tooltip`)**：
   - 默认开启 `enterable: true` 与 `150ms hideDelay` + 悬停桥接，鼠标滑入 Tooltip 内部时不会闪烁关闭，可直接选中复制或点击内部操作按钮；
   - 支持四级内容优先级（由高到低）：`slots.tooltip` / `tooltipRenderer` > `tooltipFormatter`（返回 `null` 或空串可按行抑制） > 单元格内节点声明 `[data-ut-tooltip]` > 默认可读文本采集（自动跳过按钮与第三方选择控件外壳）。
@@ -25,7 +25,7 @@
 
 - **空状态占位**：当原始数据为空或筛选后无匹配行时，表体自动展示 `.ut-empty` 居中提示（区分 `emptyText` 与 `emptyFilteredText`），并支持通过 `emptyRenderer` 或 Vue `#empty` 插槽完全自定义空态视图。
 - **完整国际化 (`locale`)**：内置导出 `ZH_CN_LOCALE` 与 `EN_US_LOCALE`，覆盖空状态、加载提示、表头排序/筛选弹窗、查找替换条、状态栏统计及全屏退出按钮全部文案，支持初始化传入 `locale` 或运行时调用 `grid.setLocale(...)` 动态切换。
-- **单例校验错误气泡 (`ErrorTooltipController`)**：全表共享一个挂载至浮层宿主的 `.ut-error-tooltip`，通过事件委托在悬停/聚焦报错控件或报错单元格时即时弹出提示、滚屏自动隐藏，并同步响应浅色/暗黑主题，替代迟缓的浏览器原生 `title`。
+- **全局共用的错误提示气泡**：全表共用一个错误气泡节点，悬停或聚焦报错单元格时即时弹出提示、滚动页面自动隐藏，同时适配浅色/暗黑主题。
 
 ## 5. 整页粘性表头与吸底横向滚动条 (`stickyHeader` + `OverlayScrollbar`)
 

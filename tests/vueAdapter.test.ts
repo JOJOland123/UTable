@@ -57,7 +57,7 @@ describe("vue glue layer (useTable / UseTable / UTableApi / portalPool)", () => 
           rows: [{ id: 9, name: "路径提取", amount: 900 }],
         },
       }),
-      columns: [{ id: "name", field: "name", title: "姓名", width: 120 }],
+      columns: [{ field: "name", title: "姓名", width: 120 }],
     });
     expect(typeof FieldTable).toBe("object");
     const extracted = await fieldApi.reload();

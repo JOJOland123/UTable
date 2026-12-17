@@ -7,8 +7,8 @@
 ```ts
 {
   columns: [
-    { id: "check", type: "checkbox", title: "", width: 42, fixed: "left" },
-    { id: "orgName", field: "orgName", title: "组织/成员", width: 220 },
+    { type: "checkbox", title: "", width: 42, fixed: "left" },
+    { field: "orgName", title: "组织/成员", width: 220 },
   ],
   data: treeData,
   getRowKey: (row) => row.id,
@@ -21,7 +21,7 @@
     cascadeSelection: true,
     hasChildren: (row) => Boolean(row.hasChild || row.children?.length),
   },
-  // 配合 `{ id: "drag", type: "drag", title: "", fixed: "left" }` 列支持节点跨级拖入
+  // 配合 `{ type: "drag", title: "", fixed: "left" }` 列支持节点跨级拖入
   rowDrag: {
     allowTreeDrop: true,
     canDrop: ({ position }) => position !== "inside" || true,
@@ -34,7 +34,7 @@
 
 ## 2. 多级分组聚合与吸顶组头 (`grouping`)
 
-基于 `GroupModel` 实现多字段层层分组、小计聚合与纵向滚动时 O(log G) 二分查找当前所属组头并自动吸顶展示。
+支持按多字段层层分组与小计统计，上下滚动时通过快速二分定位当前所在分组并自动吸顶展示。
 
 ```ts
 grouping: {
@@ -58,7 +58,7 @@ grouping: {
 ```ts
 {
   columns: [
-    { id: "exp", type: "expand", title: "详情", width: 52, fixed: "left" },
+    { type: "expand", title: "详情", width: 52, fixed: "left" },
     // ...
   ],
   expandable: {
@@ -77,9 +77,9 @@ grouping: {
 - 常用 API：`toggleRowExpand(rowKey, expanded?)`、`expandAllRows()`、`collapseAllRows()`、`getExpandedRowKeys()`
 - Vue 3 中只需使用 `#expand-content="{ row }"` 模板插槽即可自动挂载。
 
-## 4. 左/中/右三区独立跨行合并层 (`spanMethod`)
+## 4. 左/中/右三区各自独立的合并单元格 (`spanMethod`)
 
-`SpanLayerRenderer` 为左固定区、中间滚动区与右固定区分别建立独立挂载层，避免固定列合并格与中间区域横向滚动互相错位或穿透覆盖。
+左侧固定列、中间滚动区与右侧固定列各自独立渲染合并格，横向滚动时不会互相错位或挡住固定列。
 
 ```ts
 spanMethod: ({ rowIndex, colId }) => {

@@ -1,4 +1,4 @@
-import type { ResolvedColumn, RowKey } from "../core";
+import type { LayoutColumn, RowKey } from "../core";
 import { isNumber, setValueByPath } from "../core";
 import type { CellRenderBridge } from "./CellPool";
 import { CellPool } from "./CellPool";
@@ -23,9 +23,9 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
   private cachedSummaryDataVersion = -1;
   private cachedSummaryLayoutVersion = -1;
   private cachedSummaryColsVersion = -1;
-  private cachedSummaryLeft: ResolvedColumn<Row>[] = [];
-  private cachedSummaryCenter: ResolvedColumn<Row>[] = [];
-  private cachedSummaryRight: ResolvedColumn<Row>[] = [];
+  private cachedSummaryLeft: LayoutColumn<Row>[] = [];
+  private cachedSummaryCenter: LayoutColumn<Row>[] = [];
+  private cachedSummaryRight: LayoutColumn<Row>[] = [];
   private lastSourceBridge: CellRenderBridge<Row> | null = null;
   private cachedPinnedBridge: CellRenderBridge<Row> | null = null;
 
@@ -62,7 +62,7 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
 
   private buildSummaryRow(
     dataRows: readonly Row[],
-    displayCols: readonly ResolvedColumn<Row>[],
+    displayCols: readonly LayoutColumn<Row>[],
     summaryLabel: string,
   ): Row {
     const summaryObj: Record<string, unknown> = {};
@@ -93,13 +93,13 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
     containerEl: HTMLElement;
     rows: readonly { row: Row; rowKey: RowKey; className: string; isSummary?: boolean }[];
     totalWidth: number;
-    leftCols: readonly ResolvedColumn<Row>[];
-    centerCols: readonly ResolvedColumn<Row>[];
-    rightCols: readonly ResolvedColumn<Row>[];
+    leftCols: readonly LayoutColumn<Row>[];
+    centerCols: readonly LayoutColumn<Row>[];
+    rightCols: readonly LayoutColumn<Row>[];
     summaryCols?: {
-      left: readonly ResolvedColumn<Row>[];
-      center: readonly ResolvedColumn<Row>[];
-      right: readonly ResolvedColumn<Row>[];
+      left: readonly LayoutColumn<Row>[];
+      center: readonly LayoutColumn<Row>[];
+      right: readonly LayoutColumn<Row>[];
     };
     startCol: number;
     endCol: number;
@@ -182,10 +182,10 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
     dataVersion: number;
     layoutVersion: number;
     totalWidth: number;
-    displayCols: readonly ResolvedColumn<Row>[];
-    leftCols: readonly ResolvedColumn<Row>[];
-    centerCols: readonly ResolvedColumn<Row>[];
-    rightCols: readonly ResolvedColumn<Row>[];
+    displayCols: readonly LayoutColumn<Row>[];
+    leftCols: readonly LayoutColumn<Row>[];
+    centerCols: readonly LayoutColumn<Row>[];
+    rightCols: readonly LayoutColumn<Row>[];
     startCol: number;
     endCol: number;
     leftSpacerWidth: number;
@@ -320,7 +320,7 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
   }
 }
 
-function toSummaryColumn<Row>(col: ResolvedColumn<Row>): ResolvedColumn<Row> {
+function toSummaryColumn<Row>(col: LayoutColumn<Row>): LayoutColumn<Row> {
   if (col.def.summary) {
     return {
       ...col,

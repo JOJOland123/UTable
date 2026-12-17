@@ -10,6 +10,7 @@ import type {
   GridTheme,
   GridThemeTokens,
   GroupConfig,
+  OverflowMode,
   RowChangeSource,
   RowKey,
   SelectionState,
@@ -132,8 +133,8 @@ export class UTableApi<Row = Record<string, unknown>> {
       let requestParams: UTableFetchParams = {
         sorts: this.grid?.getSorts() ?? [],
         filters: this.grid?.getFilters() ?? {},
-        ...(cfg.searchInfo ?? {}),
-        ...(params ?? {}),
+        ...cfg.searchInfo,
+        ...params,
       };
       if (cfg.beforeFetch) {
         requestParams = await cfg.beforeFetch(requestParams);
@@ -433,6 +434,18 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.grid?.setShowHeader(show);
   }
 
+  /** 动态切换数据单元格溢出与多行省略模式 */
+  setShowOverflow(mode: OverflowMode | undefined): void {
+    this.setState({ showOverflow: mode });
+    this.grid?.setShowOverflow(mode);
+  }
+
+  /** 动态切换表头溢出与多行省略模式 */
+  setShowHeaderOverflow(mode: OverflowMode | undefined): void {
+    this.setState({ showHeaderOverflow: mode });
+    this.grid?.setShowHeaderOverflow(mode);
+  }
+
   /** 动态开关斑马纹 */
   setStripe(enabled: boolean): void {
     this.setState({ stripe: enabled });
@@ -447,7 +460,7 @@ export class UTableApi<Row = Record<string, unknown>> {
 
   /** 动态更新国际化文案 */
   setLocale(locale: Partial<GridLocale>): void {
-    this.setState((prev) => ({ locale: { ...(prev.locale ?? {}), ...locale } }));
+    this.setState((prev) => ({ locale: { ...prev.locale, ...locale } }));
     this.grid?.setLocale(locale);
   }
 

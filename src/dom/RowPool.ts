@@ -3,7 +3,7 @@ import type {
   FullWidthRenderParams,
   FullWidthRowConfig,
   GroupFlattenedHeader,
-  ResolvedColumn,
+  LayoutColumn,
   RowKey,
 } from "../core";
 import { CellPool } from "./CellPool";
@@ -29,7 +29,7 @@ export type RowPositionMode = "transform" | "top";
 export interface PooledRow<Row> {
   el: HTMLDivElement;
   cells: CellPool<Row>;
-  /** 复用代次锁：防止 ResizeObserver 异步回调将旧行高度错写到新行 */
+  /** 复用版本号：防止 ResizeObserver 异步回调把旧行的高度错写到复用后的新行上 */
   generation: number;
   boundRowIndex: number;
   boundRowKey: RowKey | null;
@@ -369,9 +369,9 @@ export class RowPool<Row = Record<string, unknown>> {
     isRowManualHeight?: (rowKey: RowKey) => boolean;
     isFixedDataRowMode?: boolean;
     totalWidth: number;
-    leftCols: readonly ResolvedColumn<Row>[];
-    centerCols: readonly ResolvedColumn<Row>[];
-    rightCols: readonly ResolvedColumn<Row>[];
+    leftCols: readonly LayoutColumn<Row>[];
+    centerCols: readonly LayoutColumn<Row>[];
+    rightCols: readonly LayoutColumn<Row>[];
     startCol: number;
     endCol: number;
     leftSpacerWidth: number;
@@ -422,7 +422,7 @@ export class RowPool<Row = Record<string, unknown>> {
 
     const neededCount = endRow >= startRow ? endRow - startRow + 1 : 0;
     const neededKeys = new Set<RowKey>();
-    const visibleKeys: RowKey[] = new Array(neededCount);
+    const visibleKeys: RowKey[] = [];
 
     for (let i = 0; i < neededCount; i++) {
       const rowIndex = startRow + i;
@@ -434,7 +434,7 @@ export class RowPool<Row = Record<string, unknown>> {
             ? entry.item.groupKey
             : entry.renderKey
         : getRowKey(rows[rowIndex]!, rowIndex);
-      visibleKeys[i] = key;
+      visibleKeys.push(key);
       neededKeys.add(key);
     }
 

@@ -43,12 +43,11 @@ interface OrderRow {
 }
 
 const columns: VueColumnDef<OrderRow>[] = [
-  { id: "select", type: "checkbox", title: "", width: 44, fixed: "left" },
-  { id: "seq", type: "seq", title: "#", fixed: "left" },
-  { id: "orderNo", field: "orderNo", title: "订单编号", width: 150, fixed: "left", sortable: true, filter: true },
-  { id: "customer", field: "customer", title: "客户名称", width: 150, filter: true },
+  { type: "checkbox", title: "", width: 44, fixed: "left" },
+  { type: "seq", title: "#", fixed: "left" },
+  { field: "orderNo", title: "订单编号", width: 150, fixed: "left", sortable: true, filter: true },
+  { field: "customer", title: "客户名称", width: 150, filter: true },
   {
-    id: "amount",
     field: "amount",
     title: "订单金额",
     width: 130,
@@ -58,9 +57,9 @@ const columns: VueColumnDef<OrderRow>[] = [
     formatter: ({ value }) => `¥${Number(value ?? 0).toLocaleString("en-US")}`,
     summary: (rows) => `¥${rows.reduce((sum, r) => sum + r.amount, 0).toLocaleString("en-US")}`,
   },
-  { id: "status", field: "status", title: "状态", width: 110, filter: { type: "select" }, slots: { default: "statusTag" } },
-  { id: "remark", field: "remark", title: "备注说明", width: 180, focusExpand: { minWidth: 320 } },
-  { id: "ops", title: "操作", width: 120, fixed: "right", slots: { default: "ops" } },
+  { field: "status", title: "状态", width: 110, filter: { type: "select" }, slots: { default: "statusTag" } },
+  { field: "remark", title: "备注说明", width: 180, focusExpand: { minWidth: 320 } },
+  { title: "操作", width: 120, fixed: "right", slots: { default: "ops" } },
 ];
 
 const [Table, tableApi] = useTable<OrderRow>({
@@ -137,10 +136,10 @@ interface UserRow {
 }
 
 const columns: ColumnDef<UserRow>[] = [
-  { id: "seq", type: "seq", title: "#", fixed: "left" },
-  { id: "empNo", field: "empNo", title: "工号", width: 120, sortable: true, filter: true },
-  { id: "name", field: "name", title: "姓名", width: 120 },
-  { id: "department", field: "department", title: "所属部门", minWidth: 160, flex: 1 },
+  { type: "seq", title: "#", fixed: "left" },
+  { field: "empNo", title: "工号", width: 120, sortable: true, filter: true },
+  { field: "name", title: "姓名", width: 120 },
+  { field: "department", title: "所属部门", minWidth: 160, flex: 1 },
 ];
 
 const grid = createGrid<UserRow>(document.getElementById("grid-container")!, {

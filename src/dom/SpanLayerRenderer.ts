@@ -1,4 +1,4 @@
-import type { ResolvedColumn } from "../core";
+import type { LayoutColumn } from "../core";
 import { getValueByPath } from "../core";
 import type {
   CellRenderParams,
@@ -7,7 +7,7 @@ import type {
   SpanMethod,
 } from "../core";
 import type { CellRenderBridge } from "./CellPool";
-import { supportsBlockAlignContent } from "./gridHelpers";
+import { supportsBlockAlignContent, type OverflowSpec } from "./gridHelpers";
 import type { RenderEntry } from "./RowPool";
 
 interface SpanSlot<Row> {
@@ -16,6 +16,7 @@ interface SpanSlot<Row> {
   textNode: Text | null;
   lastText: string;
   lastKey: string;
+  lastClampLines: number;
   mountedKey: string | null;
   mountedAdapter: CustomMountAdapter<CellRenderParams<Row>> | null;
   visible: boolean;
@@ -92,6 +93,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       textNode: null,
       lastText: "",
       lastKey: "",
+      lastClampLines: 0,
       mountedKey: null,
       mountedAdapter: null,
       visible: true,
@@ -137,9 +139,9 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
     getRowKey: (row: Row, index: number) => RowKey;
     getRowY: (renderIndex: number) => number;
     getRowHeight: (renderIndex: number) => number;
-    leftCols: readonly ResolvedColumn<Row>[];
-    centerCols: readonly ResolvedColumn<Row>[];
-    rightCols: readonly ResolvedColumn<Row>[];
+    leftCols: readonly LayoutColumn<Row>[];
+    centerCols: readonly LayoutColumn<Row>[];
+    rightCols: readonly LayoutColumn<Row>[];
     startCol: number;
     endCol: number;
     leftTotalWidth: number;
@@ -190,7 +192,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
     let rightUsed = 0;
 
     const processZone = (
-      zoneCols: readonly ResolvedColumn<Row>[],
+      zoneCols: readonly LayoutColumn<Row>[],
       zoneKind: "left" | "center" | "right",
       colIndexBase: number,
       minZoneColIdx: number,
@@ -297,20 +299,30 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
           }
 
           const useBlockEllipsis = supportsBlockAlignContent();
+          const overflowSpec: OverflowSpec = bridge.getCellOverflowSpec
+            ? bridge.getCellOverflowSpec(col)
+            : { mode: "tooltip", lines: 1 };
+          const clampLines =
+            overflowSpec.lines > 1 && !col.def.cellRenderer ? overflowSpec.lines : 0;
           let cls = "ut-cell ut-span-cell";
           if (col.def.align === "center") cls += " is-align-center";
           else if (col.def.align === "right") cls += " is-align-right";
-          const overflowMode = bridge.getCellOverflowMode
-            ? bridge.getCellOverflowMode(col)
-            : col.def.wrap
-              ? "none"
-              : "tooltip";
-          if (overflowMode === "none") {
+          if (overflowSpec.mode === "none") {
             cls += " ut-cell--wrap";
+          } else if (clampLines > 1) {
+            cls += " ut-cell--clamp";
           } else if (useBlockEllipsis && !col.def.cellRenderer) {
             cls += " ut-cell--text";
           }
           if (slot.el.className !== cls) slot.el.className = cls;
+          if (slot.lastClampLines !== clampLines) {
+            if (clampLines > 1) {
+              slot.el.style.setProperty("--ut-line-clamp", String(clampLines));
+            } else {
+              slot.el.style.removeProperty("--ut-line-clamp");
+            }
+            slot.lastClampLines = clampLines;
+          }
           slot.el.dataset.colId = col.colId;
           slot.el.dataset.rowIndex = String(r);
           slot.el.dataset.rowKey = String(rowKey);
@@ -351,7 +363,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
               : rawVal === null || rawVal === undefined
                 ? ""
                 : String(rawVal);
-            if (useBlockEllipsis) {
+            if (useBlockEllipsis && clampLines <= 1) {
               if (slot.textEl) {
                 slot.textEl.remove();
                 slot.textEl = null;

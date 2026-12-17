@@ -36,7 +36,7 @@ import { getValueByPath, isFunction, isObject, isRowKey, isString } from "../cor
 import { createGrid } from "../dom";
 import { createVuePortalPool, VuePortalLayer, type VuePortalPool } from "./portal";
 import { UTableApi } from "./tableApi";
-import type { UTableProps, VueColumnDef } from "./types";
+import type { UTableProps, VueColumnDef, VueTooltipConfig } from "./types";
 
 const UTABLE_CONTEXT_KEY: InjectionKey<UTableApi<Record<string, unknown>>> =
   Symbol("UTableContext");
@@ -46,7 +46,7 @@ export function useTableContext<Row = Record<string, unknown>>(): UTableApi<Row>
   return inject(UTABLE_CONTEXT_KEY, undefined) as UTableApi<Row> | undefined;
 }
 
-function resolveSlotFn<TParams>(
+function pickSlotFn<TParams>(
   slots: Slots,
   explicitSlot: string | ((params: TParams) => VNodeChild) | undefined,
   fallbackNames: string[],
@@ -82,31 +82,31 @@ function convertVueColumns<Row>(
     const { slots: colSlots, children, ...rest } = raw;
     const next: ColumnDef<Row> = { ...rest };
 
-    if (!next.cellRenderer) {
-      const bodyKeys: string[] = [raw.id];
-      if (raw.field && raw.field !== raw.id) bodyKeys.push(raw.field);
-      const cellFn = resolveSlotFn(slots, colSlots?.default, bodyKeys);
-      if (cellFn) {
-        next.cellRenderer = portalPool.createAdapter(cellFn);
-      }
+    const bodyKeys: string[] = [];
+    if (raw.field) bodyKeys.push(raw.field);
+    else if (raw.type) bodyKeys.push(raw.type);
+
+    const cellFn = pickSlotFn(slots, colSlots?.default, bodyKeys);
+    if (cellFn) {
+      next.cellRenderer = portalPool.createAdapter(cellFn);
     }
 
-    if (!next.headerRenderer) {
-      const hdrKeys: string[] = [`${raw.id}_header`];
-      if (raw.field && raw.field !== raw.id) hdrKeys.push(`${raw.field}_header`);
-      const headerFn = resolveSlotFn(slots, colSlots?.header, hdrKeys);
-      if (headerFn) {
-        next.headerRenderer = portalPool.createAdapter(headerFn);
-      }
+    const hdrKeys: string[] = [];
+    if (raw.field) hdrKeys.push(`${raw.field}_header`);
+    else if (raw.type) hdrKeys.push(`${raw.type}_header`);
+
+    const headerFn = pickSlotFn(slots, colSlots?.header, hdrKeys);
+    if (headerFn) {
+      next.headerRenderer = portalPool.createAdapter(headerFn);
     }
 
-    if (!next.tooltipRenderer) {
-      const tipKeys: string[] = [`${raw.id}_tooltip`];
-      if (raw.field && raw.field !== raw.id) tipKeys.push(`${raw.field}_tooltip`);
-      const tooltipFn = resolveSlotFn(slots, colSlots?.tooltip, tipKeys);
-      if (tooltipFn) {
-        next.tooltipRenderer = tooltipPortalPool.createAdapter(tooltipFn);
-      }
+    const tipKeys: string[] = [];
+    if (raw.field) tipKeys.push(`${raw.field}_tooltip`);
+    else if (raw.type) tipKeys.push(`${raw.type}_tooltip`);
+
+    const tooltipFn = pickSlotFn(slots, colSlots?.tooltip, tipKeys);
+    if (tooltipFn) {
+      next.tooltipRenderer = tooltipPortalPool.createAdapter(tooltipFn);
     }
 
     if (children && children.length > 0) {
@@ -117,7 +117,7 @@ function convertVueColumns<Row>(
   return result;
 }
 
-function buildRowKeyResolver<Row>(
+function buildRowKeyGetter<Row>(
   opts: UTableProps<Row>,
 ): (row: Row, index: number) => RowKey {
   if (opts.getRowKey) return opts.getRowKey;
@@ -135,7 +135,7 @@ function buildRowKeyResolver<Row>(
 /**
  * UTable Vue 3 组件：
  * - 既可配合 `const [Table, tableApi] = useTable(options)` 使用，也可直接作为 `<UTable />` 组件使用；
- * - 通过 `<Teleport>` Portal 池桥接列插槽 / 展开行 / 附属行，兼容行/列对象池复用且零额外封装开销。
+ * - 内部自动把列模板插槽 / 展开行 / 附属行桥接到高效渲染层，滚动复用槽位时不重复销毁组件。
  */
 export const UTable = defineComponent({
   name: "UTable",
@@ -199,23 +199,23 @@ export const UTable = defineComponent({
     },
     /** 是否显示内置加载遮罩状态 */
     loading: { type: Boolean, default: undefined },
-    /** 全局表体单元格内容溢出裁剪与 Tooltip 触发模式 */
+    /** 全局单元格超出显示与多行省略控制（可传 true/false/'ellipsis'/'tooltip'/行数/配置对象） */
     showOverflow: {
-      type: [Boolean, String] as PropType<OverflowMode>,
+      type: [Boolean, String, Number, Object] as PropType<OverflowMode>,
       default: undefined,
     },
-    /** 全局表头单元格内容溢出裁剪与 Tooltip 触发模式 */
+    /** 全局表头标题超出显示与多行省略控制 */
     showHeaderOverflow: {
-      type: [Boolean, String] as PropType<OverflowMode>,
+      type: [Boolean, String, Number, Object] as PropType<OverflowMode>,
       default: undefined,
     },
     /** 是否显示表头区域 */
     showHeader: { type: Boolean, default: undefined },
     /** 无固定列宽总和不足容器时是否自动按比例平分撑满剩余宽度 */
     fit: { type: Boolean, default: undefined },
-    /** 全局 Tooltip 浮层开关或样式/延时/内容配置 */
+    /** 全局 Tooltip 浮层开关或样式/延时配置 */
     tooltip: {
-      type: [Boolean, Object] as PropType<boolean | CellTooltipConfig<Record<string, unknown>>>,
+      type: [Boolean, Object] as PropType<boolean | VueTooltipConfig<Record<string, unknown>>>,
       default: undefined,
     },
     /** 浮层（Tooltip/筛选/菜单/校验气泡）自定义挂载容器 */
@@ -302,7 +302,7 @@ export const UTable = defineComponent({
       return merged;
     };
 
-    const resolveRows = (opts: UTableProps<Record<string, unknown>>): Record<string, unknown>[] => {
+    const getPropsRows = (opts: UTableProps<Record<string, unknown>>): Record<string, unknown>[] => {
       if (opts.data !== undefined) return toValue(opts.data);
       return [];
     };
@@ -345,23 +345,23 @@ export const UTable = defineComponent({
       const columns = convertVueColumns(vueCols, portalPool, slots, tooltipPortalPool);
 
       const expandSlot = slots.expand ?? slots["expand-content"];
-      let expandable = restOpts.expandable;
+      let expandable = restOpts.expandable as ExpandConfig<Record<string, unknown>> | undefined;
       if (expandSlot) {
         const baseExpand: Partial<ExpandConfig<Record<string, unknown>>> = isObject(expandable)
           ? expandable
           : {};
         expandable = {
           ...baseExpand,
-          renderer:
-            baseExpand.renderer ??
-            portalPool.createAdapter<FullWidthRenderParams<Record<string, unknown>>>((p) =>
-              expandSlot(p as unknown as Record<string, unknown>),
-            ),
+          renderer: portalPool.createAdapter<FullWidthRenderParams<Record<string, unknown>>>((p) =>
+            expandSlot(p as unknown as Record<string, unknown>),
+          ),
         };
       }
 
       const rowBeforeSlot = slots["row-before"];
-      let getRowBefore = restOpts.getRowBefore;
+      let getRowBefore = restOpts.getRowBefore as
+        | GridOptions<Record<string, unknown>>["getRowBefore"]
+        | undefined;
       if (rowBeforeSlot) {
         const beforeAdapter = portalPool.createAdapter<
           FullWidthRenderParams<Record<string, unknown>>
@@ -376,13 +376,15 @@ export const UTable = defineComponent({
           getRowBefore = (row, index) => {
             const cfg = userBefore(row, index);
             if (!cfg) return null;
-            return cfg.renderer ? cfg : { ...cfg, renderer: beforeAdapter };
+            return { ...cfg, renderer: beforeAdapter };
           };
         }
       }
 
       const rowAfterSlot = slots["row-after"];
-      let getRowAfter = restOpts.getRowAfter;
+      let getRowAfter = restOpts.getRowAfter as
+        | GridOptions<Record<string, unknown>>["getRowAfter"]
+        | undefined;
       if (rowAfterSlot) {
         const afterAdapter = portalPool.createAdapter<
           FullWidthRenderParams<Record<string, unknown>>
@@ -397,41 +399,41 @@ export const UTable = defineComponent({
           getRowAfter = (row, index) => {
             const cfg = userAfter(row, index);
             if (!cfg) return null;
-            return cfg.renderer ? cfg : { ...cfg, renderer: afterAdapter };
+            return { ...cfg, renderer: afterAdapter };
           };
         }
       }
 
       const emptySlot = slots.empty;
       const emptyRenderer = emptySlot
-        ? restOpts.emptyRenderer ??
-          portalPool.createAdapter<{
+        ? portalPool.createAdapter<{
             filtered: boolean;
             grid: GridInstance<Record<string, unknown>>;
           }>((p) => emptySlot(p as unknown as Record<string, unknown>))
-        : restOpts.emptyRenderer;
+        : undefined;
 
       const tooltipSlot = slots.tooltip;
-      let tooltip = restOpts.tooltip;
+      let tooltip = restOpts.tooltip as
+        | boolean
+        | CellTooltipConfig<Record<string, unknown>>
+        | undefined;
       if (tooltipSlot && tooltip !== false) {
         const baseTooltip: CellTooltipConfig<Record<string, unknown>> = isObject(tooltip)
           ? tooltip
           : {};
-        if (!baseTooltip.renderer) {
-          tooltip = {
-            ...baseTooltip,
-            renderer: tooltipPortalPool.createAdapter<CellTooltipRenderParams<Record<string, unknown>>>(
-              (p) => tooltipSlot(p as unknown as Record<string, unknown>),
-            ),
-          };
-        }
+        tooltip = {
+          ...baseTooltip,
+          renderer: tooltipPortalPool.createAdapter<CellTooltipRenderParams<Record<string, unknown>>>(
+            (p) => tooltipSlot(p as unknown as Record<string, unknown>),
+          ),
+        };
       }
 
       return {
         ...restOpts,
         columns,
-        data: resolveRows(opts),
-        getRowKey: buildRowKeyResolver(opts),
+        data: getPropsRows(opts),
+        getRowKey: buildRowKeyGetter(opts),
         loading: Boolean(opts.loading ?? activeApi.loading.value),
         expandable,
         emptyRenderer,
@@ -496,6 +498,12 @@ export const UTable = defineComponent({
           }
           if ("height" in patch) {
             grid.setHeight(patch.height);
+          }
+          if ("showOverflow" in patch) {
+            grid.setShowOverflow(patch.showOverflow);
+          }
+          if ("showHeaderOverflow" in patch) {
+            grid.setShowHeaderOverflow(patch.showHeaderOverflow);
           }
           if (patch.showHeader !== undefined) {
             grid.setShowHeader(patch.showHeader);
@@ -596,6 +604,22 @@ export const UTable = defineComponent({
       (nextShowHeader) => {
         if (!grid || nextShowHeader === undefined) return;
         grid.setShowHeader(nextShowHeader);
+      },
+    );
+
+    watch(
+      () => props.showOverflow,
+      (nextOverflow) => {
+        if (!grid) return;
+        grid.setShowOverflow(nextOverflow);
+      },
+    );
+
+    watch(
+      () => props.showHeaderOverflow,
+      (nextHeaderOverflow) => {
+        if (!grid) return;
+        grid.setShowHeaderOverflow(nextHeaderOverflow);
       },
     );
 

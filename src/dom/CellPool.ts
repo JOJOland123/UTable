@@ -1,4 +1,4 @@
-import type { ResolvedColumn } from "../core";
+import type { LayoutColumn } from "../core";
 import { getValueByPath, isBoolean, isNumber, isString } from "../core";
 import type {
   CellContext,
@@ -9,7 +9,7 @@ import type {
   TreeRowMeta,
 } from "../core";
 
-import { supportsBlockAlignContent, type NormalizedOverflowMode } from "./gridHelpers";
+import { supportsBlockAlignContent, type OverflowSpec } from "./gridHelpers";
 
 /** 单元格框选边框标记 */
 export interface CellRangeFlags {
@@ -55,6 +55,7 @@ interface PooledCellSlot<Row> {
   lastRangeKey: string;
   lastHighlightKey: string;
   lastText: string;
+  lastClampLines: number;
   hadCellError: boolean;
   hadFieldError: boolean;
   mountedKey: string | null;
@@ -119,7 +120,7 @@ export interface CellRenderBridge<Row> {
   ) => void;
   cellClassName?: (params: CellContext<Row>) => string;
   cellStyle?: (params: CellContext<Row>) => Partial<CSSStyleDeclaration> | Record<string, string>;
-  getCellOverflowMode?: (col: ResolvedColumn<Row>) => NormalizedOverflowMode;
+  getCellOverflowSpec?: (col: LayoutColumn<Row>) => OverflowSpec;
 }
 
 function formatCellValue(value: unknown): string {
@@ -156,7 +157,7 @@ export class CellPool<Row = Record<string, unknown>> {
   private lastRightSpacerWidth = -1;
   private lastLeftFixedVisible = false;
   private lastRightFixedVisible = false;
-  private lastCenterColsRef: readonly ResolvedColumn<Row>[] | null = null;
+  private lastCenterColsRef: readonly LayoutColumn<Row>[] | null = null;
   private lastStartCol = -1;
   private lastEndCol = -1;
   private orderedCenterSlots: PooledCellSlot<Row>[] = [];
@@ -220,6 +221,7 @@ export class CellPool<Row = Record<string, unknown>> {
       lastRangeKey: "",
       lastHighlightKey: "",
       lastText: "",
+      lastClampLines: 0,
       hadCellError: false,
       hadFieldError: false,
       mountedKey: null,
@@ -232,7 +234,7 @@ export class CellPool<Row = Record<string, unknown>> {
 
   private syncCellErrors(
     slot: PooledCellSlot<Row>,
-    col: ResolvedColumn<Row>,
+    col: LayoutColumn<Row>,
     rowKey: RowKey,
     bridge: CellRenderBridge<Row>,
   ): void {
@@ -412,7 +414,7 @@ export class CellPool<Row = Record<string, unknown>> {
 
   private bindSlot(
     slot: PooledCellSlot<Row>,
-    col: ResolvedColumn<Row>,
+    col: LayoutColumn<Row>,
     row: Row,
     rowKey: RowKey,
     rowIndex: number,
@@ -492,13 +494,15 @@ export class CellPool<Row = Record<string, unknown>> {
       className += isFirstRightFixed ? " is-fixed-right is-fixed-right-first" : " is-fixed-right";
     }
     const useBlockEllipsis = supportsBlockAlignContent();
-    const overflowMode = bridge.getCellOverflowMode
-      ? bridge.getCellOverflowMode(col)
-      : col.def.wrap
-        ? "none"
-        : "tooltip";
-    if (overflowMode === "none") {
+    const overflowSpec: OverflowSpec = bridge.getCellOverflowSpec
+      ? bridge.getCellOverflowSpec(col)
+      : { mode: "tooltip", lines: 1 };
+    const nextClampLines =
+      overflowSpec.lines > 1 && !isSelector && !col.def.cellRenderer ? overflowSpec.lines : 0;
+    if (overflowSpec.mode === "none") {
       className += " ut-cell--wrap";
+    } else if (nextClampLines > 1) {
+      className += " ut-cell--clamp";
     } else if (useBlockEllipsis && !isSelector && !col.def.cellRenderer && treeMeta === null) {
       className += " ut-cell--text";
     }
@@ -529,6 +533,15 @@ export class CellPool<Row = Record<string, unknown>> {
     }
     this.syncRangeClasses(slot, rowIndex, col.colId, bridge);
     this.syncVisualHighlights(slot, rowKey, col.colId, bridge);
+
+    if (slot.lastClampLines !== nextClampLines) {
+      if (nextClampLines > 1) {
+        el.style.setProperty("--ut-line-clamp", String(nextClampLines));
+      } else {
+        el.style.removeProperty("--ut-line-clamp");
+      }
+      slot.lastClampLines = nextClampLines;
+    }
 
     if (bridge.cellStyle && cellCtx) {
       Object.assign(el.style, bridge.cellStyle(cellCtx));
@@ -959,7 +972,7 @@ export class CellPool<Row = Record<string, unknown>> {
           ? col.def.formatter({ value: rawValue, row, rowIndex: dataIndex })
           : formatCellValue(rawValue);
 
-    if (useBlockEllipsis || treeMeta !== null) {
+    if (nextClampLines <= 1 && (useBlockEllipsis || treeMeta !== null)) {
       if (slot.textEl) {
         slot.textEl.remove();
         slot.textEl = null;
@@ -1043,9 +1056,9 @@ export class CellPool<Row = Record<string, unknown>> {
     row: Row,
     rowKey: RowKey,
     rowIndex: number,
-    leftCols: readonly ResolvedColumn<Row>[],
-    centerCols: readonly ResolvedColumn<Row>[],
-    rightCols: readonly ResolvedColumn<Row>[],
+    leftCols: readonly LayoutColumn<Row>[],
+    centerCols: readonly LayoutColumn<Row>[],
+    rightCols: readonly LayoutColumn<Row>[],
     startCol: number,
     endCol: number,
     leftSpacerWidth: number,

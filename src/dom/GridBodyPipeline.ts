@@ -9,7 +9,7 @@ import type {
 import { isFunction, isNumber, DEFAULT_ROW_HEIGHT } from "../core";
 import type { PluginRuntime } from "./PluginRuntime";
 import type { RenderEntry } from "./RowPool";
-import { resolveConfiguredHeight } from "./gridHelpers";
+import { computeRowHeight } from "./gridHelpers";
 
 export interface BodyPipelineInput<Row> {
   displayRows: Row[];
@@ -107,7 +107,7 @@ export function buildGridBodyPipeline<Row>(input: BodyPipelineInput<Row>): Rende
           heights[i] = cached;
           measuredFlags[i] = 1;
         } else {
-          heights[i] = resolveConfiguredHeight(
+          heights[i] = computeRowHeight(
             rowHeightMode,
             entry.row,
             entry.dataIndex,
@@ -123,7 +123,7 @@ export function buildGridBodyPipeline<Row>(input: BodyPipelineInput<Row>): Rende
           heights[i] = cached;
           measuredFlags[i] = 1;
         } else {
-          heights[i] = resolveConfiguredHeight(fwMode, entry.row, entry.dataIndex, 36);
+          heights[i] = computeRowHeight(fwMode, entry.row, entry.dataIndex, 36);
           measuredFlags[i] = fwMode === "auto" ? 0 : 1;
         }
       }
@@ -164,7 +164,7 @@ export function buildGridBodyPipeline<Row>(input: BodyPipelineInput<Row>): Rende
           heights[i] = cached;
           measuredFlags[i] = 1;
         } else {
-          heights[i] = resolveConfiguredHeight(
+          heights[i] = computeRowHeight(
             rowHeightMode,
             displayRows[i]!,
             i,
@@ -264,7 +264,7 @@ export function buildGridBodyPipeline<Row>(input: BodyPipelineInput<Row>): Rende
         heights[i] = cached;
         measuredFlags[i] = 1;
       } else {
-        heights[i] = resolveConfiguredHeight(
+        heights[i] = computeRowHeight(
           rowHeightMode,
           entry.row,
           entry.dataIndex,
@@ -284,7 +284,7 @@ export function buildGridBodyPipeline<Row>(input: BodyPipelineInput<Row>): Rende
         heights[i] = cached;
         measuredFlags[i] = 1;
       } else {
-        heights[i] = resolveConfiguredHeight(cfgMode, entry.row, entry.dataIndex, fallbackFw);
+        heights[i] = computeRowHeight(cfgMode, entry.row, entry.dataIndex, fallbackFw);
         measuredFlags[i] = cfgMode === "auto" ? 0 : 1;
       }
     }

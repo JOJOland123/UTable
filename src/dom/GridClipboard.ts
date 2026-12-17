@@ -142,13 +142,13 @@ export class GridClipboard<Row> {
           defaultText,
         };
 
-        let resolvedText = defaultText;
+        let cellText = defaultText;
         if (col.def.copyValue) {
-          resolvedText = col.def.copyValue(copyParams);
+          cellText = col.def.copyValue(copyParams);
         } else if (clipboardCfg.copyCellValue) {
-          resolvedText = clipboardCfg.copyCellValue(copyParams);
+          cellText = clipboardCfg.copyCellValue(copyParams);
         }
-        cells.push(resolvedText.replace(/[\t\r\n]+/g, " "));
+        cells.push(cellText.replace(/[\t\r\n]+/g, " "));
       }
       matrix.push(cells);
     }

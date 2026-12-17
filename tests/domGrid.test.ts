@@ -44,9 +44,8 @@ function makeRows(count = 5): Employee[] {
 }
 
 const columns: ColumnDef<Employee>[] = [
-  { id: "select", type: "checkbox", title: "", width: 42, fixed: "left" },
+  { type: "checkbox", title: "", width: 42, fixed: "left" },
   {
-    id: "name",
     field: "name",
     title: "姓名",
     width: 140,
@@ -67,8 +66,8 @@ const columns: ColumnDef<Employee>[] = [
       reuseOnRecycle: true,
     },
   },
-  { id: "dept", field: "dept", title: "部门", width: 140, filter: true },
-  { id: "salary", field: "salary", title: "月薪", width: 120 },
+  { field: "dept", title: "部门", width: 140, filter: true },
+  { field: "salary", title: "月薪", width: 120 },
 ];
 
 afterEach(() => {
@@ -416,17 +415,15 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
       suppressed: string;
     }>(container, {
       columns: [
-        { id: "plain", field: "plain", title: "默认溢出且可超长截断的表头标题文本", width: 110 },
+        { field: "plain", title: "默认溢出且可超长截断的表头标题文本", width: 110 },
         {
-          id: "ellipsisOnly",
           field: "ellipsisOnly",
           title: "仅省略号",
           width: 110,
           showOverflow: "ellipsis",
         },
-        { id: "wrapped", field: "wrapped", title: "折行表头", width: 110, showOverflow: false, showHeaderOverflow: false },
+        { field: "wrapped", title: "折行表头", width: 110, showOverflow: false, showHeaderOverflow: false },
         {
-          id: "formatted",
           field: "formatted",
           title: "格式化提示",
           width: 110,
@@ -434,7 +431,6 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
             row?.id === 2 ? null : `[详情] ${defaultText}`,
         },
         {
-          id: "customTip",
           field: "customTip",
           title: "自定义气泡",
           width: 110,
@@ -456,7 +452,6 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
           },
         },
         {
-          id: "suppressed",
           field: "suppressed",
           title: "DOM抑制",
           width: 110,
@@ -777,7 +772,6 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     const grid = createGrid<Employee>(container, {
       columns: [
         {
-          id: "dept",
           field: "dept",
           title: "部门",
           width: 140,
@@ -808,8 +802,8 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     const container = createContainer();
     const grid = createGrid<Employee>(container, {
       columns: [
-        { id: "name", field: "name", title: "姓名", width: 120 },
-        { id: "dept", field: "dept", title: "部门", width: 120, filter: { type: "select" } },
+        { field: "name", title: "姓名", width: 120 },
+        { field: "dept", title: "部门", width: 120, filter: { type: "select" } },
       ],
       data: makeRows(5),
       rowHeight: 40,
@@ -834,8 +828,8 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     // Chunked SearchModel.searchAsync completes and finds all matches, and cancel stops early
     const colModel = new ColumnModel<Employee>();
     colModel.setColumns([
-      { id: "name", field: "name", title: "姓名", width: 120 },
-      { id: "dept", field: "dept", title: "部门", width: 120 },
+      { field: "name", title: "姓名", width: 120 },
+      { field: "dept", title: "部门", width: 120 },
     ]);
     colModel.layout(400);
     const rows5k = makeRows(3000);
@@ -891,18 +885,16 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     container.style.width = "800px";
     const grid = createGrid<Employee>(container, {
       columns: [
-        { id: "seq", type: "seq", title: "", fixed: "left" },
+        { type: "seq", title: "", fixed: "left" },
         {
-          id: "seqCustom",
           type: "seq",
           title: "条目",
           seqStartIndex: 21,
           width: 72,
           formatter: ({ value }) => `#${String(value ?? "")}`,
         },
-        { id: "name", field: "name", title: "姓名", width: 120 },
+        { field: "name", title: "姓名", width: 120 },
         {
-          id: "salary",
           field: "salary",
           title: "薪资",
           width: 120,
@@ -919,7 +911,7 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     activeGrids.push(grid);
 
     const colModel = new ColumnModel<Employee>();
-    colModel.setColumns([{ id: "seq", type: "seq", title: "" }, { id: "name", field: "name", title: "姓名" }]);
+    colModel.setColumns([{ type: "seq", title: "" }, { field: "name", title: "姓名" }]);
     colModel.layout(800);
     expect(colModel.getColumn("seq")?.width).toBe(56);
     expect(colModel.getColumn("name")?.width).toBe(744);
@@ -935,7 +927,7 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
       ".ut-body .ut-row[data-row-index='1'] .ut-cell[data-col-id='seq']",
     )!;
     const row0SeqCustom = container.querySelector<HTMLElement>(
-      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='seqCustom']",
+      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='seq_2']",
     )!;
     expect(row0Seq.textContent?.trim()).toBe("1");
     expect(row1Seq.textContent?.trim()).toBe("2");
@@ -967,9 +959,8 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
 
     const grid = createGrid<Employee>(container, {
       columns: [
-        { id: "seq", type: "seq", title: "#" },
+        { type: "seq", title: "#" },
         {
-          id: "dept",
           field: "dept",
           title: "部门",
           width: 110,
@@ -986,7 +977,7 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
             },
           },
         },
-        { id: "name", field: "name", title: "姓名", width: 100 },
+        { field: "name", title: "姓名", width: 100 },
       ],
       data: makeRows(2),
       focusExpand: { minWidth: 260, onlyWhenOverflow: false },
@@ -1196,5 +1187,87 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
 
     grid.destroy();
     outer.remove();
+  });
+
+  it("supports multi-line ellipsis via showOverflow: number | { lines, tooltip } and cleans up clamp styles when switching columns", () => {
+    const container = createContainer();
+    const grid = createGrid<{ id: number; twoLines: string; threeNoTip: string; oneLine: string }>(
+      container,
+      {
+        columns: [
+          { field: "twoLines", title: "两行省略含提示", width: 120, showOverflow: 2, showHeaderOverflow: 2 },
+          {
+            field: "threeNoTip",
+            title: "三行省略无提示",
+            width: 120,
+            showOverflow: { lines: 3, tooltip: false },
+          },
+          { field: "oneLine", title: "单行默认", width: 120 },
+        ],
+        data: [
+          {
+            id: 1,
+            twoLines: "这是一段非常长用于测试两行之后再显示省略号并且支持悬停弹出完整内容提示的测试文案",
+            threeNoTip: "这是一段三行省略号但禁用悬停提示气泡的长文本测试内容",
+            oneLine: "单行溢出内容",
+          },
+        ],
+        rowHeight: 68,
+        height: 220,
+        tooltip: { showDelay: 0 },
+        rowKey: "id",
+      },
+    );
+    activeGrids.push(grid);
+
+    const twoHeader = container.querySelector<HTMLElement>(".ut-header-cell[data-col-id='twoLines']")!;
+    expect(twoHeader.classList.contains("ut-header-cell--clamp")).toBe(true);
+    expect(twoHeader.style.getPropertyValue("--ut-line-clamp")).toBe("2");
+
+    const twoCell = container.querySelector<HTMLElement>(".ut-body .ut-cell[data-col-id='twoLines']")!;
+    const threeCell = container.querySelector<HTMLElement>(".ut-body .ut-cell[data-col-id='threeNoTip']")!;
+    const oneCell = container.querySelector<HTMLElement>(".ut-body .ut-cell[data-col-id='oneLine']")!;
+
+    expect(twoCell.classList.contains("ut-cell--clamp")).toBe(true);
+    expect(twoCell.style.getPropertyValue("--ut-line-clamp")).toBe("2");
+    expect(twoCell.querySelector(".ut-cell-text")?.textContent).toContain("这是一段非常长");
+
+    expect(threeCell.classList.contains("ut-cell--clamp")).toBe(true);
+    expect(threeCell.style.getPropertyValue("--ut-line-clamp")).toBe("3");
+    expect(oneCell.classList.contains("ut-cell--clamp")).toBe(false);
+    expect(oneCell.style.getPropertyValue("--ut-line-clamp")).toBe("");
+
+    // threeNoTip 配置 tooltip: false，即使纵向溢出也不弹出 Tooltip
+    const threeText = threeCell.querySelector<HTMLElement>(".ut-cell-text")!;
+    Object.defineProperty(threeText, "clientWidth", { value: 100, configurable: true });
+    Object.defineProperty(threeText, "clientHeight", { value: 54, configurable: true });
+    Object.defineProperty(threeText, "scrollHeight", { value: 96, configurable: true });
+    threeCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    expect(document.body.querySelector(".ut-cell-tooltip")).toBeNull();
+
+    // twoLines 开启 tooltip 提示：纵向溢出时悬停弹出完整内容 Tooltip
+    const twoText = twoCell.querySelector<HTMLElement>(".ut-cell-text")!;
+    Object.defineProperty(twoText, "clientWidth", { value: 100, configurable: true });
+    Object.defineProperty(twoText, "clientHeight", { value: 38, configurable: true });
+    Object.defineProperty(twoText, "scrollHeight", { value: 78, configurable: true });
+    twoCell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    const tipEl = document.body.querySelector<HTMLElement>(".ut-cell-tooltip")!;
+    expect(tipEl.hidden).toBe(false);
+    expect(tipEl.textContent).toContain("支持悬停弹出完整内容提示");
+
+    // 动态切换表级 showOverflow: false -> 2 应实时切换 CSS 类与省略行数
+    grid.setShowOverflow(false);
+    const wrappedOneCell = container.querySelector<HTMLElement>(
+      '.ut-row[data-row-index="0"] .ut-cell[data-col-id="oneLine"]',
+    )!;
+    expect(wrappedOneCell.classList.contains("ut-cell--wrap")).toBe(true);
+    expect(wrappedOneCell.classList.contains("ut-cell--clamp")).toBe(false);
+
+    grid.setShowOverflow(2);
+    const clampedOneCell = container.querySelector<HTMLElement>(
+      '.ut-row[data-row-index="0"] .ut-cell[data-col-id="oneLine"]',
+    )!;
+    expect(clampedOneCell.classList.contains("ut-cell--clamp")).toBe(true);
+    expect(clampedOneCell.style.getPropertyValue("--ut-line-clamp")).toBe("2");
   });
 });

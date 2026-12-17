@@ -1,4 +1,4 @@
-import type { ResolvedColumn } from "./ColumnModel";
+import type { LayoutColumn } from "./ColumnModel";
 import type { RowKey, SearchMatch, SearchResult } from "./types";
 import { getValueByPath, isString } from "./utils";
 
@@ -9,7 +9,7 @@ interface SearchableColMeta<Row> {
   field?: string;
   directKey: string | null;
   extraDirectKeys: Array<{ field: string; directKey: string | null }> | null;
-  formatter?: ResolvedColumn<Row>["def"]["formatter"];
+  formatter?: LayoutColumn<Row>["def"]["formatter"];
 }
 
 export interface SearchQueryParams<Row> {
@@ -20,11 +20,11 @@ export interface SearchQueryParams<Row> {
   getItemAtRenderIndex: (
     renderIndex: number,
   ) => { row: Row; rowKey: RowKey; dataIndex: number } | null;
-  columns: readonly ResolvedColumn<Row>[];
+  columns: readonly LayoutColumn<Row>[];
 }
 
 function buildSearchableCols<Row>(
-  columns: readonly ResolvedColumn<Row>[],
+  columns: readonly LayoutColumn<Row>[],
 ): SearchableColMeta<Row>[] {
   const allowFormatterOnNoField = columns.length <= 60;
   const searchableCols: SearchableColMeta<Row>[] = [];

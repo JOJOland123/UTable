@@ -1,4 +1,4 @@
-import type { GridLocale, HeaderGroupCell, ResolvedColumn } from "../core";
+import type { GridLocale, HeaderGroupCell, LayoutColumn } from "../core";
 import { DEFAULT_LOCALE } from "../core";
 import type {
   CustomMountAdapter,
@@ -6,7 +6,7 @@ import type {
   HeaderRenderParams,
   SortItem,
 } from "../core";
-import type { NormalizedOverflowMode } from "./gridHelpers";
+import type { OverflowSpec } from "./gridHelpers";
 
 interface PooledHeaderGroupCell {
   el: HTMLDivElement;
@@ -36,6 +36,7 @@ interface PooledHeaderCell<Row> {
   lastWidth: number;
   lastGridColumn: string;
   lastGridRow: string;
+  lastClampLines: number;
 }
 
 export interface HeaderRendererOptions<Row> {
@@ -43,7 +44,7 @@ export interface HeaderRendererOptions<Row> {
   grid: GridInstance<Row>;
   getLocale?: () => GridLocale;
   headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
-  getHeaderOverflowMode?: (col: ResolvedColumn<Row>) => NormalizedOverflowMode;
+  getHeaderOverflowSpec?: (col: LayoutColumn<Row>) => OverflowSpec;
   onSortClick?: (colId: string, shiftKey: boolean) => void;
   onFilterClick?: (colId: string, anchorEl: HTMLElement) => void;
   /** 列宽拖拽松手后一次性提交最终宽度（拖拽过程中不会调用） */
@@ -81,7 +82,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
   private readonly headerEl: HTMLElement;
   private readonly grid: GridInstance<Row>;
   private readonly headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
-  private readonly getHeaderOverflowMode?: (col: ResolvedColumn<Row>) => NormalizedOverflowMode;
+  private readonly getHeaderOverflowSpec?: (col: LayoutColumn<Row>) => OverflowSpec;
   private readonly getLocale: () => GridLocale;
   private readonly onSortClick?: (colId: string, shiftKey: boolean) => void;
   private readonly onFilterClick?: (colId: string, anchorEl: HTMLElement) => void;
@@ -122,7 +123,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     this.grid = options.grid;
     this.getLocale = options.getLocale ?? (() => DEFAULT_LOCALE);
     this.headerCellClassName = options.headerCellClassName;
-    this.getHeaderOverflowMode = options.getHeaderOverflowMode;
+    this.getHeaderOverflowSpec = options.getHeaderOverflowSpec;
     this.onSortClick = options.onSortClick;
     this.onFilterClick = options.onFilterClick;
     this.onColumnResize = options.onColumnResize;
@@ -188,6 +189,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       lastWidth: -1,
       lastGridColumn: "",
       lastGridRow: "",
+      lastClampLines: 0,
     };
   }
 
@@ -226,7 +228,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
 
   private bindSlot(
     slot: PooledHeaderCell<Row>,
-    col: ResolvedColumn<Row>,
+    col: LayoutColumn<Row>,
     sortOrder: "asc" | "desc" | null,
     isFiltered: boolean,
     selectionHeaderState: "none" | "indeterminate" | "all",
@@ -260,8 +262,12 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     else if (sortOrder === "desc") cls += " is-sort-desc";
     if (col.def.align === "center" || (!col.def.align && col.def.type)) cls += " is-align-center";
     else if (col.def.align === "right") cls += " is-align-right";
-    if (this.getHeaderOverflowMode && this.getHeaderOverflowMode(col) === "none") {
+    const headerSpec = this.getHeaderOverflowSpec?.(col);
+    const headerClampLines = headerSpec && headerSpec.lines > 1 ? headerSpec.lines : 0;
+    if (headerSpec?.mode === "none") {
       cls += " ut-header-cell--wrap";
+    } else if (headerClampLines > 1) {
+      cls += " ut-header-cell--clamp";
     }
     if (this.activeResizeColId === col.colId) cls += " is-resizing";
 
@@ -279,6 +285,14 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
 
     if (el.className !== cls) {
       el.className = cls;
+    }
+    if (slot.lastClampLines !== headerClampLines) {
+      if (headerClampLines > 1) {
+        el.style.setProperty("--ut-line-clamp", String(headerClampLines));
+      } else {
+        el.style.removeProperty("--ut-line-clamp");
+      }
+      slot.lastClampLines = headerClampLines;
     }
 
     if (col.def.type === "checkbox") {
@@ -504,7 +518,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
 
   private applySlotGridPlacement(
     slot: PooledHeaderCell<Row>,
-    col: ResolvedColumn<Row>,
+    col: LayoutColumn<Row>,
     trackIndex: number,
     maxHeaderDepth: number,
     grouped: boolean,
@@ -526,9 +540,9 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
    */
   render(params: {
     totalWidth: number;
-    leftCols: readonly ResolvedColumn<Row>[];
-    centerCols: readonly ResolvedColumn<Row>[];
-    rightCols: readonly ResolvedColumn<Row>[];
+    leftCols: readonly LayoutColumn<Row>[];
+    centerCols: readonly LayoutColumn<Row>[];
+    rightCols: readonly LayoutColumn<Row>[];
     startCol: number;
     endCol: number;
     leftSpacerWidth: number;
@@ -653,7 +667,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       }
     }
 
-    const orderedCenterSlots: PooledHeaderCell<Row>[] = new Array(centerCount);
+    const orderedCenterSlots: PooledHeaderCell<Row>[] = [];
     for (let i = 0; i < centerCount; i++) {
       const col = centerCols[startCol + i]!;
       let slot = this.centerByColId.get(col.colId);
@@ -670,7 +684,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         }
         this.centerByColId.set(col.colId, slot);
       }
-      orderedCenterSlots[i] = slot;
+      orderedCenterSlots.push(slot);
       this.bindSlot(
         slot,
         col,

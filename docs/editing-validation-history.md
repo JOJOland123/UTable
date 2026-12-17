@@ -11,7 +11,6 @@ UTable 支持一格单字段或多字段联合表单（例如一个格子里同�
 ```ts
 const columns: VueColumnDef<PersonRow>[] = [
   {
-    id: "profile",
     field: "fullName",
     fields: ["fullName", "monthlySalary"],
     title: "姓名 / 月薪",
@@ -39,7 +38,7 @@ const columns: VueColumnDef<PersonRow>[] = [
 ];
 ```
 
-## 2. CRUD 增量事务与变更差量集 (`getRecordset` / `revertData`)
+## 2. 增量增删改与记录获取 (`getRecordset` / `revertData`)
 
 ```ts
 // 增量新增、更新、删除，不销毁现有焦点
@@ -49,7 +48,7 @@ grid.applyTransaction({
   remove: [oldRowKey],
 });
 
-// 获取后端提交所需的真实增删改差量记录集
+// 获取后端提交所需的真实增删改清单
 const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();
 
 // 回滚指定行或全部未保存修改
@@ -57,9 +56,9 @@ grid.revertData([rowKey]);
 grid.revertData();
 ```
 
-## 3. 全表字段级校验与自动消红 (`ValidationModel` + `rowSchema`)
+## 3. 全表字段级校验与自动清除报错 (`rowSchema`)
 
-支持同步/异步校验函数与 Standard/Zod 风格 `{ safeParseAsync }` 校验器：哪怕错误行远在未挂载的第 49,000 行虚拟视口之外，调用 `validate()` 也能全部检出并自动滚动定位首个报错单元格；修改该字段后支持自动单行复检消红，错误文案通过全局单例 `.ut-error-tooltip` 气泡实时提示。
+支持同步/异步校验函数与 Zod 风格 `{ safeParseAsync }` 校验器：哪怕错误行远在可视区域外（比如第 49,000 行），调用 `validate()` 也能全部检出并自动滚动定位到首个报错单元格；修改该字段后会自动清除红框提示，错误原因通过轻量化 `.ut-error-tooltip` 气泡即时展示。
 
 ```ts
 // 方式 A：函数式同步/异步校验

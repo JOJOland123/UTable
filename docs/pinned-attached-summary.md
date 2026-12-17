@@ -26,10 +26,9 @@ grid.setPinnedBottomRows([...]);
 
 ```ts
 const columns: ColumnDef<PersonRow>[] = [
-  { id: "seq", type: "seq", title: "#", fixed: "left" },
-  { id: "employeeNo", field: "employeeNo", title: "工号", width: 150, fixed: "left" },
+  { type: "seq", title: "#", fixed: "left" },
+  { field: "employeeNo", title: "工号", width: 150, fixed: "left" },
   {
-    id: "monthlySalary",
     field: "monthlySalary",
     title: "月薪",
     width: 140,

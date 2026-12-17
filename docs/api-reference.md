@@ -1,6 +1,6 @@
 # UTable 全量参数与 API 手册
 
-> 本文档与源码类型一一对应：核心类型见 `src/core/types.ts`，Vue 胶水层见 `src/vue/types.ts`、`src/vue/UTable.ts`、`src/vue/tableApi.ts`。
+> 本文档与源码类型一一对应：核心类型见 `src/core/types.ts`，Vue 组件封装见 `src/vue/types.ts`、`src/vue/UTable.ts`、`src/vue/tableApi.ts`。
 
 ## 目录
 
@@ -73,8 +73,8 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `themeTokens` | `GridThemeTokens` | 否 | — | 样式 Token 化配置（覆盖内置 `--ut-*` 配色、字号、圆角、行高、内边距或 `customVars`） |
 | `loading` | `boolean` | 否 | `false` | 是否展示内置半透明加载中遮罩 |
 | `showHeader` | `boolean` | 否 | `true` | 是否显示表头行（传 `false` 可隐藏表头并自动扣减表头占位高度） |
-| `showOverflow` | `boolean \| "ellipsis" \| "tooltip"` | 否 | `"tooltip"` | 全局数据单元格溢出模式：`false` 折行、`"ellipsis"` 仅显示 `...`、`true`/`"tooltip"` 显示 `...` 并在溢出时弹出可移入 Tooltip |
-| `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip"` | 否 | `"tooltip"` | 全局表头标题溢出模式 |
+| `showOverflow` | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig` | 否 | `"tooltip"` | 全局数据单元格溢出模式：`false` 自动折行、`"ellipsis"` 单行仅省略、`true`/`"tooltip"` 单行省略并弹窗；传入数字 `N`（如 `2`）或 `{ lines: N, tooltip?: boolean }` 表示最多显示 `N` 行再省略 |
+| `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig` | 否 | `"tooltip"` | 全局表头标题溢出模式（同样支持数字 `N` 多行省略） |
 | `tooltip` | `boolean \| CellTooltipConfig<Row>` | 否 | `true` | 溢出 Tooltip 行为与全局自定义配置（含 `enterable` 默认 `true`、`hideDelay`、`formatter`、`renderer` 等） |
 | `popupContainer` | `HTMLElement \| (() => HTMLElement \| null)` | 否 | 自动探测 | 全部内置浮层（Tooltip、筛选面板、右键菜单等）的挂载容器；默认自动兼容 `<dialog open>` Top Layer 与原生全屏，回退 `document.body` |
 | `popupZIndex` | `number` | 否 | 自动抬升 | 显式指定浮层基准 `z-index`；不传时自动探测祖先链弹框最大层级并顺延覆盖，避免被弹框遮挡 |
@@ -89,7 +89,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `cellStyle` | `(ctx: CellContext) => Record<string, string>` | 否 | — | 自定义单元格内联样式 |
 | `headerCellClassName` | `(params: HeaderRenderParams) => string` | 否 | — | 自定义表头单元格类名 |
 | `locale` | `Partial<GridLocale>` | 否 | 简体中文 | 国际化文案覆盖，见 [4.16](#416-gridlocale-国际化文案) |
-| `emptyRenderer` | `CustomMountAdapter<{ filtered; grid }>` | 否 | 内置空状态 | 自定义空状态；`filtered=true` 表示筛选后为空 |
+| `emptyRenderer` | `CustomMountAdapter<{ filtered; grid }>` | 否 | 内置空状态 | 原生专用自定义空状态；Vue 请用 `#empty` 插槽 |
 
 ### 2.3 滚动与交互
 
@@ -136,9 +136,10 @@ createGrid(el, { columns, data, rowKey: "id" });
 
 ## 3. 列参数 ColumnDef / VueColumnDef
 
+> 原生 `ColumnDef` 与 Vue `VueColumnDef` 均**无需手动填写 `id`**，系统会自动根据 `field`、`type`、`title` 分配唯一内部列标识；Vue 版刻意隐藏了底层原生渲染器字段（`cellRenderer`、`headerRenderer`、`tooltipRenderer`），统一使用 `#插槽` 或 `slots`。
+
 | 参数                | 类型                                                                              | 必填 | 默认值     | 说明                                                 |
 | :------------------ | :-------------------------------------------------------------------------------- | :--- | :--------- | :--------------------------------------------------- |
-| `id`              | `string`                                                                        | 是   | —         | 列唯一标识                                           |
 | `title`           | `string`                                                                        | 是   | —         | 列标题                                               |
 | `type`            | `"checkbox" \| "radio" \| "expand" \| "drag" \| "seq"`                            | 否   | —         | 内置功能列：多选 / 单选 / 展开 / 行拖拽手柄 / 序号列 |
 | `seqStartIndex`   | `number`                                                                        | 否   | `1`       | 内置序号列起始值（仅 `type: "seq"` 生效，分页场景可传 `(page - 1) * pageSize + 1`） |
@@ -150,21 +151,19 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `flex`            | `number`                                                                        | 否   | —         | 总列宽小于容器时的撑满权重                           |
 | `fixed`           | `"left" \| "right"`                                                              | 否   | —         | 固定列                                               |
 | `visible`         | `boolean`                                                                       | 否   | `true`   | 是否显示                                             |
-| `wrap`            | `boolean`                                                                       | 否   | `false`  | 兼容旧配置：等价于 `showOverflow: false`（多行折行测高） |
-| `showOverflow`    | `boolean \| "ellipsis" \| "tooltip"`                                            | 否   | 继承表格 | 列级覆盖内容溢出策略（`false` 折行、`"ellipsis"` 仅省略、`true`/`"tooltip"` 省略并弹窗） |
-| `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip"`                                         | 否   | 继承表格 | 列级覆盖表头标题溢出策略                             |
+| `showOverflow`    | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig`                | 否   | 继承表格 | 列级覆盖内容溢出策略（支持数字 `N` 或 `{ lines: N, tooltip?: boolean }` 多行再省略） |
+| `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig`             | 否   | 继承表格 | 列级覆盖表头标题溢出策略（支持数字 `N` 多行省略）                             |
 | `align`           | `"left" \| "center" \| "right"`                                                   | 否   | `"left"` | 水平对齐                                             |
 | `sortable`        | `boolean`                                                                       | 否   | `false`  | 可排序（仅点击排序图标触发）                         |
 | `filter`          | `boolean \| ColumnFilterConfig<Row>`                                             | 否   | —         | 列筛选（仅点击漏斗图标触发）                         |
 | `resizable`       | `boolean`                                                                       | 否   | 可调       | 是否允许拖拽列宽                                     |
 | `draggable`       | `boolean`                                                                       | 否   | 可拖       | 开启 `columnDraggable` 时该列能否被拖动            |
 | `focusExpand`     | `boolean \| FocusExpandConfig`                                                   | 否   | 继承表格   | 列级覆盖窄列放大配置                                 |
-| `showOverflowTooltip` | `boolean`                                                                    | 否   | 跟随表格   | 兼容旧配置，推荐使用 `showOverflow`                  |
 | `tooltipFormatter` | `(params: CellTooltipRenderParams<Row>) => string \| null \| undefined`        | 否   | —         | 列级自定义 Tooltip 纯文本（返回 `null` / 空串可按行抑制） |
-| `tooltipRenderer` | `CustomMountAdapter<CellTooltipRenderParams<Row>>`                              | 否   | —         | 列级自定义 Tooltip 富内容挂载适配器                  |
+| `tooltipRenderer` | `CustomMountAdapter<CellTooltipRenderParams<Row>>`                              | 否   | —         | 原生专用：列级自定义 Tooltip DOM 挂载适配器（Vue 不暴露） |
 | `formatter`       | `({ value, row, rowIndex }) => string`                                          | 否   | —         | 纯文本格式化                                         |
-| `cellRenderer`    | `CustomMountAdapter<CellRenderParams<Row>>`                                     | 否   | —         | 单元格自定义渲染（原生 DOM 或框架胶水）              |
-| `headerRenderer`  | `CustomMountAdapter<HeaderRenderParams<Row>>`                                   | 否   | —         | 表头自定义渲染                                       |
+| `cellRenderer`    | `CustomMountAdapter<CellRenderParams<Row>>`                                     | 否   | —         | 原生专用：单元格自定义 DOM 渲染（Vue 不暴露，请用插槽） |
+| `headerRenderer`  | `CustomMountAdapter<HeaderRenderParams<Row>>`                                   | 否   | —         | 原生专用：表头自定义 DOM 渲染（Vue 不暴露，请用插槽） |
 | `copyMode`        | `"auto" \| "formatted" \| "value" \| "textContent"`                                | 否   | 继承表格   | 列级复制取值策略                                     |
 | `copyValue`       | `(params: ClipboardCopyParams) => string`                                       | 否   | —         | 列级自定义复制文本（优先级最高）                     |
 | `summary`         | `(rows: Row[]) => string \| number`                                              | 否   | —         | 表尾汇总计算                                         |
@@ -224,7 +223,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `className` | `string` | — | 附加自定义类名 |
 | `includeHeader` | `boolean` | `true` | 是否同时对溢出的表头标题弹出 Tooltip |
 | `formatter` | `(params: CellTooltipRenderParams<Row>) => string \| null \| undefined` | — | 全局纯文本格式化（返回 `null`/空串抑制弹出） |
-| `renderer` | `CustomMountAdapter<CellTooltipRenderParams<Row>>` | — | 全局自定义富内容挂载适配器 |
+| `renderer` | `CustomMountAdapter<CellTooltipRenderParams<Row>>` | — | 原生专用：全局自定义 Tooltip 渲染（Vue 请用 `#tooltip` 插槽） |
 
 ### 4.3 StickyHeaderConfig 整页吸顶
 
@@ -275,7 +274,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 
 | 参数 | 类型 | 默认值 | 说明 |
 | :------------------------- | :-------------------------------------------- | :--------- | :---------------------------------------------------- |
-| `renderer` | `CustomMountAdapter<FullWidthRenderParams>` | — | 展开内容渲染（必填；Vue 中可用 `#expand` 插槽代替） |
+| `renderer` | `CustomMountAdapter<FullWidthRenderParams>` | — | 原生专用：展开内容渲染（Vue 中直接用 `#expand` 插槽，不暴露此字段） |
 | `rowExpandable` | `(row, index) => boolean` | 全部可展开 | 判断某行能否展开 |
 | `defaultExpandedRowKeys` | `RowKey[]` | — | 默认展开的行 |
 | `defaultExpandAll` | `boolean` | `false` | 默认展开全部 |
@@ -350,7 +349,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `height`    | `number \| "auto" \| (row, index) => number`  | —        | 行高（必填）                                               |
 | `sticky`    | `boolean`                                   | `false` | 滚动经过时吸顶                                             |
 | `className` | `string`                                    | —        | 附加类名                                                   |
-| `renderer`  | `CustomMountAdapter<FullWidthRenderParams>` | —        | 内容渲染；Vue 中可用 `#row-before` / `#row-after` 插槽 |
+| `renderer`  | `CustomMountAdapter<FullWidthRenderParams>` | —        | 原生专用：内容渲染（Vue 中直接用 `#row-before` / `#row-after` 插槽，不暴露此字段） |
 
 ### 4.16 GridLocale 国际化文案
 
@@ -404,7 +403,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 
 | Prop                                     | 类型                                    | 说明                                   |
 | :--------------------------------------- | :-------------------------------------- | :------------------------------------- |
-| `data`                                 | `Row[] \| Ref \| getter`                | 数据源（按引用变化更新，O(1) 监听）    |
+| `data`                                 | `Row[] \| Ref \| getter`                | 数据源（仅按引用变化浅监听刷新）    |
 | `columns`                              | `VueColumnDef[] \| Ref \| getter`       | 列定义                                 |
 | `rowKey` / `getRowKey`               | 见第 1 节                               | 行主键                                 |
 | `height`                               | `number \| "auto"`                     | 高度                                   |
@@ -435,7 +434,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 
 > **Tooltip 四级内容优先级与交互特性**：
 > 1. **默认即可移入（`enterable: true`）**：鼠标可平稳滑入 Tooltip 内部选中复制文案或点击内部按钮（内置 `150ms hideDelay` 与悬停桥）；
-> 2. **优先级从高到低**：`slots.tooltip` / `tooltipRenderer`（原生或 Vue 单例 Portal） > `tooltipFormatter`（返回 `null` 或空串可抑制弹窗） > 插槽节点声明 `data-ut-tooltip="..."`（设空串禁用） > 默认读取单元格或插槽可读文本（自动跳过按钮控件）；
+> 2. **优先级从高到低**：`slots.tooltip` / `#tooltip` / `tooltipRenderer`（Vue 复用弹层或原生渲染器） > `tooltipFormatter`（返回 `null` 或空串可抑制弹窗） > 插槽节点声明 `data-ut-tooltip="..."`（设空串禁用） > 默认读取单元格或插槽可读文本（自动跳过按钮控件）；
 > 3. **弹框层级防遮挡**：打开时自动探测祖先链最高 `z-index` 并顺延抬升，同时兼容原生 `<dialog>.showModal()` Top Layer 与全屏容器，必要时也可通过 `popupContainer` / `popupZIndex` 手动指定。
 
 `FullWidthRenderParams`：`{ row, rowKey, rowIndex, grid }`；`HeaderRenderParams`：`{ column, colId, sortOrder, grid }`。
@@ -519,7 +518,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | 方法                                                                  | 说明                      |
 | :-------------------------------------------------------------------- | :------------------------ |
 | `isRowSelected(rowKey)` / `toggleRowSelection(rowKey, checked?)`  | 判断 / 切换某行勾选       |
-| `toggleAllSelection(checked?)` / `clearSelection()`               | 全选（O(1)） / 清空       |
+| `toggleAllSelection(checked?)` / `clearSelection()`               | 一键全选 / 清空           |
 | `getSelectionState()` / `getSelectedRows()`                       | 选择状态快照 / 已选行数据 |
 | `getRadioRowKey()` / `getRadioRow()` / `setRadioRowKey(rowKey)` | 单选读写                  |
 | `getSelectedRange()` / `setSelectedRange(range)`                  | 框选范围读写              |
@@ -566,6 +565,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `setDensity(density)` | 切换布局密度预设（`"compact" \| "default" \| "comfortable"`） |
 | `setThemeTokens(tokens \| null)` | 覆盖或清空样式 `--ut-*` CSS 变量 Token |
 | `setHeight(height)` / `setStripe(enabled)` / `setBorder(border)` | 高度、斑马纹、边框 |
+| `setShowOverflow(mode)` / `setShowHeaderOverflow(mode)` | 动态切换单元格 / 表头溢出省略模式（支持 `number` 与 `OverflowConfig`） |
 | `setLocale(locale)` | 合并更新国际化文案 |
 | `setHighlightCrosshair(enabled)` / `setScrollbarXPosition(pos)` | 十字高亮、横向滚动条位置 |
 | `toggleMaximize(force?)` | 全屏 |

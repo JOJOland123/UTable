@@ -1,14 +1,14 @@
 # 行多选、单选与 Excel 风格区域框选复制
 
-## 1. O(1) 大数据多选与单选 (`SelectionModel`)
+## 1. 超大数据集秒级全选与单选 (`SelectionModel`)
 
-在 50,000 行场景下，`SelectionModel` 采用**「全选开关 + 少量排除集合」**表达全选与反选状态，避免逐行写入数组引发主线程卡顿。
+在 50,000 行场景下，`SelectionModel` 采用**「全选开关 + 少量取消勾选记录」**来记录全选和反选状态，无需逐行遍历写入数组，全选切换瞬间完成。
 
 ```ts
 const grid = createGrid(container, {
   columns: [
-    { id: "check", type: "checkbox", title: "", width: 42, fixed: "left" },
-    { id: "radio", type: "radio", title: "单选", width: 54, fixed: "left" },
+    { type: "checkbox", title: "", width: 42, fixed: "left" },
+    { type: "radio", title: "单选", width: 54, fixed: "left" },
     // ...业务列
   ],
   data,
@@ -32,7 +32,6 @@ const [Table, tableApi] = useTable({
   rowKey: "id",
   columns: [
     {
-      id: "check",
       type: "checkbox",
       title: "",
       width: 72,
@@ -48,7 +47,7 @@ const [Table, tableApi] = useTable({
 
 ### 常用多选 / 单选 API
 
-- `grid.toggleAllSelection(checked?)`：O(1) 全选 / 取消全选
+- `grid.toggleAllSelection(checked?)`：瞬间全选 / 取消全选
 - `grid.toggleRowSelection(rowKey, checked?)`：单行切换
 - `grid.getSelectionState()`：返回 `{ selectAllMode, selectedKeys, excludedKeys, selectedCount, headerState }`
 - `grid.getSelectedRows()`：读取已选业务行对象数组
@@ -64,7 +63,6 @@ const [Table, tableApi] = useTable({
 const grid = createGrid(container, {
   columns: [
     {
-      id: "employeeNo",
       field: "employeeNo",
       title: "工号",
       width: 140,

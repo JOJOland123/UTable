@@ -33,16 +33,16 @@ describe("ValidationModel", () => {
 
     // 精确查定位首个错误格（支持 col.field 与 col.fields）
     const cols: ColumnDef<SampleRow>[] = [
-      { id: "id", field: "id", title: "ID" },
-      { id: "info", fields: ["name", "code"], title: "信息" },
-      { id: "pricing", fields: ["amount", "cost"], title: "定价" },
+      { field: "id", title: "ID" },
+      { fields: ["name", "code"], title: "信息" },
+      { fields: ["amount", "cost"], title: "定价" },
     ];
     const loc = model.findFirstError(rows, (r) => r.id, cols);
     expect(loc).toEqual({
       rowKey: 2,
       rowIndex: 1,
       field: "name",
-      colId: "info",
+      colId: "信息",
       message: "姓名必填",
     });
 

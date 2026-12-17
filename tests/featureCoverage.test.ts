@@ -27,10 +27,10 @@ describe("Core feature coverage across all modules", () => {
     const model = new ColumnModel<BizRow>();
     model.setColumns(
       [
-        { id: "id", field: "id", title: "#", width: 60, fixed: "left" },
-        { id: "dept", field: "dept", title: "部门", width: 140 },
-        { id: "role", field: "role", title: "角色", width: 120 },
-        { id: "salary", field: "salary", title: "月薪", width: 120, fixed: "right" },
+        { field: "id", title: "#", width: 60, fixed: "left" },
+        { field: "dept", title: "部门", width: 140 },
+        { field: "role", title: "角色", width: 120 },
+        { field: "salary", title: "月薪", width: 120, fixed: "right" },
       ],
       1000,
     );
@@ -87,9 +87,9 @@ describe("Core feature coverage across all modules", () => {
     const colModel = new ColumnModel<BizRow>();
     colModel.setColumns(
       [
-        { id: "dept", field: "dept", title: "部门", width: 140 },
-        { id: "role", field: "role", title: "角色", width: 120 },
-        { id: "salary", field: "salary", title: "月薪", width: 120 },
+        { field: "dept", title: "部门", width: 140 },
+        { field: "role", title: "角色", width: 120 },
+        { field: "salary", title: "月薪", width: 120 },
       ],
       600,
     );

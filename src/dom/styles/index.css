@@ -390,6 +390,18 @@ body.ut-dragging-scrollbar {
   line-height: 1.35;
 }
 
+.ut-header-cell--clamp .ut-header-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--ut-line-clamp, 2);
+  line-clamp: var(--ut-line-clamp, 2);
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
 .ut-header-custom {
   flex: 1 1 auto;
   min-width: 0;
@@ -1045,6 +1057,22 @@ body.ut-resizing-col {
   word-break: break-word;
   overflow: visible;
   text-overflow: clip;
+}
+
+.ut-cell--clamp .ut-cell-content {
+  white-space: normal;
+  word-break: break-word;
+}
+
+.ut-cell--clamp .ut-cell-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--ut-line-clamp, 2);
+  line-clamp: var(--ut-line-clamp, 2);
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .ut-cell.is-align-center,

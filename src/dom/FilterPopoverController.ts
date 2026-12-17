@@ -7,15 +7,15 @@ import {
   type ColumnFilterType,
   type ColumnFilterValue,
   type GridLocale,
-  type ResolvedColumn,
+  type LayoutColumn,
 } from "../core";
 import { attachPopupLayer, type PopupLayerOptions } from "./popupLayer";
 
 export interface FilterPopoverControllerOptions<Row> {
   rootEl: HTMLElement;
-  getColumn: (colId: string) => ResolvedColumn<Row> | undefined;
+  getColumn: (colId: string) => LayoutColumn<Row> | undefined;
   getFilterValue: (colId: string) => ColumnFilterValue | undefined;
-  getDistinctOptions: (col: ResolvedColumn<Row>) => ColumnFilterOption[];
+  getDistinctOptions: (col: LayoutColumn<Row>) => ColumnFilterOption[];
   getLocale?: () => GridLocale;
   getPopupLayerOptions?: () => PopupLayerOptions;
   onApply: (colId: string, value: ColumnFilterValue | null) => void;

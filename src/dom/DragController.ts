@@ -1,4 +1,4 @@
-import type { ResolvedColumn, RowDragConfig, RowKey } from "../core";
+import type { LayoutColumn, RowDragConfig, RowKey } from "../core";
 import { clamp } from "../core";
 
 export interface DragControllerOptions<Row> {
@@ -11,7 +11,7 @@ export interface DragControllerOptions<Row> {
   getRowResizable: () => boolean;
   isTreeActive: () => boolean;
   isTreeDescendant: (parentKey: RowKey, candidateChildKey: RowKey) => boolean;
-  getColumn: (colId: string) => ResolvedColumn<Row> | undefined;
+  getColumn: (colId: string) => LayoutColumn<Row> | undefined;
   getDataByRenderIndex: (
     renderIndex: number,
   ) => { row: Row; rowKey: RowKey; dataIndex: number } | null;

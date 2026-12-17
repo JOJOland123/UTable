@@ -23,13 +23,13 @@ describe("UTable 50k × 500 core & Vue portal performance benchmarks", () => {
     const COL_COUNT = 500;
 
     const cols: ColumnDef<BenchRow>[] = [
-      { id: "id", field: "id", title: "#", width: 70, fixed: "left" },
-      { id: "empNo", field: "empNo", title: "工号", width: 130, fixed: "left" },
-      { id: "dept", field: "dept", title: "部门", width: 150 },
-      { id: "salary", field: "salary", title: "月薪", width: 120 },
+      { field: "id", title: "#", width: 70, fixed: "left" },
+      { field: "empNo", title: "工号", width: 130, fixed: "left" },
+      { field: "dept", title: "部门", width: 150 },
+      { field: "salary", title: "月薪", width: 120 },
     ];
     for (let c = 4; c < COL_COUNT; c++) {
-      cols.push({ id: `ext_${c}`, field: `ext_${c}`, title: `指标${c}`, width: 110 });
+      cols.push({ field: `ext_${c}`, title: `指标${c}`, width: 110 });
     }
 
     const depts = ["基础架构组", "交互设计部", "数据智能组", "工程效能部"];

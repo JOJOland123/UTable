@@ -183,23 +183,20 @@ function buildPersonBenchmarkColumns(
   const actionRenderer = createActionRenderer(onAction);
 
   const leftFixedCols: ColumnDef<PersonProfileRow>[] = [
-    { id: "select", type: "checkbox", title: "", width: 40, fixed: "left", resizable: false },
-    { id: "radio", type: "radio", title: "单选", width: 46, fixed: "left", resizable: false },
-    { id: "expand", type: "expand", title: "详情", width: 46, fixed: "left", resizable: false },
+    { type: "checkbox", title: "", width: 40, fixed: "left", resizable: false },
+    { type: "radio", title: "单选", width: 46, fixed: "left", resizable: false },
+    { type: "expand", title: "详情", width: 46, fixed: "left", resizable: false },
     {
-      id: "grp_person_core",
       title: "成员核心标识",
       fixed: "left",
       children: [
         {
-          id: "seq",
           type: "seq",
           title: "#",
           width: 58,
           summary: (rows) => `${rows.length.toLocaleString()} 人`,
         },
         {
-          id: "employeeNo",
           field: "employeeNo",
           fields: ["employeeNo", "department", "jobTitle"],
           title: "工号 / 部门 / 岗位",
@@ -215,11 +212,9 @@ function buildPersonBenchmarkColumns(
 
   const coreCenterCols: ColumnDef<PersonProfileRow>[] = [
     {
-      id: "grp_profile",
       title: "档案与能力标签",
       children: [
         {
-          id: "archiveCode",
           field: "archiveCode",
           title: "档案号 / 办公模式",
           width: 132,
@@ -237,22 +232,19 @@ function buildPersonBenchmarkColumns(
           headerRenderer: createStackedHeaderRenderer(["档案编号", "办公协作模式"]),
           cellRenderer: archiveWorkModeRenderer,
         },
-        { id: "tags", title: "标签", width: 102, cellRenderer: tagListRenderer },
+        { title: "标签", width: 102, cellRenderer: tagListRenderer },
       ],
     },
     {
-      id: "grp_career",
       title: "项目履历与联系",
       children: [
         {
-          id: "experiences",
           title: "所在团队 / 在岗周期 / 代表项目",
           width: 320,
           headerRenderer: createStackedHeaderRenderer(["团队 / 起止时间", "常驻地 / 代表项目 / 角色"]),
           cellRenderer: experiencesRenderer,
         },
         {
-          id: "contact",
           field: "email",
           title: "企业邮箱 / 分机",
           width: 184,
@@ -260,7 +252,6 @@ function buildPersonBenchmarkColumns(
           cellRenderer: contactRenderer,
         },
         {
-          id: "identityForm",
           field: "fullName",
           fields: ["fullName", "seniorityBand", "city"],
           title: "姓名 / 定位 / 城市",
@@ -271,11 +262,9 @@ function buildPersonBenchmarkColumns(
       ],
     },
     {
-      id: "grp_comp",
       title: "薪酬与激励构成",
       children: [
         {
-          id: "compForm",
           field: "monthlySalary",
           fields: ["monthlySalary", "currency", "baseSalary"],
           title: "月薪 / 币种 / 基本薪资",
@@ -290,7 +279,6 @@ function buildPersonBenchmarkColumns(
           },
         },
         {
-          id: "bonusSummary",
           field: "baseSalary",
           title: "浮动绩效 / 带队",
           width: 112,
@@ -300,34 +288,29 @@ function buildPersonBenchmarkColumns(
       ],
     },
     {
-      id: "mentorLevel",
       field: "mentorGroup",
       title: "评审组 / 职级 / 渠道",
       width: 126,
       cellRenderer: mentorLevelRenderer,
     },
     {
-      id: "milestones",
       field: "joinDate",
       title: "入职 / 转正 / 续签",
       width: 124,
       cellRenderer: milestonesRenderer,
     },
     {
-      id: "skills",
       title: "综合能力评估",
       width: 158,
       cellRenderer: skillsRenderer,
     },
     {
-      id: "mentorTenure",
       field: "mentorName",
       title: "导师 / HRBP / 司龄",
       width: 150,
       cellRenderer: mentorTenureRenderer,
     },
     {
-      id: "bio",
       field: "bio",
       title: "个人工作简介（点窄列放大 / Tooltip）",
       width: 180,
@@ -337,7 +320,6 @@ function buildPersonBenchmarkColumns(
 
   const rightFixedCols: ColumnDef<PersonProfileRow>[] = [
     {
-      id: "statusSalary",
       field: "monthlySalary",
       title: "状态 / 月薪",
       width: 170,
@@ -353,7 +335,6 @@ function buildPersonBenchmarkColumns(
       },
     },
     {
-      id: "actions",
       title: "操作",
       width: 116,
       fixed: "right",
@@ -369,7 +350,6 @@ function buildPersonBenchmarkColumns(
     const label = WIDE_EXTRA_FIELDS[i] ?? `拓展指标 #${i + 1}`;
     const extIdx = i + 1;
     extraCols.push({
-      id: `ext_${extIdx}`,
       title: label,
       width: 128,
       formatter: ({ row }) => `${label.slice(0, 4)}-${(row.id + extIdx * 13) % 997}`,
@@ -388,7 +368,7 @@ export const SHOWCASE_DEMOS: readonly ShowcaseDemo[] = [
     category: "core",
     title: "50,000 × 500 极限虚拟滚动",
     badge: "核心压测",
-    summary: "双向行/列对象池 + O(log N) Fenwick 动态行高 + 复杂多表单卡片，支持一万至五万行 × 五百列毫秒级切换与 60fps 滚动。",
+    summary: "只渲染当前屏幕看得到的行和列，搭配自适应行高与复杂多字段单元格，支持 5 万行 × 500 列秒切与 60fps 流畅滚动。",
     tips: ["点击规模按钮瞬切 50,000×500", "点击「自动压测 60 帧」看纵横滚帧率", "可切换动态自适应行高与固定行高对比"],
     code: `import { createGrid } from "utable-grid";
 import "utable-grid/style.css";
@@ -527,16 +507,16 @@ grid.scrollToCell(25000, "ext_250");`,
     category: "core",
     title: "内置功能列：序号(seq) · 多选 · 单选 · 展开",
     badge: "基础列",
-    summary: "开箱支持 `seq`（可配分页 `seqStartIndex`）、O(1) 多选（含禁用行 `checkable` 与自定义插槽）、`radio` 单选与 `expand` 展开行。",
+    summary: "开箱支持 `seq` 序号列（可配分页起始值 `seqStartIndex`）、5 万行秒级全选（支持自定义禁用行 `checkable` 与插槽）、`radio` 单选与 `expand` 展开行。",
     tips: ["切换 `seqStartIndex` 体验跨页连号", "第 3 行被 `checkable` 锁定禁用", "按住 Shift 连选两行多选框"],
     code: `const columns = [
-  { id: "select", type: "checkbox", title: "", fixed: "left",
+  { type: "checkbox", title: "", fixed: "left",
     cellRenderer: { mount: (el, { row }) => { el.textContent = row.tag; } }
   },
-  { id: "radio", type: "radio", title: "单选", fixed: "left" },
-  { id: "seq", type: "seq", title: "#", seqStartIndex: 21, fixed: "left" },
-  { id: "expand", type: "expand", title: "详情", fixed: "left" },
-  { id: "name", field: "fullName", title: "姓名", width: 120 },
+  { type: "radio", title: "单选", fixed: "left" },
+  { type: "seq", title: "#", seqStartIndex: 21, fixed: "left" },
+  { type: "expand", title: "详情", fixed: "left" },
+  { field: "fullName", title: "姓名", width: 120 },
 ];`,
     mount(ctx) {
       let seqStart = 1;
@@ -547,7 +527,6 @@ grid.scrollToCell(25000, "ext_250");`,
 
       const buildCols = (): ColumnDef<PersonProfileRow>[] => [
         {
-          id: "select",
           type: "checkbox",
           title: "",
           width: 96,
@@ -558,14 +537,14 @@ grid.scrollToCell(25000, "ext_250");`,
             },
           },
         },
-        { id: "radio", type: "radio", title: "单选", fixed: "left" },
-        { id: "seq", type: "seq", title: "#", seqStartIndex: seqStart, fixed: "left" },
-        { id: "expand", type: "expand", title: "详情", fixed: "left" },
-        { id: "employeeNo", field: "employeeNo", title: "工号", width: 120 },
-        { id: "fullName", field: "fullName", title: "姓名", width: 100 },
-        { id: "department", field: "department", title: "所属部门", width: 210 },
-        { id: "city", field: "city", title: "常驻城市", width: 100 },
-        { id: "bio", field: "bio", title: "工作简介", minWidth: 220, flex: 1 },
+        { type: "radio", title: "单选", fixed: "left" },
+        { type: "seq", title: "#", seqStartIndex: seqStart, fixed: "left" },
+        { type: "expand", title: "详情", fixed: "left" },
+        { field: "employeeNo", title: "工号", width: 120 },
+        { field: "fullName", title: "姓名", width: 100 },
+        { field: "department", title: "所属部门", width: 210 },
+        { field: "city", title: "常驻城市", width: 100 },
+        { field: "bio", title: "工作简介", minWidth: 220, flex: 1 },
       ];
 
       const mountGrid = (): void => {
@@ -611,7 +590,7 @@ grid.scrollToCell(25000, "ext_250");`,
           ctx.log(`seqStartIndex -> ${seqStart}`);
         },
       );
-      addButton(ctx.toolbarEl, "O(1) 全选", () => grid?.toggleAllSelection(true));
+      addButton(ctx.toolbarEl, "秒级全选", () => grid?.toggleAllSelection(true));
       addButton(ctx.toolbarEl, "清空勾选", () => grid?.clearSelection());
       addCheckbox(ctx.toolbarEl, "点击整行联动勾选", false, (checked) => {
         selectOnRowClick = checked;
@@ -638,13 +617,13 @@ grid.scrollToCell(25000, "ext_250");`,
     summary: "任意深度 `children` 合并表头、左右 `sticky` 固定列、列右边界虚线调宽、表头拖放换序与 `getColumnState` 状态持久化。",
     tips: ["拖住表头右边缘调宽（仅展示虚线，松手生效）", "按住业务列标题拖放换序", "试着保存快照 -> 拖乱列 -> 恢复快照"],
     code: `const columns = [
-  { id: "grp_id", title: "核心身份", fixed: "left", children: [
-    { id: "seq", type: "seq", title: "#" },
-    { id: "employeeNo", field: "employeeNo", title: "工号", width: 120 },
+  { title: "核心身份", fixed: "left", children: [
+    { type: "seq", title: "#" },
+    { field: "employeeNo", title: "工号", width: 120 },
   ]},
-  { id: "grp_org", title: "组织归属", children: [
-    { id: "department", field: "department", title: "部门", width: 190 },
-    { id: "city", field: "city", title: "城市", width: 100 },
+  { title: "组织归属", children: [
+    { field: "department", title: "部门", width: 190 },
+    { field: "city", title: "城市", width: 100 },
   ]},
 ];
 // columnDraggable: true + getColumnState() / applyColumnState()`,
@@ -658,40 +637,37 @@ grid.scrollToCell(25000, "ext_250");`,
 
       const buildCols = (): ColumnDef<PersonProfileRow>[] => [
         {
-          id: "grp_identity",
           title: "核心身份（左固定）",
           fixed: "left",
           align: "center",
           children: [
-            { id: "seq", type: "seq", title: "#" },
-            { id: "employeeNo", field: "employeeNo", title: "工号", width: 118 },
-            { id: "fullName", field: "fullName", title: "姓名", width: 96 },
+            { type: "seq", title: "#" },
+            { field: "employeeNo", title: "工号", width: 118 },
+            { field: "fullName", title: "姓名", width: 96 },
           ],
         },
         {
-          id: "grp_org",
           title: "组织与岗位（中间可拖拽换序）",
           align: "center",
           children: [
-            { id: "department", field: "department", title: "所属部门", width: 210 },
-            { id: "jobTitle", field: "jobTitle", title: "岗位名称", width: 160 },
-            { id: "workMode", field: "workMode", title: "办公模式", width: 130 },
-            { id: "city", field: "city", title: "常驻地", width: 100 },
+            { field: "department", title: "所属部门", width: 210 },
+            { field: "jobTitle", title: "岗位名称", width: 160 },
+            { field: "workMode", title: "办公模式", width: 130 },
+            { field: "city", title: "常驻地", width: 100 },
           ],
         },
         {
-          id: "grp_comp",
           title: "薪酬与司龄",
           align: "center",
           children: [
-            { id: "monthlySalary", field: "monthlySalary", title: "月薪", width: 120, align: "right" },
-            { id: "baseSalary", field: "baseSalary", title: "基本薪资", width: 120, align: "right" },
-            { id: "tenureText", field: "tenureText", title: "司龄", width: 110 },
+            { field: "monthlySalary", title: "月薪", width: 120, align: "right" },
+            { field: "baseSalary", title: "基本薪资", width: 120, align: "right" },
+            { field: "tenureText", title: "司龄", width: 110 },
           ],
         },
-        { id: "email", field: "email", title: "企业邮箱", width: 210 },
-        { id: "bio", field: "bio", title: "个人简介", width: 260 },
-        { id: "levelCode", field: "levelCode", title: "职级（右固定）", width: 110, fixed: "right", align: "center" },
+        { field: "email", title: "企业邮箱", width: 210 },
+        { field: "bio", title: "个人简介", width: 260 },
+        { field: "levelCode", title: "职级（右固定）", width: 110, fixed: "right", align: "center" },
       ];
 
       const t0 = performance.now();
@@ -773,20 +749,20 @@ grid.scrollToCell(25000, "ext_250");`,
   {
     id: "overflow-tooltip",
     category: "structure",
-    title: "溢出省略 · 可移入 4 级自定义 Tooltip",
+    title: "溢出省略（支持指定行数）· 可移入 4 级自定义 Tooltip",
     badge: "Tooltip",
-    summary: "展示 `showOverflow` 三模式与四级内容优先级：`tooltipRenderer` 富卡片（可移入点击按钮）> `tooltipFormatter` > `[data-ut-tooltip]` > 默认文本。",
-    tips: ["悬停「档案详情卡片」把鼠标移进 Tooltip 点复制按钮", "悬停奇数/偶数行的「动态格式化」列看按行抑制效果", "切换 showOverflow 观察折行与省略变化"],
+    summary: "展示 `showOverflow` 全模式（单行省略、超过 N 行再省略、自动换行）与四级提示优先级：`tooltipRenderer` 自定义卡片（可移入点按钮）> `tooltipFormatter` > `[data-ut-tooltip]` > 默认文本。",
+    tips: ["下拉选择「超过 2 行才省略 (showOverflow: 2)」看多行截断与悬停提示", "悬停「档案详情卡片」把鼠标移进 Tooltip 点复制按钮", "悬停奇数/偶数行的「动态格式化」列看按行过滤提示"],
     code: `createGrid(el, {
-  showOverflow: "tooltip", // "tooltip" | "ellipsis" | false
+  showOverflow: "tooltip", // "tooltip" | "ellipsis" | 2 (超2行再省略) | { lines: 2, tooltip: false } | false
   showHeaderOverflow: "tooltip",
   tooltip: { enterable: true, showDelay: 120, hideDelay: 150 },
   columns: [
-    { id: "plain", field: "bio", title: "① 纯文本自动省略", width: 150 },
-    { id: "attr", title: "② DOM data-ut-tooltip", width: 160, cellRenderer: ... },
-    { id: "fmt", field: "department", title: "③ tooltipFormatter", width: 150,
+    { field: "bio", title: "① 纯文本自动省略", width: 150 },
+    { field: "memberStatus", title: "② DOM data-ut-tooltip", width: 160, cellRenderer: ... },
+    { field: "department", title: "③ tooltipFormatter", width: 150,
       tooltipFormatter: ({ rowIndex, defaultText }) => rowIndex % 2 === 1 ? null : \`[允许] \${defaultText}\` },
-    { id: "rich", field: "archiveCode", title: "④ tooltipRenderer 可移入卡片", width: 160, tooltipRenderer: ... },
+    { field: "archiveCode", title: "④ tooltipRenderer 可移入卡片", width: 160, tooltipRenderer: ... },
   ],
 });`,
     mount(ctx) {
@@ -796,16 +772,14 @@ grid.scrollToCell(25000, "ext_250");`,
       let grid: GridInstance<PersonProfileRow> | null = null;
 
       const buildCols = (): ColumnDef<PersonProfileRow>[] => [
-        { id: "seq", type: "seq", title: "#", fixed: "left" },
+        { type: "seq", title: "#", fixed: "left" },
         {
-          id: "plainBio",
           field: "bio",
           title: "① 纯文本溢出（带超长表头测试省略与 Header Tooltip 弹出）",
           width: 170,
           showOverflow: overflowMode,
         },
         {
-          id: "attrSlot",
           field: "memberStatus",
           title: "② 插槽 data-ut-tooltip",
           width: 150,
@@ -817,7 +791,6 @@ grid.scrollToCell(25000, "ext_250");`,
           },
         },
         {
-          id: "fmtCol",
           field: "department",
           title: "③ tooltipFormatter（奇数行抑制）",
           width: 150,
@@ -826,7 +799,6 @@ grid.scrollToCell(25000, "ext_250");`,
             rowIndex % 2 === 1 ? null : `【偶数行格式化】${defaultText}`,
         },
         {
-          id: "richCard",
           field: "archiveCode",
           title: "④ 可移入富卡片 tooltipRenderer",
           width: 155,
@@ -866,7 +838,7 @@ grid.scrollToCell(25000, "ext_250");`,
           columns: buildCols(),
           data: rows,
           rowKey: "id",
-          rowHeight: overflowMode === false ? "auto" : 46,
+          rowHeight: overflowMode === false ? "auto" : overflowMode === 2 ? 62 : 46,
           theme,
           stripe: true,
           showOverflow: overflowMode,
@@ -880,13 +852,15 @@ grid.scrollToCell(25000, "ext_250");`,
         ctx.toolbarEl,
         "溢出策略",
         [
-          { label: "tooltip (省略+可移入气泡)", value: "tooltip" },
-          { label: "ellipsis (仅显示 ...)", value: "ellipsis" },
-          { label: "false (自动折行撑高)", value: "none" },
+          { label: "tooltip (单行省略+可移入气泡)", value: "tooltip" },
+          { label: "2 (超过 2 行才省略+气泡)", value: "clamp2" },
+          { label: "ellipsis (仅单行显示 ...)", value: "ellipsis" },
+          { label: "false (不限制行数自动换行)", value: "none" },
         ],
         "tooltip",
         (v) => {
-          overflowMode = v === "ellipsis" ? "ellipsis" : v === "none" ? false : "tooltip";
+          overflowMode =
+            v === "ellipsis" ? "ellipsis" : v === "none" ? false : v === "clamp2" ? 2 : "tooltip";
           mountGrid();
           ctx.log(`showOverflow -> ${String(overflowMode)}`);
         },
@@ -913,10 +887,10 @@ grid.scrollToCell(25000, "ext_250");`,
     tips: ["勾选顶级节点自动级联子孙", "拖拽左侧手柄图标把成员跨部门塞进另一节点内部", "用筛选项过滤时自动保留完整父级祖先链路"],
     code: `createGrid(el, {
   columns: [
-    { id: "drag", type: "drag", title: "", fixed: "left" },
-    { id: "select", type: "checkbox", title: "", width: 112, fixed: "left",
+    { type: "drag", title: "", fixed: "left" },
+    { type: "checkbox", title: "", width: 112, fixed: "left",
       cellRenderer: createTreeSelectorSlotRenderer() },
-    { id: "name", field: "name", title: "组织名称", width: 240 },
+    { field: "name", title: "组织名称", width: 240 },
   ],
   tree: { childrenField: "children", treeColId: "name", cascadeSelection: true },
   rowDrag: { enabled: true, allowTreeDrop: true },
@@ -926,22 +900,21 @@ grid.scrollToCell(25000, "ext_250");`,
       const treeRows = buildOrgTreeRows();
       const t0 = performance.now();
       const cols: ColumnDef<OrgTreeRow>[] = [
-        { id: "drag", type: "drag", title: "", fixed: "left" },
+        { type: "drag", title: "", fixed: "left" },
         {
-          id: "select",
           type: "checkbox",
           title: "",
           width: 112,
           fixed: "left",
           cellRenderer: createTreeSelectorSlotRenderer(),
         },
-        { id: "seq", type: "seq", title: "#", fixed: "left" },
-        { id: "code", field: "code", title: "编码", width: 112, fixed: "left" },
-        { id: "name", field: "name", title: "组织 / 部门 / 成员", width: 250, filter: true },
-        { id: "manager", field: "manager", title: "负责人", width: 100 },
-        { id: "headcount", field: "headcount", title: "编制人数", width: 100, align: "right", summary: (r) => `${r.length} 项` },
-        { id: "location", field: "location", title: "办公城市", width: 110 },
-        { id: "remark", field: "remark", title: "职责备注", minWidth: 200, flex: 1 },
+        { type: "seq", title: "#", fixed: "left" },
+        { field: "code", title: "编码", width: 112, fixed: "left" },
+        { field: "name", title: "组织 / 部门 / 成员", width: 250, filter: true },
+        { field: "manager", title: "负责人", width: 100 },
+        { field: "headcount", title: "编制人数", width: 100, align: "right", summary: (r) => `${r.length} 项` },
+        { field: "location", title: "办公城市", width: 110 },
+        { field: "remark", title: "职责备注", minWidth: 200, flex: 1 },
       ];
 
       const grid = createGrid<OrgTreeRow>(ctx.stageEl, {
@@ -1008,13 +981,12 @@ grid.scrollToCell(25000, "ext_250");`,
       const rows = buildPersonRows(120);
       const t0 = performance.now();
       const cols: ColumnDef<PersonProfileRow>[] = [
-        { id: "seq", type: "seq", title: "#", fixed: "left" },
-        { id: "employeeNo", field: "employeeNo", title: "工号", width: 120, fixed: "left" },
-        { id: "fullName", field: "fullName", title: "姓名", width: 100 },
-        { id: "department", field: "department", title: "所属部门", width: 200 },
-        { id: "memberStatus", field: "memberStatus", title: "在职状态", width: 120 },
+        { type: "seq", title: "#", fixed: "left" },
+        { field: "employeeNo", title: "工号", width: 120, fixed: "left" },
+        { field: "fullName", title: "姓名", width: 100 },
+        { field: "department", title: "所属部门", width: 200 },
+        { field: "memberStatus", title: "在职状态", width: 120 },
         {
-          id: "monthlySalary",
           field: "monthlySalary",
           title: "月薪小计",
           width: 140,
@@ -1022,14 +994,13 @@ grid.scrollToCell(25000, "ext_250");`,
           formatter: ({ value }) => `¥${salaryFormatter.format(Number(value ?? 0))}`,
         },
         {
-          id: "baseSalary",
           field: "baseSalary",
           title: "基本薪资均值",
           width: 140,
           align: "right",
           formatter: ({ value }) => `¥${salaryFormatter.format(Number(value ?? 0))}`,
         },
-        { id: "bio", field: "bio", title: "工作简介", minWidth: 200, flex: 1 },
+        { field: "bio", title: "工作简介", minWidth: 200, flex: 1 },
       ];
 
       const grid = createGrid<PersonProfileRow>(ctx.stageEl, {
@@ -1110,15 +1081,15 @@ grid.scrollToCell(25000, "ext_250");`,
       const rows = buildPersonRows(60);
       const t0 = performance.now();
       const cols: ColumnDef<PersonProfileRow>[] = [
-        { id: "seq", type: "seq", title: "#", fixed: "left" },
-        { id: "employeeNo", field: "employeeNo", title: "工号（左固定 3 行合并）", width: 145, fixed: "left" },
-        { id: "fullName", field: "fullName", title: "姓名", width: 100 },
-        { id: "department", field: "department", title: "部门（中区 2×2 合并）", width: 200 },
-        { id: "city", field: "city", title: "城市（被合并）", width: 110 },
-        { id: "jobTitle", field: "jobTitle", title: "岗位", width: 180 },
-        { id: "email", field: "email", title: "邮箱", width: 210 },
-        { id: "bio", field: "bio", title: "个人简介", width: 260 },
-        { id: "monthlySalary", field: "monthlySalary", title: "月薪（右固定 3 行合并）", width: 145, fixed: "right", align: "right" },
+        { type: "seq", title: "#", fixed: "left" },
+        { field: "employeeNo", title: "工号（左固定 3 行合并）", width: 145, fixed: "left" },
+        { field: "fullName", title: "姓名", width: 100 },
+        { field: "department", title: "部门（中区 2×2 合并）", width: 200 },
+        { field: "city", title: "城市（被合并）", width: 110 },
+        { field: "jobTitle", title: "岗位", width: 180 },
+        { field: "email", title: "邮箱", width: 210 },
+        { field: "bio", title: "个人简介", width: 260 },
+        { field: "monthlySalary", title: "月薪（右固定 3 行合并）", width: 145, fixed: "right", align: "right" },
       ];
 
       const grid = createGrid<PersonProfileRow>(ctx.stageEl, {
@@ -1190,20 +1161,19 @@ grid.scrollToCell(25000, "ext_250");`,
       let grid: GridInstance<PersonProfileRow> | null = null;
 
       const cols: ColumnDef<PersonProfileRow>[] = [
-        { id: "expand", type: "expand", title: "详情", fixed: "left" },
-        { id: "seq", type: "seq", title: "#", fixed: "left", summary: (r) => `${r.length} 人` },
-        { id: "employeeNo", field: "employeeNo", title: "工号", width: 120, fixed: "left" },
-        { id: "fullName", field: "fullName", title: "姓名", width: 100 },
-        { id: "department", field: "department", title: "部门", width: 200 },
+        { type: "expand", title: "详情", fixed: "left" },
+        { type: "seq", title: "#", fixed: "left", summary: (r) => `${r.length} 人` },
+        { field: "employeeNo", title: "工号", width: 120, fixed: "left" },
+        { field: "fullName", title: "姓名", width: 100 },
+        { field: "department", title: "部门", width: 200 },
         {
-          id: "monthlySalary",
           field: "monthlySalary",
           title: "月薪",
           width: 130,
           align: "right",
           summary: (all) => `¥${salaryFormatter.format(all.reduce((s, r) => s + r.monthlySalary, 0))}`,
         },
-        { id: "bio", field: "bio", title: "工作简介", minWidth: 220, flex: 1 },
+        { field: "bio", title: "工作简介", minWidth: 220, flex: 1 },
       ];
 
       const makeTopRows = (): PersonProfileRow[] =>
@@ -1592,17 +1562,15 @@ const grid = createGrid(stageEl, {
         }, colId);
 
       const columns: ColumnDef<PersonProfileRow>[] = [
-        { id: "seq", type: "seq", title: "#", width: 54, align: "center", fixed: "left" },
-        { id: "employeeNo", title: "工号", field: "employeeNo", width: 112, fixed: "left" },
+        { type: "seq", title: "#", width: 54, align: "center", fixed: "left" },
+        { title: "工号", field: "employeeNo", width: 112, fixed: "left" },
         {
-          id: "fullName",
           title: "姓名 (文本)",
           field: "fullName",
           width: 150,
           cellRenderer: createInputRenderer("fullName", "text"),
         },
         {
-          id: "department",
           title: "部门 (下拉)",
           field: "department",
           width: 155,
@@ -1613,7 +1581,6 @@ const grid = createGrid(stageEl, {
           ),
         },
         {
-          id: "monthlySalary",
           title: "月薪 ¥ (数值)",
           field: "monthlySalary",
           width: 138,
@@ -1621,14 +1588,12 @@ const grid = createGrid(stageEl, {
           cellRenderer: createInputRenderer("monthlySalary", "number", { numeric: true }),
         },
         {
-          id: "joinDate",
           title: "入职日期 (日期)",
           field: "joinDate",
           width: 148,
           cellRenderer: createInputRenderer("joinDate", "date", { numeric: true }),
         },
         {
-          id: "memberStatus",
           title: "状态 (标签/下拉)",
           field: "memberStatus",
           width: 132,
@@ -1642,7 +1607,6 @@ const grid = createGrid(stageEl, {
           ),
         },
         {
-          id: "actions",
           title: "操作",
           width: 150,
           fixed: "right",
@@ -1813,11 +1777,10 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
 
       const grid = createGrid<PersonProfileRow>(ctx.stageEl, {
         columns: [
-          { id: "select", type: "checkbox", title: "", fixed: "left" },
-          { id: "seq", type: "seq", title: "#", fixed: "left" },
-          { id: "employeeNo", field: "employeeNo", title: "工号", width: 112, fixed: "left" },
+          { type: "checkbox", title: "", fixed: "left" },
+          { type: "seq", title: "#", fixed: "left" },
+          { field: "employeeNo", title: "工号", width: 112, fixed: "left" },
           {
-            id: "identityForm",
             field: "fullName",
             fields: ["fullName", "seniorityBand", "city"],
             title: "姓名 / 定位 / 城市（点击编辑）",
@@ -1825,16 +1788,14 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
             cellRenderer: inlineIdentityRenderer,
           },
           {
-            id: "compForm",
             field: "monthlySalary",
             fields: ["monthlySalary", "currency", "baseSalary"],
             title: "月薪 / 币种 / 基本薪资（联动消红）",
             width: 200,
             cellRenderer: inlineCompensationRenderer,
           },
-          { id: "department", field: "department", title: "所属部门", minWidth: 180, flex: 1 },
+          { field: "department", title: "所属部门", minWidth: 180, flex: 1 },
           {
-            id: "actions",
             title: "操作",
             width: 116,
             fixed: "right",
@@ -1925,12 +1886,12 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
       const t0 = performance.now();
       const grid = createGrid<PersonProfileRow>(ctx.stageEl, {
         columns: [
-          { id: "seq", type: "seq", title: "#", fixed: "left" },
-          { id: "employeeNo", field: "employeeNo", title: "工号", width: 112, fixed: "left" },
-          { id: "fullName", field: "fullName", title: "姓名", width: 110 },
-          { id: "department", field: "department", title: "所属部门", width: 200 },
-          { id: "monthlySalary", field: "monthlySalary", title: "月薪", width: 120, align: "right" },
-          { id: "bio", field: "bio", title: "个人简介（右键可唤出菜单）", minWidth: 220, flex: 1 },
+          { type: "seq", title: "#", fixed: "left" },
+          { field: "employeeNo", title: "工号", width: 112, fixed: "left" },
+          { field: "fullName", title: "姓名", width: 110 },
+          { field: "department", title: "所属部门", width: 200 },
+          { field: "monthlySalary", title: "月薪", width: 120, align: "right" },
+          { field: "bio", title: "个人简介（右键可唤出菜单）", minWidth: 220, flex: 1 },
         ],
         data: rows,
         rowKey: "id",
@@ -2012,9 +1973,8 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
 
       const grid = createGrid<PersonProfileRow>(ctx.stageEl, {
         columns: [
-          { id: "seq", type: "seq", title: "#", fixed: "left" },
+          { type: "seq", title: "#", fixed: "left" },
           {
-            id: "employeeNo",
             field: "employeeNo",
             title: "工号（copyValue 仅取纯工号）",
             width: 170,
@@ -2025,17 +1985,16 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
               },
             },
           },
-          { id: "fullName", field: "fullName", title: "姓名", width: 100 },
+          { field: "fullName", title: "姓名", width: 100 },
           {
-            id: "monthlySalary",
             field: "monthlySalary",
             title: "月薪（格式化 ¥）",
             width: 140,
             align: "right",
             formatter: ({ value }) => `¥${salaryFormatter.format(Number(value ?? 0))}`,
           },
-          { id: "baseSalary", field: "baseSalary", title: "基本薪资（纯数值）", width: 140, align: "right" },
-          { id: "department", field: "department", title: "所属部门", minWidth: 180, flex: 1 },
+          { field: "baseSalary", title: "基本薪资（纯数值）", width: 140, align: "right" },
+          { field: "department", title: "所属部门", minWidth: 180, flex: 1 },
         ],
         data: rows,
         rowKey: "id",
@@ -2111,15 +2070,15 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
   {
     id: "sort-filter-search",
     category: "interaction",
-    title: "图标排序 · 4 种列头筛选 · 异步查找替换 (Ctrl+F)",
+    title: "图标排序 · 4 种列头筛选 · 不卡顿查找替换 (Ctrl+F)",
     badge: "检索与过滤",
-    summary: "排序与漏斗筛选严格只在点击右侧图标时触发（点标题空白不误触）；支持文本/枚举多选/数值区间/自定义谓词四类筛选及 50k 级分片异步查找替换。",
+    summary: "只有点击右侧排序或漏斗图标时才触发排序和筛选（点标题文字不误触）；支持文本、多选、数字区间和自定义规则筛选，以及 5 万行分片查找替换。",
     tips: ["点击表头右侧 ↕ 排序图标（按 Shift 可多列排序）", "点击漏斗图标体验文本/枚举多选/数值范围筛选", "按 Ctrl+F 或点「打开查找条」对 5,000 行异步检索与批量替换"],
     code: `columns: [
-  { id: "fullName", field: "fullName", title: "文本筛选", filter: true, sortable: true },
-  { id: "department", field: "department", title: "枚举多选", filter: { type: "select" } },
-  { id: "monthlySalary", field: "monthlySalary", title: "数值区间", filter: { type: "number" }, sortable: true },
-  { id: "city", field: "city", title: "自定义谓词", filter: { type: "text", predicate: ... } },
+  { field: "fullName", title: "文本筛选", filter: true, sortable: true },
+  { field: "department", title: "枚举多选", filter: { type: "select" } },
+  { field: "monthlySalary", title: "数值区间", filter: { type: "number" }, sortable: true },
+  { field: "city", title: "自定义谓词", filter: { type: "text", predicate: ... } },
 ];`,
     mount(ctx) {
       let theme = ctx.theme;
@@ -2128,12 +2087,11 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
 
       const grid = createGrid<PersonProfileRow>(ctx.stageEl, {
         columns: [
-          { id: "seq", type: "seq", title: "#", fixed: "left" },
-          { id: "employeeNo", field: "employeeNo", title: "工号 (文本筛选)", width: 140, fixed: "left", filter: true, sortable: true },
-          { id: "fullName", field: "fullName", title: "姓名 (文本筛选)", width: 130, filter: { type: "text" }, sortable: true },
-          { id: "department", field: "department", title: "部门 (自动采集多选)", width: 200, filter: { type: "select" }, sortable: true },
+          { type: "seq", title: "#", fixed: "left" },
+          { field: "employeeNo", title: "工号 (文本筛选)", width: 140, fixed: "left", filter: true, sortable: true },
+          { field: "fullName", title: "姓名 (文本筛选)", width: 130, filter: { type: "text" }, sortable: true },
+          { field: "department", title: "部门 (自动采集多选)", width: 200, filter: { type: "select" }, sortable: true },
           {
-            id: "monthlySalary",
             field: "monthlySalary",
             title: "月薪 (数值区间)",
             width: 150,
@@ -2142,7 +2100,6 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
             sortable: true,
           },
           {
-            id: "city",
             field: "city",
             title: "城市 (自定义谓词)",
             width: 140,
@@ -2152,7 +2109,7 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
               predicate: (row, val) => !val.text || row.city.includes(val.text.trim()),
             },
           },
-          { id: "bio", field: "bio", title: "工作摘要（可 Ctrl+F 替换）", minWidth: 220, flex: 1 },
+          { field: "bio", title: "工作摘要（可 Ctrl+F 替换）", minWidth: 220, flex: 1 },
         ],
         data: rows,
         rowKey: "id",
@@ -2228,22 +2185,21 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
       const t0 = performance.now();
       const grid = createGrid<PersonProfileRow>(gridMount, {
         columns: [
-          { id: "seq", type: "seq", title: "#", fixed: "left" },
-          { id: "employeeNo", field: "employeeNo", title: "工号", width: 110, fixed: "left" },
+          { type: "seq", title: "#", fixed: "left" },
+          { field: "employeeNo", title: "工号", width: 110, fixed: "left" },
           {
-            id: "identityForm",
             field: "fullName",
             fields: ["fullName", "seniorityBand", "city"],
             title: "窄列可编辑 (点击输入框放大)",
             width: 140,
             cellRenderer: inlineIdentityRenderer,
           },
-          { id: "bio", field: "bio", title: "只读长简介 (点击原地放大查看与复制)", width: 160, focusExpand: { minWidth: 340 } },
-          { id: "department", field: "department", title: "所属部门", width: 180 },
-          { id: "email", field: "email", title: "邮箱", width: 200 },
-          { id: "city", field: "city", title: "常驻地", width: 120 },
-          { id: "workMode", field: "workMode", title: "办公模式", width: 140 },
-          { id: "monthlySalary", field: "monthlySalary", title: "月薪", width: 130, fixed: "right" },
+          { field: "bio", title: "只读长简介 (点击原地放大查看与复制)", width: 160, focusExpand: { minWidth: 340 } },
+          { field: "department", title: "所属部门", width: 180 },
+          { field: "email", title: "邮箱", width: 200 },
+          { field: "city", title: "常驻地", width: 120 },
+          { field: "workMode", title: "办公模式", width: 140 },
+          { field: "monthlySalary", title: "月薪", width: 130, fixed: "right" },
         ],
         data: rows,
         rowKey: "id",
@@ -2328,12 +2284,12 @@ grid.setLoading(true);`,
 
       const grid = createGrid<PersonProfileRow>(ctx.stageEl, {
         columns: [
-          { id: "seq", type: "seq", title: "#", fixed: "left" },
-          { id: "employeeNo", field: "employeeNo", title: "工号", width: 120, fixed: "left", filter: true, sortable: true },
-          { id: "fullName", field: "fullName", title: "姓名", width: 110, filter: true },
-          { id: "department", field: "department", title: "所属部门", width: 200, filter: { type: "select" } },
-          { id: "monthlySalary", field: "monthlySalary", title: "月薪", width: 130, align: "right", filter: { type: "number" } },
-          { id: "bio", field: "bio", title: "简介", minWidth: 200, flex: 1 },
+          { type: "seq", title: "#", fixed: "left" },
+          { field: "employeeNo", title: "工号", width: 120, fixed: "left", filter: true, sortable: true },
+          { field: "fullName", title: "姓名", width: 110, filter: true },
+          { field: "department", title: "所属部门", width: 200, filter: { type: "select" } },
+          { field: "monthlySalary", title: "月薪", width: 130, align: "right", filter: { type: "number" } },
+          { field: "bio", title: "简介", minWidth: 200, flex: 1 },
         ],
         data: rows,
         rowKey: "id",
@@ -2447,10 +2403,9 @@ grid.setLoading(true);`,
       };
 
       const buildInteropCols = (targetGridRef: () => GridInstance<PersonProfileRow> | null): ColumnDef<PersonProfileRow>[] => [
-        { id: "seq", type: "seq", title: "#", fixed: "left" },
-        { id: "employeeNo", field: "employeeNo", title: "工号", width: 108, filter: true },
+        { type: "seq", title: "#", fixed: "left" },
+        { field: "employeeNo", title: "工号", width: 108, filter: true },
         {
-          id: "workMode",
           field: "workMode",
           title: "办公模式 (body 下拉)",
           width: 132,
@@ -2491,8 +2446,8 @@ grid.setLoading(true);`,
             },
           },
         },
-        { id: "fullName", field: "fullName", title: "姓名", width: 90 },
-        { id: "bio", field: "bio", title: "个人简介（弹框内溢出 Tooltip 自动抬升）", minWidth: 180, flex: 1 },
+        { field: "fullName", title: "姓名", width: 90 },
+        { field: "bio", title: "个人简介（弹框内溢出 Tooltip 自动抬升）", minWidth: 180, flex: 1 },
       ];
 
       let grid: GridInstance<PersonProfileRow> | null = null;
@@ -2638,13 +2593,13 @@ grid
       let grid: GridInstance<PersonProfileRow> | null = null;
 
       const cols: ColumnDef<PersonProfileRow>[] = [
-        { id: "select", type: "checkbox", title: "", fixed: "left" },
-        { id: "seq", type: "seq", title: "#", fixed: "left" },
-        { id: "employeeNo", field: "employeeNo", title: "工号", width: 120, fixed: "left" },
-        { id: "fullName", field: "fullName", title: "姓名", width: 100 },
-        { id: "department", field: "department", title: "部门", width: 200 },
-        { id: "monthlySalary", field: "monthlySalary", title: "月薪", width: 130, align: "right" },
-        { id: "bio", field: "bio", title: "工作简介", minWidth: 200, flex: 1 },
+        { type: "checkbox", title: "", fixed: "left" },
+        { type: "seq", title: "#", fixed: "left" },
+        { field: "employeeNo", title: "工号", width: 120, fixed: "left" },
+        { field: "fullName", title: "姓名", width: 100 },
+        { field: "department", title: "部门", width: 200 },
+        { field: "monthlySalary", title: "月薪", width: 130, align: "right" },
+        { field: "bio", title: "工作简介", minWidth: 200, flex: 1 },
       ];
 
       const mountWithPlugins = (): void => {

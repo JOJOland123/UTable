@@ -19,10 +19,10 @@ describe("GroupModel", () => {
   const colModel = new ColumnModel<MemberRow>();
   colModel.setColumns(
     [
-      { id: "id", field: "id", title: "ID", width: 80 },
-      { id: "dept", field: "dept", title: "部门", width: 120 },
-      { id: "status", field: "status", title: "状态", width: 100 },
-      { id: "budget", field: "budget", title: "预算", width: 120 },
+      { field: "id", title: "ID", width: 80 },
+      { field: "dept", title: "部门", width: 120 },
+      { field: "status", title: "状态", width: 100 },
+      { field: "budget", title: "预算", width: 120 },
     ],
     600,
   );

@@ -608,8 +608,16 @@ export interface GridThemeTokens {
   customVars?: Record<string, string>;
 }
 
-/** 单元格/表头内容溢出显示模式：false 折行；'ellipsis' 仅省略号；true / 'tooltip' 省略号并悬停提示 */
-export type OverflowMode = boolean | "ellipsis" | "tooltip";
+/** 单元格或表头内容超出宽度时的多行省略配置 */
+export interface OverflowConfig {
+  /** 最多展示几行才省略（不传或 <= 1 为单行省略；>= 2 时超过该行数才省略并显示省略号） */
+  lines?: number;
+  /** 超出省略时鼠标悬停是否弹出完整内容提示（默认 true） */
+  tooltip?: boolean;
+}
+
+/** 单元格/表头内容溢出显示模式：false 自动换行；'ellipsis' 单行省略不弹窗；true / 'tooltip' 单行省略并弹窗；传入数字（如 2）或配置对象表示最多展示指定行数后才省略 */
+export type OverflowMode = boolean | "ellipsis" | "tooltip" | number | OverflowConfig;
 
 /** 单元格或表头 Tooltip 自定义内容上下文参数 */
 export interface CellTooltipRenderParams<Row = Record<string, unknown>> {
@@ -699,13 +707,11 @@ export interface ColumnFilterConfig<Row = Record<string, unknown>> {
 
 /** 列定义 */
 export interface ColumnDef<Row = Record<string, unknown>> {
-  /** 列唯一标识 */
-  id: string;
   /** 内置功能列类型（checkbox 多选列 / radio 单选列 / expand 展开列 / drag 行拖拽手柄列 / seq 序号列） */
   type?: "checkbox" | "radio" | "expand" | "drag" | "seq";
   /** 内置序号列起始值（仅 `type: 'seq'` 生效，默认 1，后端分页可传 `(page - 1) * pageSize + 1`） */
   seqStartIndex?: number;
-  /** 支持点路径读取与回写，如 'order.buyer.name' */
+  /** 对应行数据的字段名（支持点路径如 'order.buyer.name'，也用作列排序/筛选/持久化时的标识） */
   field?: string;
   /** 声明一格多表单关联的多个字段，供全表校验精确定位该列与下发 errors */
   fields?: string[];
@@ -719,12 +725,10 @@ export interface ColumnDef<Row = Record<string, unknown>> {
   minWidth?: number;
   /** 总列宽小于容器时的弹性撑满权重 */
   flex?: number;
-  /** 固定方向（左侧或右侧粘性固定） */
+  /** 固定方向（左侧或右侧固定显示） */
   fixed?: "left" | "right";
   /** 是否可见（默认 true） */
   visible?: boolean;
-  /** 是否开启多行折行测高（默认 false 单行省略） */
-  wrap?: boolean;
   /** 是否允许排序 */
   sortable?: boolean;
   /** 表头列筛选配置（true 使用默认文本筛选，或传入详细配置对象） */
@@ -735,21 +739,19 @@ export interface ColumnDef<Row = Record<string, unknown>> {
   draggable?: boolean;
   /** 单元格内容水平对齐方式 */
   align?: "left" | "center" | "right";
-  /** 列级覆盖窄列点击/聚焦原地扩宽配置 */
+  /** 列级覆盖窄列点击/聚焦原地展宽配置 */
   focusExpand?: boolean | FocusExpandConfig;
-  /** 内容溢出控制策略（覆盖全局 showOverflow；false 折行，'ellipsis' 仅省略，true/'tooltip' 省略并弹出提示） */
+  /** 内容超出列宽控制：false 不省略直接换行；'ellipsis' 单行省略；true/'tooltip' 单行省略并弹窗；传入数字（如 2）或 `{ lines: 2, tooltip?: boolean }` 表示最多显示指定行数，超出才省略 */
   showOverflow?: OverflowMode;
-  /** 表头标题溢出控制策略（覆盖全局 showHeaderOverflow） */
+  /** 表头标题超出控制（覆盖全局 showHeaderOverflow） */
   showHeaderOverflow?: OverflowMode;
-  /** 是否在内容溢出省略时悬停展示完整 tooltip（兼容配置，推荐使用 showOverflow） */
-  showOverflowTooltip?: boolean;
-  /** 列级自定义 Tooltip 纯文本格式化函数（返回 null / 空串可抑制弹出） */
+  /** 列级自定义 Tooltip 纯文本格式化函数（返回 null / 空串可不弹出） */
   tooltipFormatter?: (params: CellTooltipRenderParams<Row>) => string | null | undefined;
-  /** 列级自定义 Tooltip 富内容挂载适配器 */
+  /** 列级自定义 Tooltip 富内容挂载函数 */
   tooltipRenderer?: CustomMountAdapter<CellTooltipRenderParams<Row>>;
-  /** 单元格自定义渲染（原生 DOM 或外部框架胶水） */
+  /** 单元格自定义 DOM 渲染（原生 JS/TS 使用；Vue 项目直接用模板插槽或 slots） */
   cellRenderer?: CustomMountAdapter<CellRenderParams<Row>>;
-  /** 表头自定义渲染 */
+  /** 表头自定义 DOM 渲染（原生 JS/TS 使用；Vue 项目直接用模板插槽或 slots） */
   headerRenderer?: CustomMountAdapter<HeaderRenderParams<Row>>;
   /** 纯文本格式化函数 */
   formatter?: (params: { value: unknown; row: Row; rowIndex: number }) => string;
@@ -872,7 +874,7 @@ export interface GridLocale {
   statusHint: string;
 }
 
-/** 表格行选择配置（支持 O(1) 大数据量全选与单选） */
+/** 表格行选择配置（支持数万行秒级全选与单选） */
 export interface SelectionConfig<Row = Record<string, unknown>> {
   /** 判断某行是否允许勾选/单选（不传则全量可选） */
   checkable?: (row: Row, rowIndex: number) => boolean;
@@ -890,7 +892,7 @@ export interface SelectionConfig<Row = Record<string, unknown>> {
   defaultRadioRowKey?: RowKey | null;
 }
 
-/** 表格选择状态快照（支持 50,000 行 O(1) 全选反选表达） */
+/** 表格选择状态快照（支持 50,000 行秒级全选与反选记录） */
 export interface SelectionState {
   /** 是否处于“全选排除法”模式 */
   selectAllMode: boolean;
@@ -1372,6 +1374,10 @@ export interface GridInstance<Row = Record<string, unknown>> {
   setHeight(height: number | "auto" | undefined): void;
   /** 动态显示或隐藏表头 */
   setShowHeader(show: boolean): void;
+  /** 动态更新全局表体省略与提示模式（含多行行数） */
+  setShowOverflow(mode: OverflowMode | undefined): void;
+  /** 动态更新全局表头标题省略与提示模式 */
+  setShowHeaderOverflow(mode: OverflowMode | undefined): void;
   /** 动态开关斑马纹 */
   setStripe(enabled: boolean): void;
   /** 动态切换边框展示模式 */

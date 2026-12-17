@@ -34,8 +34,8 @@ export interface MeasuredHeightResult {
 }
 
 /**
- * Y 轴虚拟滚动与动态行高计算引擎：
- * 集成 FenwickTree 前缀和索引、超大高度线性压缩（scrollScale）、高水位锁定与锚点防跳动补偿。
+ * Y 轴虚拟滚动与动态行高计算：
+ * 负责快速计算当前屏幕可见行区间、超大总高线性压缩、行高防回缩与滚屏防跳动补偿。
  */
 export class VirtualEngine<Row = Record<string, unknown>> {
   private readonly tree = new FenwickTree();
@@ -359,11 +359,11 @@ export class VirtualEngine<Row = Record<string, unknown>> {
   }
 
   /**
-   * 回写单行实测高度到 FenwickTree，支持高水位锁定与锚点行上方变化防跳动补偿。
+   * 写入单行实测高度，支持行高只增不减保护与上方行变化时的滚动位置防跳动补偿。
    * @param rowIndex 行下标
    * @param measuredContentHeight 实测内容高度（不含 rowGap）
    * @param anchorRowIndex 当前视口顶部锚点行下标
-   * @param highWaterMark 是否启用高水位锁定（默认 true，防止宽表横向滚动时行高回缩抽搐）
+   * @param highWaterMark 是否只在高度变大时更新（默认 true，防止宽表横滚时行高反复回缩抖动）
    */
   applyMeasuredHeight(
     rowIndex: number,

@@ -151,7 +151,7 @@ export class ScrollController {
     return isObject(raw) ? raw : {};
   }
 
-  private resolveTargetHost(): HTMLElement | Window {
+  private findScrollHost(): HTMLElement | Window {
     const cfg = this.getConfigObj();
     let host: HTMLElement | Window | null = null;
     if (isFunction(cfg.scrollContainer)) {
@@ -168,7 +168,7 @@ export class ScrollController {
   /** 解析并绑定外层滚动宿主与可视裁切祖先 */
   private bindTrackingHost(): void {
     if (this.trackingBound || this.destroyed) return;
-    const host = this.resolveTargetHost();
+    const host = this.findScrollHost();
     this.scrollHost = host;
     this.clipAncestors = collectClipAncestors(this.rootEl, host);
     this.wasConnected = this.rootEl.isConnected;
@@ -212,7 +212,7 @@ export class ScrollController {
     const connected = this.rootEl.isConnected;
     if (!force && connected === this.wasConnected) return;
     this.wasConnected = connected;
-    const nextHost = this.resolveTargetHost();
+    const nextHost = this.findScrollHost();
     if (nextHost !== this.scrollHost) {
       this.unbindTrackingHost();
       this.bindTrackingHost();

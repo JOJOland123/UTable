@@ -1,10 +1,10 @@
-import { isObject, type FocusExpandConfig, type ResolvedColumn } from "../core";
+import { isObject, type FocusExpandConfig, type LayoutColumn } from "../core";
 
 export interface FocusExpandControllerOptions<Row> {
   rootEl: HTMLElement;
   bodyEl: HTMLElement;
   getGlobalConfig: () => boolean | FocusExpandConfig | undefined;
-  getColumn: (colId: string) => ResolvedColumn<Row> | undefined;
+  getColumn: (colId: string) => LayoutColumn<Row> | undefined;
   isRangeDragging: () => boolean;
   onExpand?: () => void;
 }
@@ -53,7 +53,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
   private readonly rootEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
   private readonly getGlobalConfig: () => boolean | FocusExpandConfig | undefined;
-  private readonly getColumn: (colId: string) => ResolvedColumn<Row> | undefined;
+  private readonly getColumn: (colId: string) => LayoutColumn<Row> | undefined;
   private readonly isRangeDragging: () => boolean;
   private readonly onExpand?: () => void;
 
@@ -78,7 +78,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     document.addEventListener("pointerdown", this.handleDocumentPointerDown, true);
   }
 
-  private resolveConfig(colId: string | undefined): NormalizedFocusConfig | null {
+  private getColumnFocusConfig(colId: string | undefined): NormalizedFocusConfig | null {
     const col = colId ? this.getColumn(colId) : undefined;
     if (col?.def.type) return null;
 
@@ -120,7 +120,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
       Boolean(target?.isContentEditable);
     if (!isEditableTarget) return;
 
-    const cfg = this.resolveConfig(cell.dataset.colId);
+    const cfg = this.getColumnFocusConfig(cell.dataset.colId);
     if (!cfg || !cfg.editable) {
       if (this.activeZoom && this.activeZoom.cell !== cell) {
         this.restoreExpand();
@@ -140,7 +140,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
     if (this.activeZoom.cell.contains(target)) return true;
     const el = target instanceof Element ? target : target.parentElement;
     if (!el) return false;
-    const cfg = this.resolveConfig(this.activeZoom.cell.dataset.colId);
+    const cfg = this.getColumnFocusConfig(this.activeZoom.cell.dataset.colId);
     const customSel = cfg?.ignoreOutsideSelector;
     if (el.closest(DEFAULT_EXTERNAL_POPOVER_SELECTOR)) return true;
     return Boolean(customSel && el.closest(customSel));
@@ -194,7 +194,7 @@ export class FocusExpandController<Row = Record<string, unknown>> {
       return;
     }
 
-    const cfg = this.resolveConfig(cell.dataset.colId);
+    const cfg = this.getColumnFocusConfig(cell.dataset.colId);
     if (!cfg || !cfg.readonly) return;
 
     this.restoreExpand();

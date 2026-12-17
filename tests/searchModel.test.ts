@@ -19,15 +19,14 @@ describe("SearchModel", () => {
     ];
     const colModel = new ColumnModel<SamplePerson>();
     const defs: ColumnDef<SamplePerson>[] = [
-      { id: "employeeNo", field: "employeeNo", title: "工号", width: 120 },
+      { field: "employeeNo", title: "工号", width: 120 },
       {
-        id: "profile",
         field: "fullName",
         fields: ["fullName", "phone"],
         title: "姓名与电话",
         width: 220,
       },
-      { id: "department", field: "department", title: "部门", width: 180 },
+      { field: "department", title: "部门", width: 180 },
     ];
     colModel.setColumns(defs, 1000);
 
@@ -77,12 +76,11 @@ describe("SearchModel", () => {
     }));
     const colModel = new ColumnModel<{ id: number; name: string }>();
     const cols: ColumnDef<{ id: number; name: string }>[] = [
-      { id: "name", field: "name", title: "Name", width: 120 },
+      { field: "name", title: "Name", width: 120 },
     ];
     let formatterInvoked = 0;
     for (let c = 0; c < 65; c++) {
       cols.push({
-        id: `ext_${c}`,
         title: `Ext ${c}`,
         width: 100,
         formatter: () => {

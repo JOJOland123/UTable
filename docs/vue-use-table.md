@@ -1,6 +1,6 @@
-# Vue 3 胶水层接入指南 (`useTable` / `UseTable`)
+# Vue 3 组件接入指南 (`useTable` / `UseTable`)
 
-UTable 提供轻量化、零额外三方 UI 依赖的 Vue 3.3+ 适配层（入口 `utable-grid/vue`），遵循 `[Table, tableApi] = useTable(options)`（同时导出大写别名 `UseTable`）与 `<UTable />` 组件两种使用风格，通过 **池化 `<Teleport>` Portal** 将 Vue 插槽渲染进底层原生 DOM 行/列对象池中，实现「原生性能 + Vue 模板体验」。
+UTable 提供轻量、无额外三方 UI 依赖的 Vue 3.3+ 组件封装（入口 `utable-grid/vue`），支持 `[Table, tableApi] = useTable(options)`（同时导出大写别名 `UseTable`）和 `<UTable />` 组件两种写法，通过插槽容器复用把 Vue 模板内容放进底层高性能 DOM 行/列格子里，既保留原生滚动速度，又能自然写 Vue 模板。
 
 ## 1. 安装与按需引入
 
@@ -29,12 +29,11 @@ interface EmployeeRow {
 }
 
 const columns: VueColumnDef<EmployeeRow>[] = [
-  { id: "select", type: "checkbox", title: "", width: 42, fixed: "left" },
-  { id: "seq", type: "seq", title: "#", fixed: "left" },
-  { id: "expand", type: "expand", title: "详情", width: 54, fixed: "left" },
-  { id: "empNo", field: "empNo", title: "工号", width: 130, fixed: "left", sortable: true, filter: true },
+  { type: "checkbox", title: "", width: 42, fixed: "left" },
+  { type: "seq", title: "#", fixed: "left" },
+  { type: "expand", title: "详情", width: 54, fixed: "left" },
+  { field: "empNo", title: "工号", width: 130, fixed: "left", sortable: true, filter: true },
   {
-    id: "name",
     field: "name",
     title: "姓名（JSX/h 函数插槽）",
     width: 150,
@@ -47,8 +46,8 @@ const columns: VueColumnDef<EmployeeRow>[] = [
         }),
     },
   },
-  { id: "monthlySalary", field: "monthlySalary", title: "月薪", width: 130, sortable: true },
-  { id: "ops", field: "id", title: "操作", width: 120, fixed: "right", slots: { default: "ops" } },
+  { field: "monthlySalary", title: "月薪", width: 130, sortable: true },
+  { title: "操作", width: 120, fixed: "right", slots: { default: "ops" } },
 ];
 
 const [Table, tableApi] = useTable<EmployeeRow>({
@@ -82,7 +81,9 @@ const [Table, tableApi] = useTable<EmployeeRow>({
 
 ## 3. 组件直接用法与单向数据流（`<UTable :data="rows" />`）
 
-出于 50,000 行大数据性能考虑，Vue 胶水层采用**纯单向数据流**（不启用高开销 `v-model` 双向深度 diff）：外部更新列表数组引用时 O(1) 触发视图刷新；表格内部行编辑、粘贴或批量修改统一通过事件（`@row-change` / `@paste`）与 `tableApi.getDataSource()` / `tableApi.getRecordset()` 获取差量记录集。
+出于 50,000 行大数据性能考虑，Vue 封装采用**纯单向数据流**（不启用高开销的 `v-model` 深度双向监听）：外部更换列表数组引用时立刻局部刷新视图；表格内行编辑、粘贴或批量修改统一通过事件（`@row-change` / `@paste`）与 `tableApi.getDataSource()` / `tableApi.getRecordset()` 获取增删改明细。
+
+> 提示：Vue 封装已刻意隐藏底层原生 DOM 渲染器字段（`cellRenderer`、`headerRenderer`、`tooltipRenderer`、`emptyRenderer` 等），自定义单元格/表头/弹窗/空状态一律直接使用 `#插槽` 或列上的 `slots`。
 
 常用动态 Props（`data`、`columns`、`theme`、`height`、`stripe`、`border`、`locale`、`highlightCrosshair`、`scrollbarXPosition`、`grouping`、`pinnedTopRows`、`pinnedBottomRows`）均支持响应式同步生效：
 
@@ -116,7 +117,7 @@ const [Table, tableApi] = useTable<EmployeeRow>({
 | 选择态 | `getSelectRowKeys()`、`getSelectRows()`、`getSelectionState()`、`setSelectedRowKeys()`、`clearSelectedRowKeys()`、`toggleAllSelection()`、`getRadioRowKey()`、`getRadioRow()`、`setRadioRowKey()` |
 | 筛选 / 校验 / 样式与交互 | `setFilter()`、`setFilters()`、`clearFilters()`、`getFilters()`、`getSorts()`、`validate()`、`clearValidation()`、`getValidationErrors()`、`undo()`、`redo()`、`openSearch()`、`closeSearch()`、`scrollToCell()`、`toggleMaximize()`、`getExportData()`、`toggleRowExpand()`、`expandAllRows()`、`collapseAllRows()`、`toggleTreeNode()`、`expandAllTreeNodes()`、`collapseAllTreeNodes()`、`setPinnedTopRows()`、`setPinnedBottomRows()`、`setTheme()`、`getTheme()`、`setDensity()`、`setThemeTokens()`、`setHeight()`、`setStripe()`、`setBorder()`、`setLocale()`、`setHighlightCrosshair()`、`setScrollbarXPosition()`、`setGrouping()` |
 
-## 5. 插槽池化与性能优化机制 (`createVuePortalPool`)
+## 5. 插槽复用与性能优化机制 (`createVuePortalPool`)
 
 - 当某列配置了 Vue 插槽（`slots.default` / `slots.header` 或 `#<colId>` / `#<field>`），底层通过 `reuseOnRecycle: true` 复用单元格容器对应的 `<Teleport>`：纵向/横向虚拟滚动切换绑定行时**仅更新该格自己的 `ShallowRef` 参数**，不会卸载重建 `<Teleport>`，其余单元格保持零重绘。
 - 任意 Vue 自定义单元格子组件内部还可调用 `useTableContext<Row>()` 直接获取所属 `UTableApi`。

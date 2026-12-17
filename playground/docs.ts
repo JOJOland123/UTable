@@ -28,7 +28,7 @@ interface TocHeading {
 const DOCS: DocEntry[] = [
   { id: "getting-started", file: "getting-started.md", label: "快速上手与接入", content: gettingStartedMd },
   { id: "api-reference", file: "api-reference.md", label: "全量参数与 API 手册", content: apiReferenceMd },
-  { id: "vue-use-table", file: "vue-use-table.md", label: "Vue 3 胶水层", content: vueUseTableMd },
+  { id: "vue-use-table", file: "vue-use-table.md", label: "Vue 3 用法", content: vueUseTableMd },
   { id: "columns-and-headers", file: "columns-and-headers.md", label: "列与多级表头", content: columnsAndHeadersMd },
   { id: "selection-and-range", file: "selection-and-range.md", label: "选择与框选复制", content: selectionAndRangeMd },
   {

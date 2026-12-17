@@ -34,9 +34,8 @@ afterEach(() => {
 describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
   it("renders Teleport column slots, header slots, #empty slot, and #expand slot", async () => {
     const columns: VueColumnDef<EmployeeRow>[] = [
-      { id: "expand", type: "expand", title: "展开", width: 48 },
+      { type: "expand", title: "展开", width: 48 },
       {
-        id: "name",
         field: "name",
         title: "姓名",
         width: 140,
@@ -45,7 +44,7 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
           default: ({ row }) => h("span", { class: "vue-cell-custom" }, `员工:${row.name}`),
         },
       },
-      { id: "role", field: "role", title: "角色", width: 120 },
+      { field: "role", title: "角色", width: 120 },
     ];
 
     const dataRef = ref<EmployeeRow[]>([
@@ -114,8 +113,8 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
       rowKey: "id",
       rowHeight: 42,
       columns: [
-        { id: "name", field: "name", title: "姓名", width: 140, sortable: true, filter: true },
-        { id: "role", field: "role", title: "角色", width: 120 },
+        { field: "name", title: "姓名", width: 140, sortable: true, filter: true },
+        { field: "role", title: "角色", width: 120 },
       ],
       data: [{ id: 1, name: "", role: "IC" }],
       rowSchema: (row) => (row.name.trim() ? null : { name: "姓名不可为空" }),
@@ -179,7 +178,6 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     let bodyCellSlotCalls = 0;
     const columns: VueColumnDef<EmployeeRow>[] = [
       {
-        id: "name",
         field: "name",
         title: "姓名",
         width: 100,
@@ -191,7 +189,7 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
           tooltip: ({ row }) => h("div", { class: "vue-col-tooltip" }, `列自定义:${row?.name}`),
         },
       },
-      { id: "role", field: "role", title: "角色", width: 100 },
+      { field: "role", title: "角色", width: 100 },
     ];
 
     const [Table] = useTable<EmployeeRow>({
@@ -249,9 +247,8 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
 
   it("supports built-in type: seq with default rendering and custom Vue slot receiving seqStartIndex value", async () => {
     const columns: VueColumnDef<EmployeeRow>[] = [
-      { id: "seqDefault", type: "seq", title: "" },
+      { type: "seq", title: "" },
       {
-        id: "seqCustom",
         type: "seq",
         title: "序号",
         seqStartIndex: 11,
@@ -260,7 +257,7 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
           default: ({ value }) => h("span", { class: "vue-seq-badge" }, `NO.${String(value ?? "")}`),
         },
       },
-      { id: "name", field: "name", title: "姓名", width: 120 },
+      { field: "name", title: "姓名", width: 120 },
     ];
 
     const [Table] = useTable<EmployeeRow>({
@@ -277,20 +274,20 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     await nextTick();
     await nextTick();
 
-    const seqHeader = host.querySelector<HTMLElement>(".ut-header-cell[data-col-id='seqDefault']")!;
+    const seqHeader = host.querySelector<HTMLElement>(".ut-header-cell[data-col-id='seq']")!;
     expect(seqHeader.textContent?.trim()).toBe("#");
 
     const row0Default = host.querySelector<HTMLElement>(
-      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='seqDefault']",
+      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='seq']",
     )!;
     const row1Default = host.querySelector<HTMLElement>(
-      ".ut-body .ut-row[data-row-index='1'] .ut-cell[data-col-id='seqDefault']",
+      ".ut-body .ut-row[data-row-index='1'] .ut-cell[data-col-id='seq']",
     )!;
     const row0Custom = host.querySelector<HTMLElement>(
-      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='seqCustom'] .vue-seq-badge",
+      ".ut-body .ut-row[data-row-index='0'] .ut-cell[data-col-id='seq_2'] .vue-seq-badge",
     )!;
     const row1Custom = host.querySelector<HTMLElement>(
-      ".ut-body .ut-row[data-row-index='1'] .ut-cell[data-col-id='seqCustom'] .vue-seq-badge",
+      ".ut-body .ut-row[data-row-index='1'] .ut-cell[data-col-id='seq_2'] .vue-seq-badge",
     )!;
 
     expect(row0Default.textContent?.trim()).toBe("1");
@@ -301,9 +298,9 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
 
   it("supports height: 'auto' expansion and reactive showHeader / setShowHeader in Vue useTable", async () => {
     const columns: VueColumnDef<EmployeeRow>[] = [
-      { id: "seq", type: "seq", title: "#", width: 50 },
-      { id: "name", field: "name", title: "姓名", width: 120 },
-      { id: "role", field: "role", title: "角色", width: 120 },
+      { type: "seq", title: "#", width: 50 },
+      { field: "name", title: "姓名", width: 120 },
+      { field: "role", title: "角色", width: 120 },
     ];
 
     const [Table, tableApi] = useTable<EmployeeRow>({
@@ -340,9 +337,9 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     let selectionChangeCalls = 0;
     let page = 1;
     const columns: VueColumnDef<EmployeeRow>[] = [
-      { id: "chk", type: "checkbox", title: "", width: 44 },
-      { id: "name", field: "name", title: "姓名", width: 120 },
-      { id: "role", field: "role", title: "角色", width: 120 },
+      { type: "checkbox", title: "", width: 44 },
+      { field: "name", title: "姓名", width: 120 },
+      { field: "role", title: "角色", width: 120 },
     ];
 
     const [Table, tableApi] = useTable<EmployeeRow>({

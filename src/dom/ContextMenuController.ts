@@ -5,7 +5,7 @@ import {
   type ContextMenuItem,
   type ContextMenuZone,
   type GridInstance,
-  type ResolvedColumn,
+  type LayoutColumn,
   type RowKey,
 } from "../core";
 import { attachPopupLayer, type PopupLayerOptions } from "./popupLayer";
@@ -18,7 +18,7 @@ export interface ContextMenuControllerOptions<Row> {
   grid: GridInstance<Row>;
   getConfig: () => boolean | ContextMenuConfig<Row> | undefined;
   getPopupLayerOptions?: () => PopupLayerOptions;
-  getColumn: (colId: string) => ResolvedColumn<Row> | undefined;
+  getColumn: (colId: string) => LayoutColumn<Row> | undefined;
   getDataByRenderIndex: (
     renderIndex: number,
   ) => { row: Row; rowKey: RowKey; dataIndex: number } | null;
@@ -93,7 +93,7 @@ export class ContextMenuController<Row = Record<string, unknown>> {
 
     const colEl = target.closest<HTMLElement>("[data-col-id]");
     const colId = colEl?.dataset.colId ?? null;
-    const resolvedCol = colId ? this.opts.getColumn(colId) : undefined;
+    const layoutCol = colId ? this.opts.getColumn(colId) : undefined;
 
     let row: Row | null = null;
     let rowKey: RowKey | null = null;
@@ -116,12 +116,12 @@ export class ContextMenuController<Row = Record<string, unknown>> {
       row,
       rowKey,
       rowIndex,
-      column: resolvedCol?.def ?? null,
+      column: layoutCol?.def ?? null,
       colId,
       grid: this.opts.grid,
     };
 
-    const defaults = this.buildDefaultItems(ctx, resolvedCol);
+    const defaults = this.buildDefaultItems(ctx, layoutCol);
     const items = isObject(raw) && raw.items ? raw.items(ctx, defaults) : defaults;
     if (!items || items.length === 0) return;
 
@@ -132,13 +132,13 @@ export class ContextMenuController<Row = Record<string, unknown>> {
 
   private buildDefaultItems(
     ctx: ContextMenuContext<Row>,
-    resolvedCol: ResolvedColumn<Row> | undefined,
+    layoutCol: LayoutColumn<Row> | undefined,
   ): ContextMenuItem<Row>[] {
     const { zone, colId, row, rowKey, rowIndex } = ctx;
     const items: ContextMenuItem<Row>[] = [];
 
-    if (zone === "header" && colId && resolvedCol) {
-      if (resolvedCol.def.sortable) {
+    if (zone === "header" && colId && layoutCol) {
+      if (layoutCol.def.sortable) {
         items.push(
           {
             id: "sort-asc",
@@ -158,30 +158,30 @@ export class ContextMenuController<Row = Record<string, unknown>> {
           { type: "separator" },
         );
       }
-      if (!resolvedCol.def.type) {
+      if (!layoutCol.def.type) {
         items.push(
           {
             id: "pin-left",
             label: "固定在左侧",
-            disabled: resolvedCol.fixed === "left",
+            disabled: layoutCol.fixed === "left",
             action: () => this.opts.setColumnFixed(colId, "left"),
           },
           {
             id: "pin-none",
             label: "取消固定（随中间滚动）",
-            disabled: resolvedCol.fixed === null,
+            disabled: layoutCol.fixed === null,
             action: () => this.opts.setColumnFixed(colId, null),
           },
           {
             id: "pin-right",
             label: "固定在右侧",
-            disabled: resolvedCol.fixed === "right",
+            disabled: layoutCol.fixed === "right",
             action: () => this.opts.setColumnFixed(colId, "right"),
           },
           { type: "separator" },
           {
             id: "hide-col",
-            label: `隐藏列「${resolvedCol.def.title || colId}」`,
+            label: `隐藏列「${layoutCol.def.title || colId}」`,
             action: () => this.opts.hideColumn(colId),
           },
         );
@@ -256,14 +256,14 @@ export class ContextMenuController<Row = Record<string, unknown>> {
       );
     }
 
-    if (colId && resolvedCol && !resolvedCol.def.type) {
+    if (colId && layoutCol && !layoutCol.def.type) {
       items.push(
         { type: "separator" },
         {
           id: "col-pin-toggle",
-          label: resolvedCol.fixed === "left" ? "取消左侧固定" : "固定该列到左侧",
+          label: layoutCol.fixed === "left" ? "取消左侧固定" : "固定该列到左侧",
           action: () =>
-            this.opts.setColumnFixed(colId, resolvedCol.fixed === "left" ? null : "left"),
+            this.opts.setColumnFixed(colId, layoutCol.fixed === "left" ? null : "left"),
         },
       );
     }

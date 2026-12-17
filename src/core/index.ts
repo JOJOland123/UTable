@@ -4,7 +4,7 @@ export { ColumnModel } from "./ColumnModel";
 export type {
   HeaderAncestor,
   HeaderGroupCell,
-  ResolvedColumn,
+  LayoutColumn,
   VisibleCenterRange,
 } from "./ColumnModel";
 export { FenwickTree } from "./FenwickTree";
@@ -82,6 +82,7 @@ export type {
   HeaderRenderParams,
   HistoryFieldChange,
   HistorySnapshot,
+  OverflowConfig,
   OverflowMode,
   RenderRow,
   RenderRowType,

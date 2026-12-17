@@ -1,9 +1,8 @@
 import type { RowKey, SelectionConfig, SelectionState } from "./types";
 
 /**
- * O(1) 表格多选与单选状态引擎：
- * 通过 selectAllMode + selectedKeys + excludedKeys 反转集合表达全选与反选，
- * 避免 50,000 行全选时遍历数组导致卡顿。
+ * 大数据量表格多选与单选状态管理：
+ * 全选时只记录被取消勾选的少数行，避免 50,000 行全选时逐行打标导致卡顿。
  */
 export class SelectionModel<Row = Record<string, unknown>> {
   private readonly checkable?: (row: Row, rowIndex: number) => boolean;

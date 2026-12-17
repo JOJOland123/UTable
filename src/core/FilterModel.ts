@@ -1,4 +1,4 @@
-import type { ResolvedColumn } from "./ColumnModel";
+import type { LayoutColumn } from "./ColumnModel";
 import type {
   ColumnDef,
   ColumnFilterConfig,
@@ -122,13 +122,13 @@ export class FilterModel<Row = Record<string, unknown>> {
   }
 
   /** 判断单条数据行是否同时满足全部已激活筛选条件 */
-  matchesRow(row: Row, getColumn: (colId: string) => ResolvedColumn<Row> | undefined): boolean {
+  matchesRow(row: Row, getColumn: (colId: string) => LayoutColumn<Row> | undefined): boolean {
     if (this.filters.size === 0) return true;
 
     for (const [colId, cond] of this.filters.entries()) {
-      const resolved = getColumn(colId);
-      if (!resolved) continue;
-      if (!this.matchesColumn(row, resolved.def, cond)) {
+      const col = getColumn(colId);
+      if (!col) continue;
+      if (!this.matchesColumn(row, col.def, cond)) {
         return false;
       }
     }
@@ -200,7 +200,7 @@ export class FilterModel<Row = Record<string, unknown>> {
   /** 过滤平铺行集合（无筛选时零拷贝返回原数组） */
   filterRows(
     rows: readonly Row[],
-    getColumn: (colId: string) => ResolvedColumn<Row> | undefined,
+    getColumn: (colId: string) => LayoutColumn<Row> | undefined,
   ): Row[] {
     if (this.filters.size === 0) return rows as Row[];
     const out: Row[] = [];
@@ -217,7 +217,7 @@ export class FilterModel<Row = Record<string, unknown>> {
   filterTreeRows(
     rows: readonly Row[],
     childrenField: string,
-    getColumn: (colId: string) => ResolvedColumn<Row> | undefined,
+    getColumn: (colId: string) => LayoutColumn<Row> | undefined,
   ): Row[] {
     if (this.filters.size === 0) return rows as Row[];
 
@@ -247,7 +247,7 @@ export class FilterModel<Row = Record<string, unknown>> {
   /** 为未手写 options 的多选枚举列从当前数据中安全采样采集去重选项 */
   collectDistinctOptions(
     rows: readonly Row[],
-    col: ResolvedColumn<Row>,
+    col: LayoutColumn<Row>,
     maxOptions = 200,
   ): ColumnFilterOption[] {
     const field = col.def.field;

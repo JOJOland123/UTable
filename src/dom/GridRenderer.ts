@@ -40,6 +40,7 @@ import type {
   GroupConfig,
   HistoryFieldChange,
   HistorySnapshot,
+  OverflowMode,
   RowChangeSource,
   RowKey,
   SearchMatch,
@@ -78,14 +79,14 @@ import {
   buildSortComparator,
   createRowKeyGetter,
   exportMatrixToCsv,
-  getCellOverflowMode,
-  getHeaderOverflowMode,
   isEditableElement,
   isInteractiveElement,
   isUtilityColumn,
   moveFlatSourceRow,
   moveTreeSourceRow,
   normalizeClipboardConfig,
+  getCellOverflowSpec,
+  getHeaderOverflowSpec,
 } from "./gridHelpers";
 
 let gridSeq = 0;
@@ -157,6 +158,8 @@ export function createGrid<Row = Record<string, unknown>>(
   let currentDensity: GridDensity = options.density ?? "default";
   let currentLocale: GridLocale = mergeLocale(options.locale);
   let currentHeight: number | "auto" | undefined = options.height;
+  let currentShowOverflow: OverflowMode | undefined = options.showOverflow;
+  let currentShowHeaderOverflow: OverflowMode | undefined = options.showHeaderOverflow;
   let showHeaderEnabled = options.showHeader !== false;
   let loadingEnabled = Boolean(options.loading);
   let stripeEnabled = Boolean(options.stripe);
@@ -435,8 +438,8 @@ export function createGrid<Row = Record<string, unknown>>(
     rootEl,
     getTheme: () => currentTheme,
     getConfig: () => options.tooltip,
-    getGlobalShowOverflow: () => options.showOverflow,
-    getGlobalShowHeaderOverflow: () => options.showHeaderOverflow,
+    getGlobalShowOverflow: () => currentShowOverflow,
+    getGlobalShowHeaderOverflow: () => currentShowHeaderOverflow,
     getPopupLayerOptions,
     getColumn: (colId) => columnModel.getColumn(colId),
     getRowContext: (anchor) => getTooltipRowContext(anchor),
@@ -618,7 +621,7 @@ export function createGrid<Row = Record<string, unknown>>(
     }
   };
 
-  const resolveTreeColId = (): string | null => {
+  const findTreeColId = (): string | null => {
     if (!treeModel.isActive()) return null;
     if (options.tree?.treeColId) return options.tree.treeColId;
     const displayCols = columnModel.getDisplayColumns();
@@ -629,6 +632,26 @@ export function createGrid<Row = Record<string, unknown>>(
       }
     }
     return null;
+  };
+
+  /** 列宽变化或溢出省略策略变化后清空自动测量的行高缓存（保留用户手动拖拽的行高） */
+  const invalidateAutoRowHeights = (): void => {
+    if (!virtualEngine.isDynamicHeight) return;
+    for (const key of measuredHeightByKey.keys()) {
+      if (!manualRowHeightKeys.has(key)) measuredHeightByKey.delete(key);
+    }
+    virtualEngine.invalidateAllMeasured(
+      manualRowHeightKeys.size > 0
+        ? (idx) => {
+            const item = getDataAtRenderIndex(idx);
+            return Boolean(item && manualRowHeightKeys.has(item.rowKey));
+          }
+        : undefined,
+    );
+    rowPool.clearMinHeights(
+      undefined,
+      manualRowHeightKeys.size > 0 ? (key) => manualRowHeightKeys.has(key) : undefined,
+    );
   };
 
   const getNormalizedRangeBounds = (): {
@@ -897,6 +920,8 @@ export function createGrid<Row = Record<string, unknown>>(
     setThemeTokens: (tokens) => instance.setThemeTokens(tokens),
     setHeight: (height) => instance.setHeight(height),
     setShowHeader: (show) => instance.setShowHeader(show),
+    setShowOverflow: (mode) => instance.setShowOverflow(mode),
+    setShowHeaderOverflow: (mode) => instance.setShowHeaderOverflow(mode),
     setStripe: (enabled) => instance.setStripe(enabled),
     setBorder: (border) => instance.setBorder(border),
     setLocale: (locale) => instance.setLocale(locale),
@@ -1063,8 +1088,8 @@ export function createGrid<Row = Record<string, unknown>>(
     grid: gridProxy,
     getLocale: () => currentLocale,
     headerCellClassName: options.headerCellClassName,
-    getHeaderOverflowMode: (col) =>
-      getHeaderOverflowMode(col.def, options.showHeaderOverflow, options.tooltip),
+    getHeaderOverflowSpec: (col) =>
+      getHeaderOverflowSpec(col.def, currentShowHeaderOverflow, options.tooltip),
     onToggleAllSelection: () => {
       instance.toggleAllSelection();
     },
@@ -1097,23 +1122,7 @@ export function createGrid<Row = Record<string, unknown>>(
     onColumnResize: (colId, nextWidth) => {
       focusExpandController.close();
       const appliedWidth = columnModel.resizeColumn(colId, nextWidth);
-      if (virtualEngine.isDynamicHeight) {
-        for (const key of measuredHeightByKey.keys()) {
-          if (!manualRowHeightKeys.has(key)) measuredHeightByKey.delete(key);
-        }
-        virtualEngine.invalidateAllMeasured(
-          manualRowHeightKeys.size > 0
-            ? (idx) => {
-                const item = getDataAtRenderIndex(idx);
-                return Boolean(item && manualRowHeightKeys.has(item.rowKey));
-              }
-            : undefined,
-        );
-        rowPool.clearMinHeights(
-          undefined,
-          manualRowHeightKeys.size > 0 ? (key) => manualRowHeightKeys.has(key) : undefined,
-        );
-      }
+      invalidateAutoRowHeights();
       layoutVersion += 1;
       forceRender = true;
       renderSync();
@@ -1138,7 +1147,7 @@ export function createGrid<Row = Record<string, unknown>>(
       instance.setRadioRowKey(rowKey);
     },
     get treeColId() {
-      return resolveTreeColId();
+      return findTreeColId();
     },
     treeIndentSize,
     getTreeMeta: (rowKey) => (treeModel.isActive() ? treeModel.getMeta(rowKey) : null),
@@ -1255,7 +1264,8 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     cellClassName: options.cellClassName,
     cellStyle: options.cellStyle,
-    getCellOverflowMode: (col) => getCellOverflowMode(col.def, options.showOverflow, options.tooltip),
+    getCellOverflowSpec: (col) =>
+      getCellOverflowSpec(col.def, currentShowOverflow, options.tooltip),
   };
 
   const syncScrollbars = (
@@ -1977,7 +1987,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const isUtilityCol = isUtilityColumn;
 
-  const resolveCellTargetFromEvent = (target: EventTarget | null): RangePoint | null => {
+  const getCellPosFromEvent = (target: EventTarget | null): RangePoint | null => {
     if (!(target instanceof Element)) return null;
     const cellEl = target.closest<HTMLElement>(".ut-cell[data-col-id]");
     const rowEl = cellEl?.closest<HTMLElement>(".ut-row[data-row-index]");
@@ -1996,7 +2006,7 @@ export function createGrid<Row = Record<string, unknown>>(
     return { rowIndex, colIndex, rowKey: item.rowKey };
   };
 
-  const resolveCellTargetFromPoint = (clientX: number, clientY: number): RangePoint | null => {
+  const getCellPosFromPoint = (clientX: number, clientY: number): RangePoint | null => {
     const bodyRect = bodyEl.getBoundingClientRect();
     const entryCount = getRenderCount();
     if (bodyRect.width <= 0 || bodyRect.height <= 0 || entryCount === 0) return null;
@@ -2102,7 +2112,7 @@ export function createGrid<Row = Record<string, unknown>>(
         scrollbarX.showActivity();
       }
 
-      const pos = resolveCellTargetFromPoint(lastRangePointer.x, lastRangePointer.y);
+      const pos = getCellPosFromPoint(lastRangePointer.x, lastRangePointer.y);
       if (
         pos &&
         (!rangeEnd || rangeEnd.rowIndex !== pos.rowIndex || rangeEnd.colIndex !== pos.colIndex)
@@ -2126,7 +2136,7 @@ export function createGrid<Row = Record<string, unknown>>(
         return;
       }
     }
-    const pos = resolveCellTargetFromEvent(target);
+    const pos = getCellPosFromEvent(target);
     if (!pos) return;
     event.preventDefault();
     window.getSelection()?.removeAllRanges();
@@ -2149,8 +2159,8 @@ export function createGrid<Row = Record<string, unknown>>(
     rangeMoveFrame = null;
     if (!isRangeDragging || !rangeAnchor || !lastRangePointer) return;
     const pos =
-      resolveCellTargetFromEvent(rangeMoveTarget) ??
-      resolveCellTargetFromPoint(lastRangePointer.x, lastRangePointer.y);
+      getCellPosFromEvent(rangeMoveTarget) ??
+      getCellPosFromPoint(lastRangePointer.x, lastRangePointer.y);
     if (
       pos &&
       (!rangeEnd || rangeEnd.rowIndex !== pos.rowIndex || rangeEnd.colIndex !== pos.colIndex)
@@ -2259,13 +2269,13 @@ export function createGrid<Row = Record<string, unknown>>(
     const cellEl = target.closest<HTMLElement>(".ut-cell");
     const colId = cellEl?.dataset.colId;
     if (colId) {
-      const resolvedCol = columnModel.getColumn(colId);
-      if (resolvedCol) {
+      const layoutCol = columnModel.getColumn(colId);
+      if (layoutCol) {
         emit("cell-click", {
           row,
           rowKey,
           rowIndex: dataIndex,
-          column: resolvedCol.def,
+          column: layoutCol.def,
           colId,
           event,
         });
@@ -3058,7 +3068,7 @@ export function createGrid<Row = Record<string, unknown>>(
         const loc = validationModel.findFirstError(
           displayRows,
           getRowKey,
-          columnModel.getDisplayColumns().map((c) => c.def),
+          columnModel.getDisplayColumns(),
         );
         if (loc) {
           instance.scrollToCell(loc.rowKey, loc.colId ?? undefined);
@@ -3782,6 +3792,24 @@ export function createGrid<Row = Record<string, unknown>>(
       syncViewportMetrics();
       renderSync();
       scrollController.syncSticky();
+    },
+    setShowOverflow(mode: OverflowMode | undefined): void {
+      if (!isObject(mode) && Object.is(currentShowOverflow, mode)) return;
+      currentShowOverflow = mode;
+      cellTooltipController.hide();
+      invalidateAutoRowHeights();
+      rowPool.markAllDirty();
+      layoutVersion += 1;
+      forceRender = true;
+      renderSync();
+    },
+    setShowHeaderOverflow(mode: OverflowMode | undefined): void {
+      if (!isObject(mode) && Object.is(currentShowHeaderOverflow, mode)) return;
+      currentShowHeaderOverflow = mode;
+      cellTooltipController.hide();
+      layoutVersion += 1;
+      forceRender = true;
+      renderSync();
     },
     setStripe(enabled: boolean): void {
       if (stripeEnabled === enabled) return;

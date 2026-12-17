@@ -1,4 +1,4 @@
-import type { ResolvedColumn } from "./ColumnModel";
+import type { LayoutColumn } from "./ColumnModel";
 import type { GroupAggregator, GroupConfig, RowKey } from "./types";
 import { getValueByPath, isFunction, isNumber } from "./utils";
 
@@ -128,7 +128,7 @@ export class GroupModel<Row = Record<string, unknown>> {
   rebuild(
     rows: readonly Row[],
     getRowKey: (row: Row, index: number) => RowKey,
-    columns: readonly ResolvedColumn<Row>[],
+    columns: readonly LayoutColumn<Row>[],
   ): GroupFlattenedItem<Row>[] {
     this.allGroupKeys = [];
     this.flattenedItems = [];

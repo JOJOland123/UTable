@@ -162,7 +162,7 @@ export function normalizeClipboardConfig<Row>(
     : { enabled: cfg !== false, allowPaste: cfg !== false };
 }
 
-export function resolveConfiguredHeight<Row>(
+export function computeRowHeight<Row>(
   mode: RowHeightMode<Row> | undefined,
   row: Row,
   dataIndex: number,
@@ -196,10 +196,28 @@ export function buildSortComparator<Row>(
 /** 归一化后的溢出控制策略 */
 export type NormalizedOverflowMode = "none" | "ellipsis" | "tooltip";
 
-function mapOverflowRaw(raw: OverflowMode): NormalizedOverflowMode {
-  if (raw === false) return "none";
-  if (raw === "ellipsis") return "ellipsis";
-  return "tooltip";
+/** 计算后的完整溢出策略（含最多显示行数） */
+export interface OverflowSpec {
+  mode: NormalizedOverflowMode;
+  /** 0 表示不限制行数直接换行；1 表示单行省略；>= 2 表示超过指定行数才省略 */
+  lines: number;
+}
+
+// 预分配常见行数的只读规格单例，消除 CellPool 热路径短生命周期对象分配
+const SPEC_NONE: OverflowSpec = Object.freeze({ mode: "none", lines: 0 });
+const SPEC_ELLIPSIS_1: OverflowSpec = Object.freeze({ mode: "ellipsis", lines: 1 });
+const SPEC_TOOLTIP_1: OverflowSpec = Object.freeze({ mode: "tooltip", lines: 1 });
+const SPEC_ELLIPSIS_2: OverflowSpec = Object.freeze({ mode: "ellipsis", lines: 2 });
+const SPEC_TOOLTIP_2: OverflowSpec = Object.freeze({ mode: "tooltip", lines: 2 });
+const SPEC_ELLIPSIS_3: OverflowSpec = Object.freeze({ mode: "ellipsis", lines: 3 });
+const SPEC_TOOLTIP_3: OverflowSpec = Object.freeze({ mode: "tooltip", lines: 3 });
+
+function pickStaticOverflowSpec(mode: NormalizedOverflowMode, lines: number): OverflowSpec | null {
+  if (mode === "none" || lines <= 0) return SPEC_NONE;
+  if (lines === 1) return mode === "ellipsis" ? SPEC_ELLIPSIS_1 : SPEC_TOOLTIP_1;
+  if (lines === 2) return mode === "ellipsis" ? SPEC_ELLIPSIS_2 : SPEC_TOOLTIP_2;
+  if (lines === 3) return mode === "ellipsis" ? SPEC_ELLIPSIS_3 : SPEC_TOOLTIP_3;
+  return null;
 }
 
 function isTooltipGloballyDisabled<Row>(
@@ -214,27 +232,83 @@ function isTooltipGloballyDisabled<Row>(
   return false;
 }
 
-/** 计算数据单元格实际生效的溢出控制策略（兼容 wrap 与 showOverflowTooltip） */
+function normalizeOverflowSpec(
+  raw: OverflowMode | undefined,
+  globalRaw: OverflowMode | undefined,
+  tooltipDisabled: boolean,
+): OverflowSpec {
+  const effective = raw ?? globalRaw ?? "tooltip";
+  let mode: NormalizedOverflowMode;
+  let lines: number;
+
+  if (effective === false) {
+    mode = "none";
+    lines = 0;
+  } else if (effective === "ellipsis") {
+    mode = "ellipsis";
+    lines = 1;
+  } else if (isNumber(effective)) {
+    const safeLines = Math.floor(effective);
+    if (safeLines <= 0) {
+      mode = "none";
+      lines = 0;
+    } else {
+      mode = "tooltip";
+      lines = safeLines;
+    }
+  } else if (isObject(effective)) {
+    const safeLines = isNumber(effective.lines) ? Math.max(0, Math.floor(effective.lines)) : 1;
+    if (safeLines === 0) {
+      mode = "none";
+      lines = 0;
+    } else {
+      mode = effective.tooltip === false ? "ellipsis" : "tooltip";
+      lines = safeLines;
+    }
+  } else {
+    mode = "tooltip";
+    lines = 1;
+  }
+
+  if (mode === "tooltip" && tooltipDisabled) {
+    mode = "ellipsis";
+  }
+  return pickStaticOverflowSpec(mode, lines) ?? { mode, lines };
+}
+
+/** 计算数据单元格实际生效的溢出策略与省略行数 */
+export function getCellOverflowSpec<Row>(
+  colDef: ColumnDef<Row>,
+  globalShowOverflow?: OverflowMode,
+  globalTooltip?: boolean | CellTooltipConfig<Row>,
+): OverflowSpec {
+  return normalizeOverflowSpec(
+    colDef.showOverflow,
+    globalShowOverflow,
+    isTooltipGloballyDisabled(globalTooltip, false),
+  );
+}
+
+/** 计算数据单元格实际生效的溢出控制策略 */
 export function getCellOverflowMode<Row>(
   colDef: ColumnDef<Row>,
   globalShowOverflow?: OverflowMode,
   globalTooltip?: boolean | CellTooltipConfig<Row>,
 ): NormalizedOverflowMode {
-  let mode: NormalizedOverflowMode;
-  if (colDef.wrap === true && colDef.showOverflow === undefined) {
-    mode = colDef.showOverflowTooltip === true ? "tooltip" : "none";
-  } else if (colDef.showOverflow === undefined && colDef.showOverflowTooltip === true) {
-    mode = "tooltip";
-  } else {
-    mode = mapOverflowRaw(colDef.showOverflow ?? globalShowOverflow ?? "tooltip");
-  }
-  if (
-    mode === "tooltip" &&
-    (colDef.showOverflowTooltip === false || isTooltipGloballyDisabled(globalTooltip, false))
-  ) {
-    return "ellipsis";
-  }
-  return mode;
+  return getCellOverflowSpec(colDef, globalShowOverflow, globalTooltip).mode;
+}
+
+/** 计算表头标题实际生效的溢出策略与省略行数 */
+export function getHeaderOverflowSpec<Row>(
+  colDef: ColumnDef<Row>,
+  globalHeaderOverflow?: OverflowMode,
+  globalTooltip?: boolean | CellTooltipConfig<Row>,
+): OverflowSpec {
+  return normalizeOverflowSpec(
+    colDef.showHeaderOverflow,
+    globalHeaderOverflow,
+    isTooltipGloballyDisabled(globalTooltip, true),
+  );
 }
 
 /** 计算表头标题实际生效的溢出控制策略 */
@@ -243,15 +317,7 @@ export function getHeaderOverflowMode<Row>(
   globalHeaderOverflow?: OverflowMode,
   globalTooltip?: boolean | CellTooltipConfig<Row>,
 ): NormalizedOverflowMode {
-  const raw = colDef.showHeaderOverflow ?? globalHeaderOverflow ?? "tooltip";
-  const mode = mapOverflowRaw(raw);
-  if (
-    mode === "tooltip" &&
-    (colDef.showOverflowTooltip === false || isTooltipGloballyDisabled(globalTooltip, true))
-  ) {
-    return "ellipsis";
-  }
-  return mode;
+  return getHeaderOverflowSpec(colDef, globalHeaderOverflow, globalTooltip).mode;
 }
 
 let cachedBlockAlignContentSupport: boolean | null = null;

@@ -21,9 +21,9 @@ describe("FilterModel", () => {
 
     const colModel = new ColumnModel<MemberRow>();
     const defs: ColumnDef<MemberRow>[] = [
-      { id: "empNo", field: "empNo", fields: ["empNo", "dept"], title: "工号/部门", width: 140 },
-      { id: "status", field: "status", title: "状态", width: 100 },
-      { id: "salary", field: "salary", title: "月薪", width: 120 },
+      { field: "empNo", fields: ["empNo", "dept"], title: "工号/部门", width: 140 },
+      { field: "status", title: "状态", width: 100 },
+      { field: "salary", title: "月薪", width: 120 },
     ];
     colModel.setColumns(defs, 1000);
     const getCol = (id: string) => colModel.getColumn(id);
@@ -57,7 +57,6 @@ describe("FilterModel", () => {
     customCols.setColumns(
       [
         {
-          id: "salary",
           field: "salary",
           title: "高薪筛选",
           filter: {
@@ -96,7 +95,7 @@ describe("FilterModel", () => {
     ];
 
     const colModel = new ColumnModel<MemberRow>();
-    colModel.setColumns([{ id: "dept", field: "dept", title: "部门", width: 160 }], 800);
+    colModel.setColumns([{ field: "dept", title: "部门", width: 160 }], 800);
     const model = new FilterModel<MemberRow>();
     model.setFilter("dept", { type: "text", text: "财务" });
 

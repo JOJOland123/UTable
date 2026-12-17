@@ -7,10 +7,13 @@ import type {
 } from "vue";
 import type {
   CellRenderParams,
+  CellTooltipConfig,
   CellTooltipRenderParams,
   ColumnDef,
   ColumnFilterMap,
+  ExpandConfig,
   FullWidthRenderParams,
+  FullWidthRowConfig,
   GridEventMap,
   GridInstance,
   GridOptions,
@@ -20,24 +23,42 @@ import type {
 } from "../core";
 import type { UTableApi } from "./tableApi";
 
-/** Vue 列级插槽配置：支持内联渲染函数或具名模板插槽名称 */
+/** Vue 列级插槽配置：支持渲染函数或模板插槽名称 */
 export interface VueColumnSlots<Row = Record<string, unknown>> {
   /** 单元格自定义渲染函数或模板插槽名 */
   default?: string | ((params: CellRenderParams<Row>) => VNodeChild);
   /** 表头自定义渲染函数或模板插槽名 */
   header?: string | ((params: HeaderRenderParams<Row>) => VNodeChild);
-  /** Tooltip 气泡自定义渲染函数或模板插槽名 */
+  /** 悬停提示自定义渲染函数或模板插槽名 */
   tooltip?: string | ((params: CellTooltipRenderParams<Row>) => VNodeChild);
 }
 
-/** Vue 列定义（支持 slots 与树形表头 children） */
+/** Vue 列定义（隐藏原生 DOM renderer，统一使用 slots 或模板插槽） */
 export interface VueColumnDef<Row = Record<string, unknown>>
-  extends Omit<ColumnDef<Row>, "children"> {
+  extends Omit<
+    ColumnDef<Row>,
+    "children" | "cellRenderer" | "headerRenderer" | "tooltipRenderer"
+  > {
   /** 列级 Vue 插槽配置 */
   slots?: VueColumnSlots<Row>;
   /** 多级分组表头子列 */
   children?: VueColumnDef<Row>[];
 }
+
+/** Vue 展开行配置（展开内容通过 #expand 或 #expand-content 模板插槽渲染） */
+export type VueExpandConfig<Row = Record<string, unknown>> = Omit<ExpandConfig<Row>, "renderer">;
+
+/** Vue 附属通栏行配置（内容通过 #row-before / #row-after 模板插槽渲染） */
+export type VueFullWidthRowConfig<Row = Record<string, unknown>> = Omit<
+  FullWidthRowConfig<Row>,
+  "renderer"
+>;
+
+/** Vue 悬停提示配置（自定义富文本提示通过 #tooltip 或列级 slots.tooltip 渲染） */
+export type VueTooltipConfig<Row = Record<string, unknown>> = Omit<
+  CellTooltipConfig<Row>,
+  "renderer"
+>;
 
 /** 表格远程取数入参 */
 export interface UTableFetchParams {
@@ -49,14 +70,24 @@ export interface UTableFetchParams {
 }
 
 /** 远程取数函数签名 */
-export type UTableFetchFn<Row = Record<string, unknown>> = (
+export type UTableFetchFn<_Row = Record<string, unknown>> = (
   params: UTableFetchParams,
   ...rest: never[]
 ) => Promise<unknown> | unknown;
 
-/** Vue 表格核心配置项（继承原生 GridOptions 并扩展响应式与请求钩子） */
+/** Vue 表格核心配置项（隐藏底层原生 DOM 渲染器，统一配合模板插槽与响应式参数使用） */
 export interface UTableProps<Row = Record<string, unknown>>
-  extends Omit<GridOptions<Row>, "columns" | "data" | "getRowKey"> {
+  extends Omit<
+    GridOptions<Row>,
+    | "columns"
+    | "data"
+    | "getRowKey"
+    | "emptyRenderer"
+    | "expandable"
+    | "getRowBefore"
+    | "getRowAfter"
+    | "tooltip"
+  > {
   /** 行主键字段名（支持点路径如 'meta.uid'；与 getRowKey 二选一） */
   rowKey?: string;
   /** 行主键提取函数（优先于 rowKey） */
@@ -65,6 +96,14 @@ export interface UTableProps<Row = Record<string, unknown>>
   columns?: MaybeRefOrGetter<VueColumnDef<Row>[]>;
   /** 单向数据源（支持传普通数组或 ref/computed/getter） */
   data?: MaybeRefOrGetter<Row[]>;
+  /** 行展开配置（内容通过 #expand 插槽渲染） */
+  expandable?: VueExpandConfig<Row>;
+  /** 数据行前方的自定义附属通栏行配置（内容通过 #row-before 插槽渲染） */
+  getRowBefore?: (row: Row, rowIndex: number) => VueFullWidthRowConfig<Row> | null | undefined;
+  /** 数据行后方的自定义附属通栏行配置（内容通过 #row-after 插槽渲染） */
+  getRowAfter?: (row: Row, rowIndex: number) => VueFullWidthRowConfig<Row> | null | undefined;
+  /** 全局溢出提示浮层开关或配置（富内容通过 #tooltip 插槽渲染） */
+  tooltip?: boolean | VueTooltipConfig<Row>;
   /** 远程请求数据方法（配合 reload() 使用） */
   api?: UTableFetchFn<Row>;
   /** 配置了 api 时是否在挂载后立即请求（默认 true） */

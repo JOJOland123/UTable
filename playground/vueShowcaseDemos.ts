@@ -174,19 +174,17 @@ const VueBasicPerfScene = defineComponent({
 
     const buildCols = (extraCols: number): VueColumnDef<PersonProfileRow>[] => {
       const cols: VueColumnDef<PersonProfileRow>[] = [
-        { id: "seq", type: "seq", title: "#", width: 54, fixed: "left", align: "center" },
-        { id: "employeeNo", title: "工号", field: "employeeNo", width: 110, fixed: "left", sortable: true },
-        { id: "fullName", title: "姓名 (Vue 槽)", field: "fullName", width: 120, sortable: true, filter: true },
-        { id: "department", title: "部门", field: "department", width: 145, filter: true },
+        { type: "seq", title: "#", width: 54, fixed: "left", align: "center" },
+        { title: "工号", field: "employeeNo", width: 110, fixed: "left", sortable: true },
+        { title: "姓名 (Vue 槽)", field: "fullName", width: 120, sortable: true, filter: true },
+        { title: "部门", field: "department", width: 145, filter: true },
         {
-          id: "memberStatus",
           title: "状态",
           field: "memberStatus",
           width: 108,
           slots: { default: "status" },
         },
         {
-          id: "monthlySalary",
           title: "月薪",
           field: "monthlySalary",
           width: 120,
@@ -194,20 +192,19 @@ const VueBasicPerfScene = defineComponent({
           sortable: true,
           formatter: ({ value }) => salaryFormatter.format(Number(value ?? 0)),
         },
-        { id: "city", title: "常驻城市", field: "city", width: 110 },
-        { id: "joinDate", title: "入职日期", field: "joinDate", width: 118 },
+        { title: "常驻城市", field: "city", width: 110 },
+        { title: "入职日期", field: "joinDate", width: 118 },
       ];
       for (let i = 0; i < extraCols; i++) {
         const colIdx = i;
         const groupTag = (colIdx % 9) + 1;
         cols.push({
-          id: `metric_${colIdx}`,
           title: `拓展指标 ${colIdx + 1}`,
           width: 110,
           formatter: ({ rowIndex }) => `指标-${groupTag}:${(rowIndex + colIdx) % 100}`,
         });
       }
-      cols.push({ id: "ops", title: "操作", width: 110, fixed: "right", align: "center" });
+      cols.push({ title: "操作", width: 110, fixed: "right", align: "center", slots: { default: "ops" } });
       return cols;
     };
 
@@ -413,14 +410,14 @@ const VueClickEditScene = defineComponent({
     };
 
     const cols: VueColumnDef<PersonProfileRow>[] = [
-      { id: "seq", type: "seq", title: "#", width: 52, fixed: "left", align: "center" },
-      { id: "employeeNo", title: "工号", field: "employeeNo", width: 108, fixed: "left" },
-      { id: "fullName", title: "姓名 (文本)", field: "fullName", width: 144 },
-      { id: "department", title: "部门 (下拉)", field: "department", width: 148 },
-      { id: "monthlySalary", title: "月薪 (数值)", field: "monthlySalary", width: 130, align: "right" },
-      { id: "joinDate", title: "入职日期", field: "joinDate", width: 142 },
-      { id: "memberStatus", title: "状态", field: "memberStatus", width: 124 },
-      { id: "ops", title: "操作", width: 146, fixed: "right", align: "center" },
+      { type: "seq", title: "#", width: 52, fixed: "left", align: "center" },
+      { title: "工号", field: "employeeNo", width: 108, fixed: "left" },
+      { title: "姓名 (文本)", field: "fullName", width: 144 },
+      { title: "部门 (下拉)", field: "department", width: 148 },
+      { title: "月薪 (数值)", field: "monthlySalary", width: 130, align: "right" },
+      { title: "入职日期", field: "joinDate", width: 142 },
+      { title: "状态", field: "memberStatus", width: 124 },
+      { title: "操作", width: 146, fixed: "right", align: "center", slots: { default: "ops" } },
     ];
 
     const initialRows = buildPersonRows(60);
@@ -825,12 +822,12 @@ const VueInlineValidationScene = defineComponent({
     const t0 = performance.now();
     const rows = buildPersonRows(50);
     const cols: VueColumnDef<PersonProfileRow>[] = [
-      { id: "seq", type: "seq", title: "#", width: 50, align: "center" },
-      { id: "employeeNo", title: "工号", field: "employeeNo", width: 108 },
-      { id: "fullName", title: "姓名 (常驻表单)", field: "fullName", width: 150 },
-      { id: "monthlySalary", title: "月薪 (校验 ≥ 6000)", field: "monthlySalary", width: 150 },
-      { id: "department", title: "部门", field: "department", width: 140 },
-      { id: "ops", title: "操作", width: 110, align: "center" },
+      { type: "seq", title: "#", width: 50, align: "center" },
+      { title: "工号", field: "employeeNo", width: 108 },
+      { title: "姓名 (常驻表单)", field: "fullName", width: 150 },
+      { title: "月薪 (校验 ≥ 6000)", field: "monthlySalary", width: 150 },
+      { title: "部门", field: "department", width: 140 },
+      { title: "操作", width: 110, align: "center", slots: { default: "ops" } },
     ];
 
     const [Table, tableApi] = useTable<PersonProfileRow>({
@@ -931,21 +928,22 @@ const VueSlotsTooltipScene = defineComponent({
   emits: ["log", "metrics"],
   setup(props, { emit }) {
     const t0 = performance.now();
-    const showOverflow = ref(true);
+    const overflowMode = ref<true | 2 | false>(true);
     const rows = buildPersonRows(40);
     const cols: VueColumnDef<PersonProfileRow>[] = [
-      { id: "seq", type: "seq", title: "#", width: 52, align: "center" },
-      { id: "employeeNo", title: "工号", field: "employeeNo", width: 108 },
-      { id: "fullName", title: "姓名 (自定义头)", field: "fullName", width: 150 },
-      { id: "department", title: "所属部门", field: "department", width: 136 },
-      { id: "bio", title: "项目履历与个人定位 (悬停气泡)", field: "bio", width: 170 },
-      { id: "ops", title: "操作列", width: 120, fixed: "right", align: "center" },
+      { type: "seq", title: "#", width: 52, align: "center" },
+      { title: "工号", field: "employeeNo", width: 108 },
+      { title: "姓名 (自定义头)", field: "fullName", width: 150 },
+      { title: "所属部门", field: "department", width: 136 },
+      { title: "项目履历与个人定位 (悬停气泡)", field: "bio", width: 170 },
+      { title: "操作列", width: 120, fixed: "right", align: "center", slots: { default: "ops" } },
     ];
 
     const [Table, tableApi] = useTable<PersonProfileRow>({
       rowKey: "id",
       data: rows,
       columns: cols,
+      rowHeight: 58,
       border: "full",
       showOverflow: true,
       showHeaderOverflow: true,
@@ -963,14 +961,15 @@ const VueSlotsTooltipScene = defineComponent({
       h("div", { class: "vue-scene-stack" }, [
         h("div", { class: "gal-toolbar" }, [
           vBtn(
-            `溢出省略 + 可进入 Tooltip (${showOverflow.value ? "开" : "关"})`,
+            `省略模式: ${overflowMode.value === true ? "单行省略+提示" : overflowMode.value === 2 ? "超过 2 行再省略" : "全部换行不省略"}`,
             () => {
-              showOverflow.value = !showOverflow.value;
+              overflowMode.value =
+                overflowMode.value === true ? 2 : overflowMode.value === 2 ? false : true;
               tableApi.setProps({
-                showOverflow: showOverflow.value,
-                showHeaderOverflow: showOverflow.value,
+                showOverflow: overflowMode.value,
+                showHeaderOverflow: overflowMode.value === false ? false : true,
               });
-              emit("log", `showOverflow / showHeaderOverflow = ${showOverflow.value}`);
+              emit("log", `showOverflow = ${String(overflowMode.value)}`);
             },
             { primary: true },
           ),
@@ -1040,11 +1039,10 @@ const ModalInnerTable = defineComponent({
   setup(props, { emit }) {
     const modalRows = buildPersonRows(20);
     const modalCols: VueColumnDef<PersonProfileRow>[] = [
-      { id: "employeeNo", title: "工号", field: "employeeNo", width: 104 },
-      { id: "fullName", title: "姓名", field: "fullName", width: 100 },
-      { id: "department", title: "部门 (Teleport 下拉)", field: "department", width: 185 },
+      { title: "工号", field: "employeeNo", width: 104 },
+      { title: "姓名", field: "fullName", width: 100 },
+      { title: "部门 (Teleport 下拉)", field: "department", width: 185 },
       {
-        id: "memberStatus",
         title: "状态",
         field: "memberStatus",
         width: 100,
@@ -1121,11 +1119,11 @@ const VueModalUiLibScene = defineComponent({
       rowKey: "id",
       data: outerRows,
       columns: [
-        { id: "seq", type: "seq", title: "#", width: 50, align: "center" },
-        { id: "employeeNo", title: "工号", field: "employeeNo", width: 108 },
-        { id: "fullName", title: "姓名", field: "fullName", width: 112 },
-        { id: "department", title: "部门", field: "department", width: 150 },
-        { id: "bio", title: "备注 (高层级弹窗上下文)", field: "bio", width: 220 },
+        { type: "seq", title: "#", width: 50, align: "center" },
+        { title: "工号", field: "employeeNo", width: 108 },
+        { title: "姓名", field: "fullName", width: 112 },
+        { title: "部门", field: "department", width: 150 },
+        { title: "备注 (高层级弹窗上下文)", field: "bio", width: 220 },
       ],
       border: "full",
       showOverflow: true,
@@ -1161,7 +1159,7 @@ const VueModalUiLibScene = defineComponent({
               modalOpen.value = true;
               emit("log", "打开高层级 Vue Modal + Teleport .el-popper 测试窗");
             },
-            { id: "btn-vue-modal", primary: true },
+            { primary: true },
           ),
           vBtn("打开原生 Top-Layer <dialog>", () => {
             nativeDialogRef.value?.showModal();
@@ -1281,15 +1279,15 @@ const VueUtilityColsScene = defineComponent({
     const rows = buildPersonRows(60);
 
     const buildCols = (startIdx: number): VueColumnDef<PersonProfileRow>[] => [
-      { id: "cb", type: "checkbox", title: "", width: 46, fixed: "left", align: "center" },
-      { id: "rd", type: "radio", title: "主选", width: 52, fixed: "left", align: "center" },
-      { id: "seq", type: "seq", title: "序号", width: 64, fixed: "left", align: "center", seqStartIndex: startIdx },
-      { id: "exp", type: "expand", title: "档案", width: 56, fixed: "left", align: "center" },
-      { id: "employeeNo", title: "工号", field: "employeeNo", width: 108 },
-      { id: "fullName", title: "姓名", field: "fullName", width: 108 },
-      { id: "department", title: "部门", field: "department", width: 140 },
-      { id: "jobTitle", title: "岗位角色", field: "jobTitle", width: 150 },
-      { id: "memberStatus", title: "状态", field: "memberStatus", width: 105, slots: { default: "status" } },
+      { type: "checkbox", title: "", width: 46, fixed: "left", align: "center" },
+      { type: "radio", title: "主选", width: 52, fixed: "left", align: "center" },
+      { type: "seq", title: "序号", width: 64, fixed: "left", align: "center", seqStartIndex: startIdx },
+      { type: "expand", title: "档案", width: 56, fixed: "left", align: "center" },
+      { title: "工号", field: "employeeNo", width: 108 },
+      { title: "姓名", field: "fullName", width: 108 },
+      { title: "部门", field: "department", width: 140 },
+      { title: "岗位角色", field: "jobTitle", width: 150 },
+      { title: "状态", field: "memberStatus", width: 105, slots: { default: "status" } },
     ];
 
     const [Table, tableApi] = useTable<PersonProfileRow>({
@@ -1376,12 +1374,11 @@ const VueTreeDragScene = defineComponent({
     const t0 = performance.now();
     const treeRows = buildOrgTreeRows();
     const cols: VueColumnDef<OrgTreeRow>[] = [
-      { id: "drag", type: "drag", title: "排序", width: 56, align: "center" },
-      { id: "cb", type: "checkbox", title: "", width: 46, align: "center" },
-      { id: "name", title: "组织架构节点", field: "name", width: 250 },
-      { id: "owner", title: "负责人", field: "owner", width: 120 },
+      { type: "drag", title: "排序", width: 56, align: "center" },
+      { type: "checkbox", title: "", width: 46, align: "center" },
+      { title: "组织架构节点", field: "name", width: 250 },
+      { title: "负责人", field: "owner", width: 120 },
       {
-        id: "amount",
         title: "年度预算",
         field: "amount",
         width: 130,
@@ -1389,14 +1386,13 @@ const VueTreeDragScene = defineComponent({
         formatter: ({ value }) => salaryFormatter.format(Number(value ?? 0)),
       },
       {
-        id: "settledAmount",
         title: "已使用金额",
         field: "settledAmount",
         width: 130,
         align: "right",
         formatter: ({ value }) => salaryFormatter.format(Number(value ?? 0)),
       },
-      { id: "remark", title: "职责备注", field: "remark", width: 180 },
+      { title: "职责备注", field: "remark", width: 180 },
     ];
 
     const [Table, tableApi] = useTable<OrgTreeRow>({
@@ -1453,20 +1449,19 @@ const VueGroupingSpanScene = defineComponent({
     const groupingEnabled = ref(true);
     const rows = buildPersonRows(60);
     const cols: VueColumnDef<PersonProfileRow>[] = [
-      { id: "seq", type: "seq", title: "#", width: 50, align: "center" },
-      { id: "department", title: "部门", field: "department", width: 150 },
-      { id: "city", title: "城市", field: "city", width: 110 },
-      { id: "employeeNo", title: "工号", field: "employeeNo", width: 110 },
-      { id: "fullName", title: "姓名", field: "fullName", width: 112 },
+      { type: "seq", title: "#", width: 50, align: "center" },
+      { title: "部门", field: "department", width: 150 },
+      { title: "城市", field: "city", width: 110 },
+      { title: "工号", field: "employeeNo", width: 110 },
+      { title: "姓名", field: "fullName", width: 112 },
       {
-        id: "monthlySalary",
         title: "月薪",
         field: "monthlySalary",
         width: 120,
         align: "right",
         formatter: ({ value }) => salaryFormatter.format(Number(value ?? 0)),
       },
-      { id: "memberStatus", title: "状态", field: "memberStatus", width: 105, slots: { default: "status" } },
+      { title: "状态", field: "memberStatus", width: 105, slots: { default: "status" } },
     ];
 
     const [Table, tableApi] = useTable<PersonProfileRow>({
@@ -1555,19 +1550,18 @@ const VuePinnedAttachedScene = defineComponent({
       rowKey: "id",
       data: rows,
       columns: [
-        { id: "employeeNo", title: "工号", field: "employeeNo", width: 112, fixed: "left" },
-        { id: "fullName", title: "姓名", field: "fullName", width: 150, fixed: "left" },
-        { id: "department", title: "部门", field: "department", width: 150 },
-        { id: "jobTitle", title: "岗位角色", field: "jobTitle", width: 160 },
+        { title: "工号", field: "employeeNo", width: 112, fixed: "left" },
+        { title: "姓名", field: "fullName", width: 150, fixed: "left" },
+        { title: "部门", field: "department", width: 150 },
+        { title: "岗位角色", field: "jobTitle", width: 160 },
         {
-          id: "monthlySalary",
           title: "月薪",
           field: "monthlySalary",
           width: 130,
           align: "right",
           formatter: ({ value }) => salaryFormatter.format(Number(value ?? 0)),
         },
-        { id: "city", title: "城市", field: "city", width: 110, fixed: "right" },
+        { title: "城市", field: "city", width: 110, fixed: "right" },
       ],
       border: "full",
       pinnedTopRows: topPinned,
@@ -1634,13 +1628,12 @@ const VueSortFilterSearchScene = defineComponent({
     const crosshair = ref(true);
     const rows = buildPersonRows(200);
     const cols: VueColumnDef<PersonProfileRow>[] = [
-      { id: "seq", type: "seq", title: "#", width: 52, align: "center" },
-      { id: "employeeNo", title: "工号", field: "employeeNo", width: 112, sortable: true },
-      { id: "fullName", title: "姓名", field: "fullName", width: 120, sortable: true, filter: true },
-      { id: "department", title: "部门 (点击漏斗筛选)", field: "department", width: 170, filter: true },
-      { id: "city", title: "城市", field: "city", width: 110, filter: true },
+      { type: "seq", title: "#", width: 52, align: "center" },
+      { title: "工号", field: "employeeNo", width: 112, sortable: true },
+      { title: "姓名", field: "fullName", width: 120, sortable: true, filter: true },
+      { title: "部门 (点击漏斗筛选)", field: "department", width: 170, filter: true },
+      { title: "城市", field: "city", width: 110, filter: true },
       {
-        id: "monthlySalary",
         title: "月薪 (点击排序)",
         field: "monthlySalary",
         width: 135,
@@ -1700,21 +1693,20 @@ const VueRangeUndoMenuScene = defineComponent({
     const scrollXTop = ref(false);
     const rows = buildPersonRows(80);
     const cols: VueColumnDef<PersonProfileRow>[] = [
-      { id: "seq", type: "seq", title: "#", width: 52, align: "center" },
-      { id: "employeeNo", title: "工号", field: "employeeNo", width: 112 },
-      { id: "fullName", title: "姓名", field: "fullName", width: 120 },
-      { id: "department", title: "部门", field: "department", width: 150 },
-      { id: "jobTitle", title: "岗位角色", field: "jobTitle", width: 160 },
-      { id: "city", title: "城市", field: "city", width: 120 },
+      { type: "seq", title: "#", width: 52, align: "center" },
+      { title: "工号", field: "employeeNo", width: 112 },
+      { title: "姓名", field: "fullName", width: 120 },
+      { title: "部门", field: "department", width: 150 },
+      { title: "岗位角色", field: "jobTitle", width: 160 },
+      { title: "城市", field: "city", width: 120 },
       {
-        id: "monthlySalary",
         title: "月薪",
         field: "monthlySalary",
         width: 125,
         align: "right",
         formatter: ({ value }) => salaryFormatter.format(Number(value ?? 0)),
       },
-      { id: "joinDate", title: "入职日期", field: "joinDate", width: 130 },
+      { title: "入职日期", field: "joinDate", width: 130 },
     ];
 
     const [Table, tableApi] = useTable<PersonProfileRow>({
@@ -1786,19 +1778,18 @@ const VueThemePluginsScene = defineComponent({
     let removeFilterPlugin: (() => void) | null = null;
     const rows = buildPersonRows(60);
     const cols: VueColumnDef<PersonProfileRow>[] = [
-      { id: "cb", type: "checkbox", title: "", width: 46, align: "center" },
-      { id: "employeeNo", title: "工号", field: "employeeNo", width: 110 },
-      { id: "fullName", title: "姓名", field: "fullName", width: 112 },
-      { id: "department", title: "部门", field: "department", width: 145 },
+      { type: "checkbox", title: "", width: 46, align: "center" },
+      { title: "工号", field: "employeeNo", width: 110 },
+      { title: "姓名", field: "fullName", width: 112 },
+      { title: "部门", field: "department", width: 145 },
       {
-        id: "monthlySalary",
         title: "月薪",
         field: "monthlySalary",
         width: 130,
         align: "right",
         formatter: ({ value }) => salaryFormatter.format(Number(value ?? 0)),
       },
-      { id: "memberStatus", title: "状态", field: "memberStatus", width: 110, slots: { default: "status" } },
+      { title: "状态", field: "memberStatus", width: 110, slots: { default: "status" } },
     ];
 
     const [Table, tableApi] = useTable<PersonProfileRow>({
@@ -1916,16 +1907,15 @@ const VueStickyNoHeaderScene = defineComponent({
     const rowList = ref<PersonProfileRow[]>(buildPersonRows(40));
 
     const cols: VueColumnDef<PersonProfileRow>[] = [
-      { id: "seq", type: "seq", title: "#", width: 54, fixed: "left", align: "center" },
-      { id: "employeeNo", title: "工号", field: "employeeNo", width: 112, fixed: "left" },
-      { id: "fullName", title: "姓名", field: "fullName", width: 120 },
-      { id: "department", title: "所属部门", field: "department", width: 170 },
-      { id: "jobTitle", title: "岗位角色", field: "jobTitle", width: 175 },
-      { id: "city", title: "常驻城市", field: "city", width: 120 },
-      { id: "workMode", title: "办公模式", field: "workMode", width: 130 },
-      { id: "email", title: "工作邮箱", field: "email", width: 220 },
+      { type: "seq", title: "#", width: 54, fixed: "left", align: "center" },
+      { title: "工号", field: "employeeNo", width: 112, fixed: "left" },
+      { title: "姓名", field: "fullName", width: 120 },
+      { title: "所属部门", field: "department", width: 170 },
+      { title: "岗位角色", field: "jobTitle", width: 175 },
+      { title: "常驻城市", field: "city", width: 120 },
+      { title: "办公模式", field: "workMode", width: 130 },
+      { title: "工作邮箱", field: "email", width: 220 },
       {
-        id: "monthlySalary",
         title: "月薪",
         field: "monthlySalary",
         width: 128,
@@ -2010,12 +2000,12 @@ const VueStickyNoHeaderScene = defineComponent({
           vBtn(
             showHeader.value ? "隐藏表头 (showHeader: false)" : "显示表头 (showHeader: true)",
             toggleHeader,
-            { id: "btn-vue-toggle-header", primary: true },
+            { primary: true },
           ),
           vBtn(
             autoHeight.value ? "当前：自适应撑大 (height: auto)" : "当前：固定高 360px",
             toggleHeightMode,
-            { id: "btn-vue-toggle-autoheight", active: autoHeight.value },
+            { active: autoHeight.value },
           ),
           vBtn("+ 追加 20 行", appendRows, { id: "btn-vue-sticky-append" }),
           vBtn("滚动到中部验证吸顶", () => {
@@ -2079,7 +2069,7 @@ const [Table, tableApi] = UseTable({
     badge: "按需编辑",
     title: "Vue 点击激活编辑 (Click / DblClick / 整行编辑)",
     description:
-      "静态态零 <input> DOM：单元格默认以文本/状态徽章渲染，仅在单击、双击或点击操作列「编辑」时通过 Vue 作用域插槽动态挂载表单控件，支持 Enter/失焦提交、Esc 撤销、Tab 顺次跳转与整行校验保存。",
+      "默认只渲染纯文本（零 <input> DOM），仅在单击、双击或点操作列「编辑」时才临时渲染对应行的 Vue 输入框，支持回车/失焦保存、Esc 取消与整行校验。",
     tips: [
       "刚进入页面点击「统计当前控件 DOM」可见表格体内表单控件数为 0，比常驻 <input> 轻 95%+",
       "支持在「单击 / 双击 / 整行编辑」三种模式间切换，整行模式下带保存（validate）与取消（revertData）",
@@ -2107,9 +2097,9 @@ const [Table, tableApi] = useTable({ rowKey: "id", data, columns, rowSchema });
     id: "vue-inline-validation",
     category: "vue-edit",
     badge: "常驻表单",
-    title: "常驻编辑输入框 · 全表校验与 CRUD 差量集",
+    title: "常驻编辑输入框 · 全表校验与增删改记录",
     description:
-      "适合高频录入台账场景：通过 Vue 作用域插槽常驻表单控件，结合 rowSchema、validate({ scrollToError: true })、insert/remove 与 getRecordset() 获取新增/修改/删除差量记录集。",
+      "适合高频批量录入场景：单元格一直展示表单控件，支持提交时全表校验并自动滚到第一个报错格，同时可通过 getRecordset() 一键拿到新增、修改、删除的三类记录。",
     tips: [
       "点击「制造错误」再点「全表校验 (滚动至错误)」，可定位到出错单元格并高亮红色错误提示",
       "随时点击「查看差量集」读取 insertRecords / updateRecords / removeRecords",
@@ -2118,8 +2108,8 @@ const [Table, tableApi] = useTable({ rowKey: "id", data, columns, rowSchema });
   rowKey: "id",
   data: rows,
   columns: [
-    { id: "fullName", title: "姓名", field: "fullName" },
-    { id: "monthlySalary", title: "月薪", field: "monthlySalary" },
+    { title: "姓名", field: "fullName" },
+    { title: "月薪", field: "monthlySalary" },
   ],
   rowSchema: (row) => ({
     ...(row.fullName ? {} : { fullName: "必填" }),
@@ -2135,12 +2125,13 @@ const errs = await tableApi.validate(undefined, { scrollToError: true });`,
     badge: "插槽 + Tooltip",
     title: "自定义表头插槽 · #tooltip 可交互气泡 · #empty",
     description:
-      "展示 Vue 完整插槽体系：colId_header 自定义表头徽章、ops 作用域操作列、showOverflow 配合可进入式 #tooltip Vue 插槽（支持气泡内点击按钮复制）。",
+      "展示 Vue 插槽用法：<field>_header 自定义表头徽章、slots: { default: 'ops' } 自定义操作列、showOverflow 配合 #tooltip（支持 2 行以上再省略及鼠标移入气泡点按钮复制）。",
     tips: [
-      "鼠标悬停在省略截断的「项目履历」单元格上，移入气泡可点击内部按钮复制整段文本",
-      "可点击「演示 #empty 插槽」测试无数据时通过 Vue 模板恢复数据",
+      "点击工具栏切换「单行省略 / 超过 2 行再省略 / 全部换行」效果",
+      "鼠标悬停在省略截断的「项目履历」单元格上，移入气泡可点击按钮复制整段文本",
+      "点击「演示 #empty 插槽」测试无数据时通过模板恢复数据",
     ],
-    code: `<Table :showOverflow="true" :tooltip="{ enterable: true }">
+    code: `<Table :showOverflow="2" :tooltip="{ enterable: true }">
   <template #fullName_header>姓名 <span class="badge">Vue 头</span></template>
   <template #tooltip="{ row, defaultText }">
     <div>{{ row?.fullName }}：{{ defaultText }}</div>
@@ -2155,7 +2146,7 @@ const errs = await tableApi.validate(undefined, { scrollToError: true });`,
     badge: "弹窗 + Teleport",
     title: "高层级弹框 & 原生 <dialog> & Teleport 下拉混用",
     description:
-      "实测 UTable 放入 z-index: 30000 弹窗或原生 Top-Layer <dialog> 时，列中嵌入 Teleport 到 body 的 .el-select-dropdown 下拉菜单点击不会触发表格失焦收起。",
+      "实测把 UTable 放进 z-index: 30000 的高层级弹框或原生 <dialog> 弹窗时，气泡与下拉正常显示不遮挡；单元格内嵌下拉面板挂载到 body 也不会误触发失焦收起。",
     tips: [
       "点击「打开高层级弹窗表格」，再点击表格内「部门」列触发 #demo-el-popper 下拉修改部门",
       "也可打开原生 HTML5 <dialog showModal()> 验证 Top-Layer 层级下弹层挂载表现",
@@ -2183,10 +2174,10 @@ const errs = await tableApi.validate(undefined, { scrollToError: true });`,
     code: `const [Table, tableApi] = useTable({
   rowKey: "id",
   columns: [
-    { id: "cb", type: "checkbox", title: "" },
-    { id: "rd", type: "radio", title: "主选" },
-    { id: "seq", type: "seq", title: "序号", seqStartIndex: 1 },
-    { id: "exp", type: "expand", title: "档案" },
+    { type: "checkbox", title: "" },
+    { type: "radio", title: "主选" },
+    { type: "seq", title: "序号", seqStartIndex: 1 },
+    { type: "expand", title: "档案" },
   ],
 });`,
     component: VueUtilityColsScene,

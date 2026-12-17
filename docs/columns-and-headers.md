@@ -17,22 +17,20 @@ UTable 基于 `ColumnModel` 实现单列与超宽表（500+ 列）横向二分�
 | `align` | `"left" \| "center" \| "right"` | 对齐方式（内置功能列默认居中） |
 | `type` | `"checkbox" \| "radio" \| "expand" \| "drag" \| "seq"` | 内置功能列（见第 1.1 节 `seq` 序号列） |
 | `seqStartIndex` | `number` | 仅 `type: "seq"` 生效，序号起始值（默认 `1`，后端分页可传 `(page - 1) * pageSize + 1`） |
-| `showOverflow` | `boolean \| "ellipsis" \| "tooltip"` | 列级溢出策略（`false` 折行、`"ellipsis"` 仅省略、`true`/`"tooltip"` 省略并弹窗） |
-| `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip"` | 表头标题溢出策略 |
-| `wrap` | `boolean` | 兼容旧配置：等价于 `showOverflow: false` |
+| `showOverflow` | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig` | 列级溢出策略（`false` 折行、`"ellipsis"` 仅省略、`true`/`"tooltip"` 单行省略并弹窗、数字 `N` / `{ lines: N, tooltip?: boolean }` 超过 `N` 行再省略） |
+| `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig` | 表头标题溢出策略（支持数字 `N` 多行省略） |
 | `resizable` / `draggable` | `boolean` | 是否允许拖拽调宽 / 表头拖拽调序 |
 | `visible` | `boolean` | 是否隐藏/显示该列（默认 `true`） |
 
 ### 1.1 内置序号列 (`type: "seq"`)
 
-- 仅需配置 `{ id: "seq", type: "seq", title: "#" }` 即可渲染内置序号列，未指定 `title` 时自动回退为 `"#"`，未指定 `width` 时自动采用紧凑宽度 `56px`（且不参与空白弹性拉伸），内容默认居中与等宽数字展示。
+- 仅需配置 `{ type: "seq", title: "#" }` 即可渲染内置序号列，表格会自动为每一列分配内部唯一标识，无需手动填写 `id`。未指定 `title` 时自动回退为 `"#"`，未指定 `width` 时自动采用紧凑宽度 `56px`（且不参与空白弹性拉伸），内容默认居中与等宽数字展示。
 - 序号按当前展示视图的 `dataIndex + (seqStartIndex ?? 1)` 计算；若接入服务端分页，直接传入 `seqStartIndex: (page - 1) * pageSize + 1` 即可跨页连号。
 - 支持自定义 `formatter`（收到 `{ value: seqNum, row, rowIndex }`）、原生 `cellRenderer` 或 Vue `slots.default`，且会自动忽略排序/搜索/粘贴覆盖；在置顶行与表尾汇总行中默认显示空串（若配置了列级 `summary` 则正常输出汇总结果）。
 
 ```ts
 // 后端分页连续序号示例
 {
-  id: "seq",
   type: "seq",
   title: "#",
   fixed: "left",
@@ -47,20 +45,18 @@ UTable 基于 `ColumnModel` 实现单列与超宽表（500+ 列）横向二分�
 ```ts
 const columns: ColumnDef<PersonRow>[] = [
   {
-    id: "grpIdentity",
     title: "核心标识",
     align: "center",
     children: [
-      { id: "id", field: "id", title: "#", width: 58, fixed: "left" },
-      { id: "employeeNo", field: "employeeNo", title: "工号", width: 150, fixed: "left" },
+      { field: "id", title: "#", width: 58, fixed: "left" },
+      { field: "employeeNo", title: "工号", width: 150, fixed: "left" },
     ],
   },
   {
-    id: "grpComp",
     title: "薪酬与激励",
     children: [
-      { id: "baseSalary", field: "baseSalary", title: "基本薪资", width: 130, align: "right" },
-      { id: "bonus", field: "bonus", title: "绩效奖金", width: 130, align: "right" },
+      { field: "baseSalary", title: "基本薪资", width: 130, align: "right" },
+      { field: "bonus", title: "绩效奖金", width: 130, align: "right" },
     ],
   },
 ];

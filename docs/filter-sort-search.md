@@ -8,7 +8,7 @@ UTable 对表头交互做了严格的热区防误触隔离：**点击表头标�
 - 触发 `sort-change` 事件返回 `{ sorts, triggerColId, order }`。
 
 ```ts
-{ id: "monthlySalary", field: "monthlySalary", title: "月薪", width: 140, sortable: true }
+{ field: "monthlySalary", title: "月薪", width: 140, sortable: true }
 ```
 
 ## 2. 仅点图标触发列头筛选 (`filter` + `[data-ut-filter]`)
@@ -38,7 +38,7 @@ const [Table, tableApi] = useTable({
   rowKey: "id",
   remoteFilter: true,
   columns: [
-    { id: "dept", field: "dept", title: "部门", width: 140, filter: { type: "select" }, sortable: true },
+    { field: "dept", title: "部门", width: 140, filter: { type: "select" }, sortable: true },
   ],
   api: (params) => fetchList(params), // 自动收到 { sorts, filters, ... }
 });
@@ -56,6 +56,6 @@ const [Table, tableApi] = useTable({
 
 开启 `search: true` 后，焦点在表格内部按 `Ctrl+F`（或调用 `grid.openSearch(initialQuery?)`）打开右上角悬浮查找条：
 
-- **分片异步检索不卡输入**：针对超过 `2,000` 行的输入自动防抖，超过 `5,000` 行切换为 `SearchModel.searchAsync` 6ms 时间片异步扫描并支持输入中断取消，在 50,000 × 500 宽表下输入关键字依然跟手。
+- **后台分段检索不卡输入**：超过 `2,000` 行时自动防抖，超过 `5,000` 行切换为每次 6ms 的时间片后台分段扫描，输入新关键字会立刻取消旧任务，在 50,000 × 500 大表里打字依然流畅。
 - 支持高亮命中格与当前激活命中格、`Enter` / `Shift+Enter` 上下跳转；支持 **单格替换 (`replaceActive`)** 与 **全表批量替换 (`replaceAll`)**，全部纳入 `Ctrl+Z` 原子撤销栈。
 - 常用 API：`openSearch()`、`closeSearch()`、`find(query, opts)`、`findNext()`、`findPrev()`、`replaceActive(text)`、`replaceAll(text)`。

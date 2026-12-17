@@ -44,7 +44,7 @@ export interface HeaderGroupCell<Row = Record<string, unknown>> {
 }
 
 /** 编译并完成布局计算的列元数据 */
-export interface ResolvedColumn<Row = Record<string, unknown>> {
+export interface LayoutColumn<Row = Record<string, unknown>> {
   /** 列唯一 ID */
   colId: string;
   /** 原始列定义 */
@@ -100,13 +100,13 @@ export class ColumnModel<Row = Record<string, unknown>> {
   private sourceColumns: ColumnDef<Row>[] = [];
   private allLeaves: InternalLeaf<Row>[] = [];
   private leafMap = new Map<string, InternalLeaf<Row>>();
-  private resolvedMap = new Map<string, ResolvedColumn<Row>>();
+  private layoutColMap = new Map<string, LayoutColumn<Row>>();
 
-  private leftCols: ResolvedColumn<Row>[] = [];
-  private centerCols: ResolvedColumn<Row>[] = [];
-  private rightCols: ResolvedColumn<Row>[] = [];
-  private visibleCols: ResolvedColumn<Row>[] = [];
-  private displayCols: ResolvedColumn<Row>[] = [];
+  private leftCols: LayoutColumn<Row>[] = [];
+  private centerCols: LayoutColumn<Row>[] = [];
+  private rightCols: LayoutColumn<Row>[] = [];
+  private visibleCols: LayoutColumn<Row>[] = [];
+  private displayCols: LayoutColumn<Row>[] = [];
 
   private centerPrefixWidths = new Float64Array(1);
   private leftWidth = 0;
@@ -116,6 +116,7 @@ export class ColumnModel<Row = Record<string, unknown>> {
   private lastViewportWidth = 0;
   private headerDepth = 1;
   private fitColumns: boolean;
+  private autoColSeq = 0;
 
   constructor(options?: { fit?: boolean }) {
     this.fitColumns = Boolean(options?.fit);
@@ -131,6 +132,22 @@ export class ColumnModel<Row = Record<string, unknown>> {
     }
   }
 
+  /** 为没有手写 id 的列按 field / type / title 自动推导唯一标识 */
+  private buildUniqueColId(col: ColumnDef<Row>, usedIds: Set<string>): string {
+    const rawBase =
+      (col.field && col.field.trim()) ||
+      col.type ||
+      (col.title && col.title.trim()) ||
+      `col_${this.autoColSeq++}`;
+    let key = rawBase;
+    let suffix = 2;
+    while (usedIds.has(key)) {
+      key = `${rawBase}_${suffix++}`;
+    }
+    usedIds.add(key);
+    return key;
+  }
+
   /**
    * 注入列定义并完成初次布局。
    * @param columns 树形或平铺列定义
@@ -140,7 +157,9 @@ export class ColumnModel<Row = Record<string, unknown>> {
     this.sourceColumns = [...columns];
     this.allLeaves = [];
     this.leafMap.clear();
-    this.collectLeaves(columns, undefined, []);
+    this.autoColSeq = 0;
+    const usedIds = new Set<string>();
+    this.collectLeaves(columns, undefined, [], usedIds);
     this.layout(viewportWidth);
   }
 
@@ -148,30 +167,33 @@ export class ColumnModel<Row = Record<string, unknown>> {
     columns: ColumnDef<Row>[],
     inheritedFixed: "left" | "right" | undefined,
     ancestors: readonly HeaderAncestor<Row>[],
+    usedIds: Set<string>,
   ): void {
     for (let i = 0; i < columns.length; i++) {
       const col = columns[i]!;
       const effectiveFixed = col.fixed ?? inheritedFixed;
       if (col.children && col.children.length > 0) {
         if (col.visible === false) continue;
+        const groupId = this.buildUniqueColId(col, usedIds);
         const nextAncestors: HeaderAncestor<Row>[] = [
           ...ancestors,
           {
-            id: col.id,
+            id: groupId,
             title: col.title,
             titleHelp: col.titleHelp,
             align: col.align,
             def: col,
           },
         ];
-        this.collectLeaves(col.children, effectiveFixed, nextAncestors);
+        this.collectLeaves(col.children, effectiveFixed, nextAncestors, usedIds);
         continue;
       }
 
       const defaultMinW =
         col.type && col.type !== "seq" ? 48 : DEFAULT_MIN_COLUMN_WIDTH;
+      const colId = this.buildUniqueColId(col, usedIds);
       const leaf: InternalLeaf<Row> = {
-        colId: col.id,
+        colId,
         def: effectiveFixed && col.fixed !== effectiveFixed ? { ...col, fixed: effectiveFixed } : col,
         minWidth: col.minWidth ?? defaultMinW,
         flex: col.flex ?? 1,
@@ -188,7 +210,7 @@ export class ColumnModel<Row = Record<string, unknown>> {
    */
   layout(viewportWidth: number): void {
     this.lastViewportWidth = Math.max(0, viewportWidth);
-    this.resolvedMap.clear();
+    this.layoutColMap.clear();
     this.leftCols = [];
     this.centerCols = [];
     this.rightCols = [];
@@ -298,7 +320,7 @@ export class ColumnModel<Row = Record<string, unknown>> {
       const configuredFixed = configuredFixedList[i] ?? null;
       const effectiveFixed = degradeFixed ? null : configuredFixed;
       const explicitWidth = leaf.widthOverride ?? leaf.def.width;
-      const resolved: ResolvedColumn<Row> = {
+      const layoutCol: LayoutColumn<Row> = {
         colId: leaf.colId,
         def: leaf.def,
         width: baseWidths[i] ?? DEFAULT_COLUMN_WIDTH,
@@ -311,15 +333,15 @@ export class ColumnModel<Row = Record<string, unknown>> {
         centerIndex: -1,
         headerAncestors: leaf.headerAncestors,
       };
-      this.resolvedMap.set(resolved.colId, resolved);
-      this.visibleCols.push(resolved);
+      this.layoutColMap.set(layoutCol.colId, layoutCol);
+      this.visibleCols.push(layoutCol);
       if (effectiveFixed === "left") {
-        this.leftCols.push(resolved);
+        this.leftCols.push(layoutCol);
       } else if (effectiveFixed === "right") {
-        this.rightCols.push(resolved);
+        this.rightCols.push(layoutCol);
       } else {
-        resolved.centerIndex = this.centerCols.length;
-        this.centerCols.push(resolved);
+        layoutCol.centerIndex = this.centerCols.length;
+        this.centerCols.push(layoutCol);
       }
     }
 
@@ -541,7 +563,7 @@ export class ColumnModel<Row = Record<string, unknown>> {
     const nextWidth = Math.max(leaf.minWidth, Math.round(width));
     leaf.widthOverride = nextWidth;
     this.layout(this.lastViewportWidth);
-    return this.resolvedMap.get(colId)?.width ?? nextWidth;
+    return this.layoutColMap.get(colId)?.width ?? nextWidth;
   }
 
   /**
@@ -549,7 +571,7 @@ export class ColumnModel<Row = Record<string, unknown>> {
    * @param colId 目标列 ID
    */
   getColumnOffset(colId: string): number | null {
-    const col = this.resolvedMap.get(colId);
+    const col = this.layoutColMap.get(colId);
     if (!col) return null;
     if (col.fixed === "left") return col.stickyOffset;
     if (col.fixed === "right") {
@@ -559,27 +581,27 @@ export class ColumnModel<Row = Record<string, unknown>> {
   }
 
   /** 获取当前左固定列列表 */
-  getLeftColumns(): readonly ResolvedColumn<Row>[] {
+  getLeftColumns(): readonly LayoutColumn<Row>[] {
     return this.leftCols;
   }
 
   /** 获取当前中间非固定列列表 */
-  getCenterColumns(): readonly ResolvedColumn<Row>[] {
+  getCenterColumns(): readonly LayoutColumn<Row>[] {
     return this.centerCols;
   }
 
   /** 获取当前右固定列列表 */
-  getRightColumns(): readonly ResolvedColumn<Row>[] {
+  getRightColumns(): readonly LayoutColumn<Row>[] {
     return this.rightCols;
   }
 
   /** 获取全部可见叶子列列表 */
-  getVisibleColumns(): readonly ResolvedColumn<Row>[] {
+  getVisibleColumns(): readonly LayoutColumn<Row>[] {
     return this.visibleCols;
   }
 
   /** 获取按实际视觉顺序排列的可见列列表（左固定 -> 中间 -> 右固定） */
-  getDisplayColumns(): readonly ResolvedColumn<Row>[] {
+  getDisplayColumns(): readonly LayoutColumn<Row>[] {
     return this.displayCols;
   }
 
@@ -628,8 +650,8 @@ export class ColumnModel<Row = Record<string, unknown>> {
   }
 
   /** 按 ID 查询已解析列信息 */
-  getColumn(colId: string): ResolvedColumn<Row> | undefined {
-    return this.resolvedMap.get(colId);
+  getColumn(colId: string): LayoutColumn<Row> | undefined {
+    return this.layoutColMap.get(colId);
   }
 
   /** 获取原始列定义 */
@@ -660,13 +682,13 @@ export class ColumnModel<Row = Record<string, unknown>> {
   /** 导出当前列状态快照 */
   getColumnState(): ColumnStateSnapshot[] {
     return this.allLeaves.map((leaf, order) => {
-      const resolved = this.resolvedMap.get(leaf.colId);
+      const layoutCol = this.layoutColMap.get(leaf.colId);
       const visible = leaf.visibleOverride ?? leaf.def.visible ?? true;
       const fixed =
         leaf.fixedOverride !== undefined ? leaf.fixedOverride : (leaf.def.fixed ?? null);
       return {
         id: leaf.colId,
-        width: resolved?.width ?? leaf.widthOverride ?? leaf.def.width,
+        width: layoutCol?.width ?? leaf.widthOverride ?? leaf.def.width,
         visible,
         fixed,
         order,

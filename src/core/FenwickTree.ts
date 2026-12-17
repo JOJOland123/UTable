@@ -1,8 +1,8 @@
 import { isBoolean } from "./utils";
 
 /**
- * 基于树状数组（Fenwick Tree）的 O(log N) 动态行高前缀和索引。
- * 用于在数万行不固定行高下实现微秒级的行坐标定位与高度更新。
+ * 动态行高累计位置计算器：
+ * 用于在数万行不固定行高下快速算出任意行的纵向起始坐标与更新总高度。
  */
 export class FenwickTree {
   private count = 0;

@@ -8,7 +8,7 @@ import {
   type GridInstance,
   type GridTheme,
   type OverflowMode,
-  type ResolvedColumn,
+  type LayoutColumn,
   type RowKey,
 } from "../core";
 import {
@@ -25,7 +25,7 @@ export interface CellTooltipControllerOptions<Row> {
   getGlobalShowOverflow: () => OverflowMode | undefined;
   getGlobalShowHeaderOverflow: () => OverflowMode | undefined;
   getPopupLayerOptions: () => PopupLayerOptions;
-  getColumn: (colId: string) => ResolvedColumn<Row> | undefined;
+  getColumn: (colId: string) => LayoutColumn<Row> | undefined;
   getRowContext: (
     anchor: HTMLElement,
   ) => { row: Row; rowKey: RowKey; rowIndex: number } | null;
@@ -225,7 +225,7 @@ export class CellTooltipController<Row = Record<string, unknown>> {
 
   private finalizeTarget(
     anchor: HTMLElement,
-    col: ResolvedColumn<Row>,
+    col: LayoutColumn<Row>,
     params: CellTooltipRenderParams<Row>,
     settings: TooltipSettings<Row>,
     hasDomAttr: boolean,

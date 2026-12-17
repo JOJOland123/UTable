@@ -12,7 +12,7 @@ import type { CustomMountAdapter } from "../core";
 
 export type { CustomMountAdapter } from "../core";
 
-/** Vue 胶水层挂载工厂参数 */
+/** Vue 挂载适配器创建参数 */
 export interface VueAdapterFactoryOptions<TParams = unknown> {
   /** 挂载及参数更新时的渲染回调 */
   render: (container: HTMLElement, params: TParams) => void;
@@ -21,7 +21,7 @@ export interface VueAdapterFactoryOptions<TParams = unknown> {
 }
 
 /**
- * 创建框架无关的 CustomMountAdapter 桥接。
+ * 创建给内核调用的 Vue 视图挂载器。
  * @param options 挂载与清理回调
  */
 export function createVueMountAdapter<TParams = unknown>(
@@ -191,7 +191,7 @@ export function createVuePortalPool(): VuePortalPool {
   };
 }
 
-/** 独立响应式 Portal 渲染层：将某类 Portal 池（如 Tooltip 与表体插槽）隔离开，互不触发整表重 Diff */
+/** 独立响应式渲染层：把不同区域的 Vue 插槽（如表体与 Tooltip）分开更新，互不干扰 */
 export const VuePortalLayer = defineComponent({
   name: "UTablePortalLayer",
   props: {

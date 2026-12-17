@@ -111,7 +111,7 @@ export class ValidationModel<Row = Record<string, unknown>> {
     if (isFunction(validator)) {
       const res = validator(row, rowIndex);
       if (res instanceof Promise) {
-        return res.then((resolved) => normalizeRowErrors(resolved));
+        return res.then((rawErrors) => normalizeRowErrors(rawErrors));
       }
       return normalizeRowErrors(res);
     }
@@ -188,8 +188,8 @@ export class ValidationModel<Row = Record<string, unknown>> {
       const rawResult = this.runRowValidator(row, i);
       if (rawResult instanceof Promise) {
         asyncTasks.push(
-          rawResult.then((resolved) => {
-            if (this.applyRowResult(rowKey, resolved)) {
+          rawResult.then((rawErrors) => {
+            if (this.applyRowResult(rowKey, rawErrors)) {
               changedKeys.push(rowKey);
             }
           }),
@@ -227,12 +227,12 @@ export class ValidationModel<Row = Record<string, unknown>> {
    * 按行序定位首个存在错误的单元格位置（匹配 `col.field` 或 `col.fields`），供 `scrollToCell` 跳转。
    * @param rows 当前数据行列表
    * @param getRowKey 行主键提取函数
-   * @param columns 当前叶子列定义列表
+   * @param columns 当前列定义列表或已解析列对象列表
    */
   findFirstError(
     rows: readonly Row[],
     getRowKey: (row: Row, index: number) => RowKey,
-    columns: readonly ColumnDef<Row>[],
+    columns: readonly (ColumnDef<Row> | { colId: string; def: ColumnDef<Row> })[],
   ): ValidationErrorLocation | null {
     if (this.errorMap.size === 0) return null;
 
@@ -248,9 +248,11 @@ export class ValidationModel<Row = Record<string, unknown>> {
 
       let matchedColId: string | null = null;
       for (let c = 0; c < columns.length; c++) {
-        const col = columns[c]!;
-        if (col.field === firstField || col.fields?.includes(firstField)) {
-          matchedColId = col.id;
+        const entry = columns[c]!;
+        const def = "def" in entry ? entry.def : entry;
+        if (def.field === firstField || def.fields?.includes(firstField)) {
+          matchedColId =
+            "colId" in entry ? entry.colId : def.field || def.type || def.title || null;
           break;
         }
       }
