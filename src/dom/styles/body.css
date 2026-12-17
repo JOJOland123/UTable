@@ -1,0 +1,647 @@
+/* 表体虚拟画布：物理裁剪越界行（clip 不支持的旧内核自动回退至 hidden） */
+.ut-body {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  overflow: clip;
+}
+
+/* 单行 DOM：严禁设置 contain: layout（否则破坏内部 sticky 固定列）；不加全局 will-change 避免过多 GPU 合成层 */
+.ut-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: stretch;
+  min-height: var(--ut-row-min-height);
+  background-color: var(--ut-bg);
+  border-bottom: 1px solid var(--ut-row-border-color);
+  contain: style;
+  transition: background-color 0.08s ease;
+}
+
+.ut-row--stripe {
+  background-color: var(--ut-row-stripe-bg);
+}
+
+.ut-root.ut-hover-row .ut-row:hover {
+  background-color: var(--ut-row-hover-bg);
+}
+
+.ut-row.is-selected,
+.ut-row.is-radio-selected {
+  background-color: var(--ut-row-selected-bg);
+}
+
+.ut-root.ut-hover-row .ut-row.is-selected:hover,
+.ut-root.ut-hover-row .ut-row.is-radio-selected:hover {
+  background-color: var(--ut-row-selected-hover-bg);
+}
+
+.ut-row.is-current {
+  background-color: var(--ut-row-current-bg);
+}
+
+.ut-row.is-selected .ut-row-fixed-left > .ut-cell:first-child,
+.ut-row.is-radio-selected .ut-row-fixed-left > .ut-cell:first-child,
+.ut-row.is-current .ut-row-fixed-left > .ut-cell:first-child,
+.ut-row.is-selected > .ut-cell:first-child,
+.ut-row.is-radio-selected > .ut-cell:first-child,
+.ut-row.is-current > .ut-cell:first-child {
+  box-shadow: inset 3px 0 0 var(--ut-primary-color);
+}
+
+.ut-cell.ut-cell--selector,
+.ut-header-cell.ut-header-cell--selector {
+  padding: 0;
+}
+
+.ut-cell.ut-cell--seq {
+  color: var(--ut-muted-color);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.ut-cell.ut-cell--selector-slot {
+  padding: 0 10px;
+  gap: 7px;
+  justify-content: flex-start;
+}
+
+.ut-cell.ut-cell--selector-slot .ut-selector-hit {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.ut-selector-slot {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ut-selector-hit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.ut-selector-hit.is-disabled {
+  cursor: not-allowed;
+}
+
+/* Quartz 定制 SVG Mask 复选框 & 单选框：跨端零差异、带柔和过渡与无障碍焦点环 */
+.ut-checkbox-input,
+.ut-radio-input {
+  box-sizing: border-box;
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid rgba(24, 29, 31, 0.3);
+  background-color: #ffffff;
+  cursor: pointer;
+  vertical-align: middle;
+  transition:
+    border-color 0.14s ease,
+    border-width 0.14s cubic-bezier(0.2, 0, 0, 1),
+    background-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.ut-checkbox-input {
+  border-radius: 4px;
+}
+
+.ut-radio-input {
+  position: relative;
+  border-radius: 50%;
+}
+
+.ut-radio-input::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--ut-primary-color);
+  transform: scale(0);
+  transition: transform 0.14s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ut-checkbox-input::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background-color: #ffffff;
+  -webkit-mask: var(--ut-cb-icon, var(--ut-icon-check)) no-repeat center / contain;
+  mask: var(--ut-cb-icon, var(--ut-icon-check)) no-repeat center / contain;
+  scale: 0;
+  transition: scale 0.12s ease;
+}
+
+.ut-checkbox-input:checked {
+  --ut-cb-icon: var(--ut-icon-check);
+  border-color: var(--ut-primary-color);
+  background-color: var(--ut-primary-color);
+}
+
+.ut-checkbox-input:indeterminate {
+  --ut-cb-icon: var(--ut-icon-dash);
+  border-color: var(--ut-primary-color);
+  background-color: var(--ut-primary-color);
+}
+
+.ut-checkbox-input:checked::before,
+.ut-checkbox-input:indeterminate::before {
+  scale: 1;
+}
+
+.ut-radio-input:checked {
+  border-color: var(--ut-primary-color);
+  background-color: #ffffff;
+}
+
+.ut-radio-input:checked::before {
+  transform: scale(1);
+}
+
+.ut-selector-hit:not(.is-disabled):hover .ut-checkbox-input:not(:disabled),
+.ut-selector-hit:not(.is-disabled):hover .ut-radio-input:not(:disabled),
+.ut-checkbox-input:not(:disabled):hover,
+.ut-radio-input:not(:disabled):hover {
+  border-color: var(--ut-primary-color);
+  box-shadow: 0 0 0 2px rgba(33, 150, 243, 0.12);
+}
+
+.ut-checkbox-input:focus-visible,
+.ut-radio-input:focus-visible {
+  outline: 2px solid var(--ut-primary-color);
+  outline-offset: 2px;
+}
+
+.ut-checkbox-input:disabled,
+.ut-radio-input:disabled {
+  cursor: not-allowed;
+  background-color: #f1f5f9;
+  border-color: rgba(148, 163, 184, 0.55);
+  box-shadow: none;
+  opacity: 1;
+}
+
+.ut-checkbox-input:disabled:checked,
+.ut-checkbox-input:disabled:indeterminate {
+  background-color: #e2e8f0;
+  border-color: #cbd5e1;
+}
+
+.ut-checkbox-input:disabled:checked::before,
+.ut-checkbox-input:disabled:indeterminate::before {
+  background-color: #94a3b8;
+}
+
+.ut-radio-input:disabled:checked {
+  background-color: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.ut-radio-input:disabled:checked::before {
+  background-color: #94a3b8;
+}
+
+.ut-x-spacer {
+  flex: 0 0 0px;
+  pointer-events: none;
+}
+
+.ut-cell {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: var(--ut-cell-padding-y) var(--ut-cell-padding-x);
+  background-color: inherit;
+  border-right: 1px solid var(--ut-col-border-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ut-cell:not(.ut-cell--selector):focus-within {
+  box-shadow: inset 0 0 0 2px rgba(33, 150, 243, 0.55);
+}
+
+/* 树形缩进前缀与折叠展开箭头 */
+.ut-tree-prefix {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-right: 4px;
+}
+
+.ut-tree-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ut-secondary-color);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.ut-tree-toggle:hover {
+  background-color: rgba(24, 29, 31, 0.06);
+  color: var(--ut-text-color);
+}
+
+.ut-tree-chevron {
+  transition: transform 0.14s ease;
+}
+
+.ut-tree-toggle.is-expanded .ut-tree-chevron {
+  transform: rotate(90deg);
+}
+
+.ut-tree-leaf-spacer {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+}
+
+.ut-cell-content {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ut-cell--text {
+  display: block;
+  align-content: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ut-cell-text {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Excel 风格单元格框选矩形区与复制脉冲动画 */
+.ut-root.is-range-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: cell;
+}
+
+.ut-cell.is-in-range {
+  background-color: #e6f3fe;
+  user-select: none;
+  --ut-rt: 0 0 0 0 transparent;
+  --ut-rr: 0 0 0 0 transparent;
+  --ut-rb: 0 0 0 0 transparent;
+  --ut-rl: 0 0 0 0 transparent;
+  box-shadow: var(--ut-rt), var(--ut-rr), var(--ut-rb), var(--ut-rl);
+}
+
+@supports (color: color-mix(in oklab, white, black)) {
+  .ut-cell.is-in-range {
+    background-color: color-mix(in oklab, var(--ut-primary-color) 11%, var(--ut-bg));
+  }
+}
+
+.ut-cell.is-range-top {
+  --ut-rt: inset 0 2px 0 0 var(--ut-primary-color);
+}
+
+.ut-cell.is-range-right {
+  --ut-rr: inset -2px 0 0 0 var(--ut-primary-color);
+}
+
+.ut-cell.is-range-bottom {
+  --ut-rb: inset 0 -2px 0 0 var(--ut-primary-color);
+}
+
+.ut-cell.is-range-left {
+  --ut-rl: inset 2px 0 0 0 var(--ut-primary-color);
+}
+
+.ut-cell.is-range-focus {
+  background-color: var(--ut-bg);
+  box-shadow:
+    var(--ut-rt, 0 0 0 0 transparent),
+    var(--ut-rr, 0 0 0 0 transparent),
+    var(--ut-rb, 0 0 0 0 transparent),
+    var(--ut-rl, 0 0 0 0 transparent),
+    inset 0 0 0 1px rgba(33, 150, 243, 0.35);
+}
+
+/* 全表字段级校验标红与多表单精确高亮 */
+.ut-cell.is-invalid {
+  position: relative;
+  background-color: rgba(239, 68, 68, 0.055);
+  box-shadow: inset 0 0 0 1px rgba(220, 38, 38, 0.45);
+}
+
+.ut-cell.is-invalid::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 7px 7px 0;
+  border-color: transparent #dc2626 transparent transparent;
+  pointer-events: none;
+}
+
+.is-field-invalid {
+  border-color: #dc2626 !important;
+  background-color: #fef2f2 !important;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.14) !important;
+}
+
+/* 展开按钮、通栏附属行与置顶/表尾汇总行 */
+.ut-expand-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ut-secondary-color);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.ut-expand-toggle:hover {
+  background-color: rgba(24, 29, 31, 0.06);
+  color: var(--ut-primary-color);
+}
+
+.ut-expand-toggle.is-expanded .ut-tree-chevron {
+  transform: rotate(90deg);
+}
+
+.ut-row--full-width {
+  min-height: 0;
+  min-width: var(--ut-viewport-w, 100%);
+  background-color: #f9fbfd;
+  border-bottom: 1px solid var(--ut-row-border-color);
+}
+
+.ut-row--expand {
+  background-color: #f7faff;
+}
+
+.ut-full-width-viewport {
+  position: sticky;
+  left: 0;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: var(--ut-viewport-w, 100%);
+  max-width: var(--ut-viewport-w, 100%);
+  min-height: 100%;
+  box-sizing: border-box;
+}
+
+.ut-pinned-top {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 14;
+  background-color: var(--ut-bg);
+  border-bottom: 1px solid var(--ut-row-border-color);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.ut-pinned-bottom {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 14;
+  background-color: var(--ut-bg);
+  border-top: 1px solid var(--ut-row-border-color);
+  box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.05);
+}
+
+.ut-pinned-top > .ut-row:last-child,
+.ut-pinned-bottom > .ut-row:last-child {
+  border-bottom: none;
+}
+
+.ut-row--pinned {
+  position: relative;
+  top: auto;
+  left: auto;
+  min-height: 36px;
+  background-color: #fbfcfd;
+}
+
+.ut-row--summary {
+  background-color: #f4f7fb;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border-bottom: none;
+}
+
+.ut-cell.is-copied-flash {
+  animation: ut-copy-pulse 0.28s ease;
+}
+
+@keyframes ut-copy-pulse {
+  0% {
+    background-color: rgba(33, 150, 243, 0.28);
+  }
+  100% {
+    background-color: #e6f3fe;
+  }
+}
+
+/* 非固定中间格可安全启用 layout + style 重排隔离 */
+.ut-cell--center {
+  contain: layout style;
+}
+
+.ut-cell--wrap {
+  white-space: normal;
+  word-break: break-word;
+  align-items: flex-start;
+}
+
+.ut-cell--wrap .ut-cell-content,
+.ut-cell--wrap .ut-cell-text {
+  white-space: normal;
+  word-break: break-word;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.ut-cell--clamp .ut-cell-content {
+  white-space: normal;
+  word-break: break-word;
+}
+
+.ut-cell--clamp .ut-cell-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--ut-line-clamp, 2);
+  line-clamp: var(--ut-line-clamp, 2);
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.ut-cell.is-align-center,
+.ut-header-cell.is-align-center {
+  justify-content: center;
+  text-align: center;
+}
+
+.ut-cell.is-align-center .ut-cell-text {
+  text-align: center;
+}
+
+.ut-cell.is-align-right,
+.ut-header-cell.is-align-right {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.ut-cell.is-align-right .ut-cell-text {
+  text-align: right;
+}
+
+/* 边框与卡片间距变体 */
+.ut-root.ut-border-inner {
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.ut-root.ut-border-outer .ut-cell,
+.ut-root.ut-border-outer .ut-header-cell,
+.ut-root.ut-border-none .ut-cell,
+.ut-root.ut-border-none .ut-header-cell {
+  border-right: none;
+}
+
+.ut-root.ut-border-outer .ut-row,
+.ut-root.ut-border-none .ut-row {
+  border-bottom: none;
+}
+
+.ut-root.ut-has-row-gap .ut-body {
+  background-color: #f4f6f8;
+}
+
+.ut-root.ut-has-row-gap .ut-row {
+  border-top: 1px solid var(--ut-row-border-color);
+}
+
+/* 左右 sticky 固定列分组容器（每行仅 2 个 sticky 节点，大幅降低浏览器粘性约束开销） */
+.ut-row-fixed-left,
+.ut-row-fixed-right,
+.ut-header-fixed-left,
+.ut-header-fixed-right {
+  position: sticky;
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  background-color: inherit;
+}
+
+.ut-row-fixed-left,
+.ut-header-fixed-left {
+  left: 0;
+}
+
+.ut-row-fixed-right,
+.ut-header-fixed-right {
+  right: 0;
+}
+
+.ut-row-fixed-left,
+.ut-row-fixed-right {
+  z-index: var(--ut-z-sticky-col);
+}
+
+.ut-header-fixed-left,
+.ut-header-fixed-right {
+  z-index: var(--ut-z-header-corner);
+  background-color: var(--ut-header-bg);
+}
+
+.ut-cell.is-fixed-left-last,
+.ut-header-cell.is-fixed-left-last,
+.ut-header-group-cell.is-left-zone-last {
+  border-right: 1px solid var(--ut-col-border-color);
+}
+
+.ut-cell.is-fixed-right-first,
+.ut-header-cell.is-fixed-right-first,
+.ut-header-group-cell.is-right-zone-first {
+  border-left: 1px solid var(--ut-col-border-color);
+}
+
+.ut-cell.is-fixed-right:last-child,
+.ut-header-cell.is-fixed-right:last-child {
+  border-right: none;
+}
+
+.ut-cell.is-before-fixed-right,
+.ut-header-cell.is-before-fixed-right,
+.ut-header-group-cell.is-zone-last {
+  border-right: none;
+}
+
+.ut-root.is-scrolled-left .ut-row-fixed-left,
+.ut-root.is-scrolled-left .ut-header-fixed-left {
+  box-shadow: 6px 0 10px -4px rgba(24, 29, 31, 0.08);
+}
+
+.ut-root.is-scrolled-right .ut-row-fixed-right,
+.ut-root.is-scrolled-right .ut-header-fixed-right {
+  box-shadow: -6px 0 10px -4px rgba(24, 29, 31, 0.08);
+}
+
+.ut-root.is-scrolled-left .ut-cell.is-fixed-left-last,
+.ut-root.is-scrolled-left .ut-header-cell.is-fixed-left-last,
+.ut-root.is-scrolled-left .ut-header-group-cell.is-left-zone-last,
+.ut-root.is-scrolled-left .ut-span-cell.is-fixed-left-last {
+  border-right-color: var(--ut-border-color);
+}
+
+.ut-root.is-scrolled-right .ut-cell.is-fixed-right-first,
+.ut-root.is-scrolled-right .ut-header-cell.is-fixed-right-first,
+.ut-root.is-scrolled-right .ut-header-group-cell.is-right-zone-first,
+.ut-root.is-scrolled-right .ut-span-cell.is-fixed-right-first {
+  border-left-color: var(--ut-border-color);
+}
+

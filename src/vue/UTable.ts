@@ -567,123 +567,68 @@ export const UTable = defineComponent({
       },
     );
 
+    // 收拢 15 项配置 props 为单个批量监听，父组件同时切换多个外观/布局 prop 时在同一微任务内按需局部更新
     watch(
-      () => props.theme,
-      (nextTheme) => {
-        if (!grid || !nextTheme) return;
-        grid.setTheme(nextTheme);
-      },
-    );
-
-    watch(
-      () => props.density,
-      (nextDensity) => {
-        if (!grid || !nextDensity) return;
-        grid.setDensity(nextDensity);
-      },
-    );
-
-    watch(
-      () => props.themeTokens,
-      (nextTokens) => {
+      () =>
+        [
+          props.theme,
+          props.density,
+          props.themeTokens,
+          props.height,
+          props.showHeader,
+          props.showOverflow,
+          props.showHeaderOverflow,
+          props.stripe,
+          props.border,
+          props.highlightCrosshair,
+          props.scrollbarXPosition,
+          props.grouping,
+          props.locale,
+          props.pinnedTopRows,
+          props.pinnedBottomRows,
+        ] as const,
+      (next, prev) => {
         if (!grid) return;
-        grid.setThemeTokens(nextTokens ?? null);
-      },
-    );
-
-    watch(
-      () => props.height,
-      (nextHeight) => {
-        if (!grid) return;
-        grid.setHeight(nextHeight);
-      },
-    );
-
-    watch(
-      () => props.showHeader,
-      (nextShowHeader) => {
-        if (!grid || nextShowHeader === undefined) return;
-        grid.setShowHeader(nextShowHeader);
-      },
-    );
-
-    watch(
-      () => props.showOverflow,
-      (nextOverflow) => {
-        if (!grid) return;
-        grid.setShowOverflow(nextOverflow);
-      },
-    );
-
-    watch(
-      () => props.showHeaderOverflow,
-      (nextHeaderOverflow) => {
-        if (!grid) return;
-        grid.setShowHeaderOverflow(nextHeaderOverflow);
-      },
-    );
-
-    watch(
-      () => props.stripe,
-      (nextStripe) => {
-        if (!grid || nextStripe === undefined) return;
-        grid.setStripe(nextStripe);
-      },
-    );
-
-    watch(
-      () => props.border,
-      (nextBorder) => {
-        if (!grid || !nextBorder) return;
-        grid.setBorder(nextBorder);
-      },
-    );
-
-    watch(
-      () => props.highlightCrosshair,
-      (nextCrosshair) => {
-        if (!grid || nextCrosshair === undefined) return;
-        grid.setHighlightCrosshair(nextCrosshair);
-      },
-    );
-
-    watch(
-      () => props.scrollbarXPosition,
-      (nextPos) => {
-        if (!grid || !nextPos) return;
-        grid.setScrollbarXPosition(nextPos);
-      },
-    );
-
-    watch(
-      () => props.grouping,
-      (nextGrouping) => {
-        if (!grid) return;
-        grid.setGrouping(nextGrouping ?? null);
-      },
-    );
-
-    watch(
-      () => props.locale,
-      (nextLocale) => {
-        if (!grid || !nextLocale) return;
-        grid.setLocale(nextLocale);
-      },
-    );
-
-    watch(
-      () => props.pinnedTopRows,
-      (rows) => {
-        if (!grid || rows === undefined) return;
-        grid.setPinnedTopRows(rows);
-      },
-    );
-
-    watch(
-      () => props.pinnedBottomRows,
-      (rows) => {
-        if (!grid || rows === undefined) return;
-        grid.setPinnedBottomRows(rows);
+        const [
+          theme,
+          density,
+          themeTokens,
+          height,
+          showHeader,
+          showOverflow,
+          showHeaderOverflow,
+          stripe,
+          border,
+          highlightCrosshair,
+          scrollbarXPosition,
+          grouping,
+          locale,
+          pinnedTopRows,
+          pinnedBottomRows,
+        ] = next;
+        if (theme !== prev[0] && theme) grid.setTheme(theme);
+        if (density !== prev[1] && density) grid.setDensity(density);
+        if (themeTokens !== prev[2]) grid.setThemeTokens(themeTokens ?? null);
+        if (height !== prev[3]) grid.setHeight(height);
+        if (showHeader !== prev[4] && showHeader !== undefined) grid.setShowHeader(showHeader);
+        if (showOverflow !== prev[5]) grid.setShowOverflow(showOverflow);
+        if (showHeaderOverflow !== prev[6]) grid.setShowHeaderOverflow(showHeaderOverflow);
+        if (stripe !== prev[7] && stripe !== undefined) grid.setStripe(stripe);
+        if (border !== prev[8] && border) grid.setBorder(border);
+        if (highlightCrosshair !== prev[9] && highlightCrosshair !== undefined) {
+          grid.setHighlightCrosshair(highlightCrosshair);
+        }
+        if (scrollbarXPosition !== prev[10] && scrollbarXPosition) {
+          grid.setScrollbarXPosition(scrollbarXPosition);
+        }
+        if (grouping !== prev[11]) grid.setGrouping(grouping ?? null);
+        if (locale !== prev[12] && locale) grid.setLocale(locale);
+        if (pinnedTopRows !== prev[13] && pinnedTopRows !== undefined) {
+          grid.setPinnedTopRows(pinnedTopRows);
+        }
+        if (pinnedBottomRows !== prev[14] && pinnedBottomRows !== undefined) {
+          grid.setPinnedBottomRows(pinnedBottomRows);
+        }
       },
     );
 

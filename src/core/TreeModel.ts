@@ -1,4 +1,5 @@
 import type { RowKey, TreeConfig, TreeRowMeta } from "./types";
+import { isArray } from "./utils";
 
 /** 树形展平结果 */
 export interface TreeRebuildResult<Row> {
@@ -79,7 +80,7 @@ export class TreeModel<Row = Record<string, unknown>> {
 
   private getChildren(node: Row): readonly Row[] {
     const raw = (node as Record<string, unknown>)[this.childrenField];
-    return Array.isArray(raw) ? (raw as Row[]) : [];
+    return isArray(raw) ? (raw as Row[]) : [];
   }
 
   /**

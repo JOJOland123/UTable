@@ -1,4 +1,4 @@
-import { clamp, getValueByPath, isFunction, isNumber, isObject, isRowKey } from "../core";
+import { clamp, getValueByPath, isArray, isFunction, isNumber, isObject, isRowKey } from "../core";
 import type {
   CellTooltipConfig,
   ClipboardConfig,
@@ -513,7 +513,7 @@ export function moveTreeSourceRow<Row>(
         return true;
       }
       const kids = (node as Record<string, unknown>)[childrenField];
-      if (Array.isArray(kids) && detachNode(kids as Row[])) {
+      if (isArray(kids) && detachNode(kids as Row[])) {
         return true;
       }
     }
@@ -527,7 +527,7 @@ export function moveTreeSourceRow<Row>(
       if (getRowKey(node, i) === targetKey) {
         if (position === "inside") {
           const obj = node as Record<string, unknown>;
-          if (!Array.isArray(obj[childrenField])) {
+          if (!isArray(obj[childrenField])) {
             obj[childrenField] = [];
           }
           (obj[childrenField] as Row[]).push(detached);
@@ -538,7 +538,7 @@ export function moveTreeSourceRow<Row>(
         return true;
       }
       const kids = (node as Record<string, unknown>)[childrenField];
-      if (Array.isArray(kids) && insertNode(kids as Row[])) {
+      if (isArray(kids) && insertNode(kids as Row[])) {
         return true;
       }
     }

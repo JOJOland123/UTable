@@ -8,6 +8,7 @@ import type {
   FieldChange,
   HistoryFieldChange,
   HistoryModel,
+  LayoutColumn,
   RowKey,
 } from "../core";
 import type { RowPool } from "./RowPool";
@@ -19,6 +20,11 @@ export interface GridClipboardOptions<Row> {
   columnModel: ColumnModel<Row>;
   rowPool: RowPool<Row>;
   getSpanCellElement?: (rowKey: RowKey, colId: string) => HTMLElement | null;
+  isMergedHiddenCell?: (
+    renderIndex: number,
+    col: LayoutColumn<Row>,
+    displayColIndex: number,
+  ) => boolean;
   historyModel: HistoryModel;
   getClipboardConfig: () => ClipboardConfig<Row>;
   getNormalizedRangeBounds: () => {
@@ -76,10 +82,12 @@ export class GridClipboard<Row> {
     const clipboardCfg = this.opts.getClipboardConfig();
     const displayCols = this.opts.columnModel.getDisplayColumns();
     const selectedCols: typeof displayCols[number][] = [];
+    const selectedColIndices: number[] = [];
     for (let c = bounds.minCol; c <= bounds.maxCol; c++) {
       const col = displayCols[c];
       if (!col || isUtilityColumn(col)) continue;
       selectedCols.push(col);
+      selectedColIndices.push(c);
     }
 
     const matrix: string[][] = [];
@@ -90,6 +98,7 @@ export class GridClipboard<Row> {
       );
     }
 
+    const isMultiCellRange = bounds.minRow !== bounds.maxRow || bounds.minCol !== bounds.maxCol;
     let dataRowCount = 0;
     for (let r = bounds.minRow; r <= bounds.maxRow; r++) {
       const item = this.opts.getDataAtRenderIndex(r);
@@ -99,6 +108,13 @@ export class GridClipboard<Row> {
       const cells: string[] = [];
       for (let c = 0; c < selectedCols.length; c++) {
         const col = selectedCols[c]!;
+        if (
+          isMultiCellRange &&
+          this.opts.isMergedHiddenCell?.(r, col, selectedColIndices[c]!)
+        ) {
+          cells.push("");
+          continue;
+        }
         const rawVal = col.def.field ? getValueByPath(row, col.def.field) : undefined;
         const cellEl =
           this.opts.getSpanCellElement?.(rowKey, col.colId) ??

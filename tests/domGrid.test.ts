@@ -963,6 +963,169 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(nameCell.classList.contains("is-in-range")).toBe(true);
     expect(mergedCell.classList.contains("is-in-range")).toBe(true);
     expect(salaryCell.classList.contains("is-in-range")).toBe(true);
+
+    // 4. 跨合并区多格复制去重：仅主格输出文本，被合并遮罩格输出空字符串
+    const multiTsv = await grid.copySelection();
+    expect(multiTsv).toBe("张三\t研发中心 - 基础架构组\t\t18000\n李四\t\t\t20000");
+  });
+
+  it("supports click events, contextMenu, validation/search highlights, and >35-row lookback on merged cells", async () => {
+    const container = createContainer();
+    container.style.height = "220px";
+    const rows = Array.from({ length: 45 }, (_, i) => ({
+      id: i + 1,
+      group: "超大分组",
+      name: i === 0 ? "" : `成员-${i + 1}`,
+    }));
+    const rowClicks: number[] = [];
+    const cellClicks: string[] = [];
+    let ctxRowKey: unknown = null;
+
+    const grid = createGrid<(typeof rows)[number]>(container, {
+      columns: [
+        { field: "group", title: "分组", width: 120 },
+        { field: "name", title: "成员", width: 140 },
+      ],
+      data: rows,
+      rowHeight: 36,
+      height: 220,
+      getRowKey: (r) => r.id,
+      highlightCurrentRow: true,
+      search: true,
+      spanMethod: ({ rowIndex, colId }) => {
+        if (colId === "group") {
+          return rowIndex === 0 ? { rowspan: 40, colspan: 1 } : rowIndex < 40 ? { rowspan: 0, colspan: 0 } : undefined;
+        }
+        return undefined;
+      },
+      rowSchema: (row) => {
+        const errs: Record<string, string> = {};
+        if (!row.name) errs.group = "需要成员";
+        return errs;
+      },
+      contextMenu: {
+        items: (ctx, defaults) => {
+          ctxRowKey = ctx.rowKey;
+          return defaults;
+        },
+      },
+    });
+    grid.on("row-click", ({ rowIndex }) => rowClicks.push(rowIndex));
+    grid.on("cell-click", ({ colId }) => cellClicks.push(colId));
+    activeGrids.push(grid);
+
+    const spanCell = container.querySelector<HTMLElement>(
+      ".ut-span-zone--center .ut-span-cell[data-col-id='group']",
+    )!;
+    spanCell.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(rowClicks).toEqual([0]);
+    expect(cellClicks).toEqual(["group"]);
+
+    spanCell.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }),
+    );
+    expect(ctxRowKey).toBe(1);
+
+    await grid.validate();
+    expect(spanCell.classList.contains("is-invalid")).toBe(true);
+    expect(spanCell.dataset.errorMsg).toBe("需要成员");
+
+    grid.find("超大分组");
+    expect(spanCell.classList.contains("is-search-match")).toBe(true);
+
+    // 滚动超过 35 行（1260px）后，40 行超大合并源仍可回溯命中不消失
+    grid.setScrollPosition({ scrollTop: 35 * 36 });
+    const scrolledSpan = container.querySelector<HTMLElement>(
+      ".ut-span-zone--center .ut-span-cell[data-col-id='group']",
+    );
+    expect(scrolledSpan).not.toBeNull();
+    expect(scrolledSpan?.dataset.rowIndex).toBe("0");
+  });
+
+  it("exposes ARIA grid semantics and supports keyboard header sort, Space row selection, and Arrow skip over merged cells", () => {
+    const container = createContainer();
+    const rows = [
+      { id: 1, dept: "A组", score: 10 },
+      { id: 2, dept: "A组", score: 30 },
+      { id: 3, dept: "B组", score: 20 },
+    ];
+    const grid = createGrid<(typeof rows)[number]>(container, {
+      columns: [
+        { type: "checkbox", title: "" },
+        { field: "dept", title: "部门", width: 120 },
+        { field: "score", title: "分数", width: 100, sortable: true },
+      ],
+      data: rows,
+      rowHeight: 36,
+      getRowKey: (r) => r.id,
+      spanMethod: ({ rowIndex, colId }) => {
+        if (colId === "dept") {
+          if (rowIndex === 0) return { rowspan: 2, colspan: 1 };
+          if (rowIndex === 1) return { rowspan: 0, colspan: 0 };
+        }
+        return undefined;
+      },
+    });
+    activeGrids.push(grid);
+
+    const rootEl = container.querySelector<HTMLElement>(".ut-root")!;
+    expect(rootEl.getAttribute("aria-rowcount")).toBe("4");
+    expect(rootEl.getAttribute("aria-colcount")).toBe("3");
+
+    const row0 = container.querySelector<HTMLElement>(".ut-row[data-row-index='0']")!;
+    expect(row0.getAttribute("aria-rowindex")).toBe("2");
+    expect(row0.getAttribute("aria-selected")).toBe("false");
+
+    const deptSpan = container.querySelector<HTMLElement>(
+      ".ut-span-zone--center .ut-span-cell[data-col-id='dept']",
+    )!;
+    expect(deptSpan.getAttribute("aria-colindex")).toBe("2");
+
+    // 1. 聚焦可排序表头按 Enter / Space 排序并同步 aria-sort
+    const scoreHeader = container.querySelector<HTMLElement>(
+      ".ut-header-cell[data-col-id='score']",
+    )!;
+    expect(scoreHeader.getAttribute("aria-colindex")).toBe("3");
+    expect(scoreHeader.getAttribute("aria-sort")).toBe("none");
+    expect(scoreHeader.getAttribute("tabindex")).toBe("0");
+
+    scoreHeader.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(scoreHeader.getAttribute("aria-sort")).toBe("ascending");
+    expect(grid.getData().map((r) => r.id)).toEqual([1, 3, 2]);
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    expect(scoreHeader.getAttribute("aria-sort")).toBe("descending");
+
+    // 清除排序以便测试按原序 0..1 行合并导航
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(scoreHeader.getAttribute("aria-sort")).toBe("none");
+
+    // 2. 点击合并格并按 Space 切换行勾选与 aria-selected
+    deptSpan.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0 }));
+    rootEl.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    expect(grid.getSelectedRows().map((r) => r.id)).toEqual([1]);
+    expect(
+      container.querySelector<HTMLElement>(".ut-row[data-row-index='0']")?.getAttribute("aria-selected"),
+    ).toBe("true");
+
+    // 3. ArrowDown 跳过行 1（被 row 0 合并遮罩）直达行 2；ArrowUp 回退至行 0
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(grid.getSelectedRange()).toEqual({
+      startRow: 2,
+      endRow: 2,
+      startColId: "dept",
+      endColId: "dept",
+    });
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    expect(grid.getSelectedRange()).toEqual({
+      startRow: 0,
+      endRow: 0,
+      startColId: "dept",
+      endColId: "dept",
+    });
   });
 
   it("short-circuits canDescendantScrollY without reading layout on normal cells and skips redundant idle re-render in fixed rowHeight mode", async () => {

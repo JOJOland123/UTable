@@ -17,7 +17,7 @@ import type {
   SortItem,
   ValidationErrorMap,
 } from "../core";
-import { getValueByPath, isFunction, isObject, isRowKey } from "../core/utils";
+import { getValueByPath, isArray, isFunction, isObject, isRowKey } from "../core/utils";
 import type {
   UTableApiCallbacks,
   UTableFetchParams,
@@ -26,23 +26,23 @@ import type {
 } from "./types";
 
 function extractFetchedRows<Row>(res: unknown, fetchField?: string): Row[] {
-  if (Array.isArray(res)) return res as Row[];
+  if (isArray(res)) return res as Row[];
   if (!isObject(res)) return [];
   if (fetchField) {
     const custom = getValueByPath(res, fetchField);
-    if (Array.isArray(custom)) return custom as Row[];
+    if (isArray(custom)) return custom as Row[];
   }
   const obj = res as Record<string, unknown>;
   const candidates = [obj.records, obj.list, obj.rows, obj.items, obj.data];
   for (let i = 0; i < candidates.length; i++) {
     const item = candidates[i];
-    if (Array.isArray(item)) return item as Row[];
+    if (isArray(item)) return item as Row[];
     if (isObject(item)) {
       const nested = item as Record<string, unknown>;
-      if (Array.isArray(nested.records)) return nested.records as Row[];
-      if (Array.isArray(nested.list)) return nested.list as Row[];
-      if (Array.isArray(nested.rows)) return nested.rows as Row[];
-      if (Array.isArray(nested.items)) return nested.items as Row[];
+      if (isArray(nested.records)) return nested.records as Row[];
+      if (isArray(nested.list)) return nested.list as Row[];
+      if (isArray(nested.rows)) return nested.rows as Row[];
+      if (isArray(nested.items)) return nested.items as Row[];
     }
   }
   return [];
@@ -192,13 +192,13 @@ export class UTableApi<Row = Record<string, unknown>> {
 
   /** 增量新增行 */
   insert(records: Row | Row[]): void {
-    const list = Array.isArray(records) ? records : [records];
+    const list = isArray(records) ? records : [records];
     this.grid?.applyTransaction({ add: list });
   }
 
   /** 删除指定行（按当前行主键） */
   remove(rowKeys: RowKey | RowKey[]): void {
-    const keys = Array.isArray(rowKeys) ? rowKeys : [rowKeys];
+    const keys = isArray(rowKeys) ? rowKeys : [rowKeys];
     this.grid?.applyTransaction({ remove: keys });
   }
 

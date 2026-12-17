@@ -25,6 +25,11 @@ export function isObject(val: unknown): val is object {
   return val !== null && typeof val === "object";
 }
 
+/** 判断值是否为数组 */
+export function isArray(val: unknown): val is unknown[] {
+  return Array.isArray(val);
+}
+
 /** 判断值是否为合法行主键（string | number） */
 export function isRowKey(val: unknown): val is RowKey {
   return typeof val === "string" || typeof val === "number";

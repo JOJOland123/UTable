@@ -1,0 +1,55 @@
+:root {
+  --ut-font-family: "Inter", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ut-mono-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --ut-font-size: 13px;
+  --ut-line-height: 1.5;
+  --ut-bg: #ffffff;
+  --ut-header-bg: #fafafa;
+  --ut-header-hover-bg: #f2f4f6;
+  --ut-row-stripe-bg: #fbfcfd;
+  --ut-row-hover-bg: #f3f8fe;
+  --ut-row-selected-bg: #eaf3fd;
+  --ut-row-selected-hover-bg: #e1eefc;
+  --ut-row-current-bg: #eef5fe;
+  --ut-border-color: rgba(24, 29, 31, 0.13);
+  --ut-row-border-color: rgba(24, 29, 31, 0.09);
+  --ut-col-border-color: rgba(24, 29, 31, 0.08);
+  --ut-header-border-color: rgba(24, 29, 31, 0.14);
+  --ut-header-sep-color: rgba(24, 29, 31, 0.15);
+  --ut-text-color: #181d1f;
+  --ut-header-text-color: #181d1f;
+  --ut-secondary-color: #5c6670;
+  --ut-muted-color: #8c96a0;
+  --ut-primary-color: #2196f3;
+  --ut-primary-hover: #1976d2;
+  --ut-primary-soft: rgba(33, 150, 243, 0.1);
+  --ut-surface-elevated: #ffffff;
+  --ut-input-bg: #ffffff;
+  --ut-control-bg: #f8fafc;
+  --ut-control-hover-bg: #eef2f6;
+  --ut-danger-color: #dc2626;
+  --ut-danger-bg: #fef2f2;
+  --ut-error-color: var(--ut-danger-color);
+  --ut-cell-padding-x: 14px;
+  --ut-cell-padding-y: 10px;
+  --ut-row-min-height: 44px;
+  --ut-header-height: 44px;
+  --ut-radius: 8px;
+  --ut-sticky-top: 0px;
+  --ut-sticky-bottom: 0px;
+  --ut-z-sticky-col: 2;
+  --ut-z-header: 15;
+  --ut-z-header-corner: 18;
+  --ut-z-overlay: 100;
+  --ut-icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>");
+  --ut-icon-dash: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.6' stroke-linecap='round'><line x1='5' y1='12' x2='19' y2='12'/></svg>");
+}
+
+@supports (color: color-mix(in oklab, white, black)) {
+  :root {
+    --ut-row-hover-bg: color-mix(in oklab, var(--ut-primary-color) 5%, var(--ut-bg));
+    --ut-row-selected-bg: color-mix(in oklab, var(--ut-primary-color) 9%, var(--ut-bg));
+    --ut-row-selected-hover-bg: color-mix(in oklab, var(--ut-primary-color) 13%, var(--ut-bg));
+    --ut-row-current-bg: color-mix(in oklab, var(--ut-primary-color) 7%, var(--ut-bg));
+  }
+}

@@ -100,8 +100,11 @@ export class ContextMenuController<Row = Record<string, unknown>> {
     let rowIndex = -1;
     if (zone === "body") {
       const rowEl = target.closest<HTMLElement>(".ut-row");
-      if (rowEl && rowEl.dataset.rowIndex !== undefined) {
-        const idx = Number(rowEl.dataset.rowIndex);
+      const rowIdxStr = rowEl
+        ? rowEl.dataset.rowIndex
+        : target.closest<HTMLElement>(".ut-span-cell[data-row-index]")?.dataset.rowIndex;
+      if (rowIdxStr !== undefined) {
+        const idx = Number(rowIdxStr);
         const item = this.opts.getDataByRenderIndex(idx);
         if (item) {
           row = item.row;

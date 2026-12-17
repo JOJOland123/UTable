@@ -64,6 +64,7 @@ interface PooledCellSlot<Row> {
   mountedContainer: HTMLElement | null;
   visible: boolean;
   lastWidth: number;
+  lastAriaColIndex: string;
 }
 
 const DRAG_HANDLE_SVG =
@@ -237,6 +238,7 @@ export class CellPool<Row = Record<string, unknown>> {
       mountedContainer: null,
       visible: true,
       lastWidth: -1,
+      lastAriaColIndex: "",
     };
   }
 
@@ -432,6 +434,7 @@ export class CellPool<Row = Record<string, unknown>> {
     forceUpdate: boolean,
     dataIndex = rowIndex,
     isBeforeFixedRight = false,
+    ariaColIndex = 0,
   ): void {
     const el = slot.el;
 
@@ -440,6 +443,13 @@ export class CellPool<Row = Record<string, unknown>> {
       el.style.flexBasis = px;
       el.style.width = px;
       slot.lastWidth = col.width;
+    }
+    if (ariaColIndex > 0) {
+      const colIdxStr = String(ariaColIndex);
+      if (slot.lastAriaColIndex !== colIdxStr) {
+        el.setAttribute("aria-colindex", colIdxStr);
+        slot.lastAriaColIndex = colIdxStr;
+      }
     }
 
     slot.boundRow = row;
@@ -1101,6 +1111,8 @@ export class CellPool<Row = Record<string, unknown>> {
         false,
         forceUpdate,
         dataIndex,
+        false,
+        i + 1,
       );
     }
 
@@ -1134,6 +1146,7 @@ export class CellPool<Row = Record<string, unknown>> {
           forceUpdate,
           dataIndex,
           hasRight && startCol + i === centerCols.length - 1,
+          leftCols.length + startCol + i + 1,
         );
       }
     } else {
@@ -1188,6 +1201,7 @@ export class CellPool<Row = Record<string, unknown>> {
           forceUpdate,
           dataIndex,
           hasRight && startCol + i === centerCols.length - 1,
+          leftCols.length + startCol + i + 1,
         );
       }
 
@@ -1229,6 +1243,8 @@ export class CellPool<Row = Record<string, unknown>> {
         i === 0,
         forceUpdate,
         dataIndex,
+        false,
+        leftCols.length + centerCols.length + i + 1,
       );
     }
   }

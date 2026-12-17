@@ -1,0 +1,294 @@
+.ut-header-row {
+  display: flex;
+  align-items: stretch;
+  min-height: var(--ut-header-height);
+}
+
+.ut-header-center {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+}
+
+.ut-header-center--grouped {
+  display: grid;
+}
+
+.ut-header-row--grouped .ut-header-fixed-left,
+.ut-header-row--grouped .ut-header-fixed-right {
+  display: grid;
+}
+
+.ut-header-group-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--ut-header-group-height, 32px);
+  padding: 4px var(--ut-cell-padding-x);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ut-header-text-color);
+  background-color: var(--ut-header-bg);
+  border-bottom: 1px solid var(--ut-col-border-color);
+  border-right: 1px solid var(--ut-col-border-color);
+  user-select: none;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ut-header-group-cell.is-align-center {
+  justify-content: center;
+  text-align: center;
+}
+
+.ut-header-group-cell.is-align-right {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.ut-header-cell {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px var(--ut-cell-padding-x);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: var(--ut-header-text-color);
+  background-color: var(--ut-header-bg);
+  border-right: 1px solid var(--ut-col-border-color);
+  user-select: none;
+  overflow: hidden;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.ut-header-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ut-header-cell--wrap .ut-header-title {
+  white-space: normal;
+  word-break: break-word;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.35;
+}
+
+.ut-header-cell--clamp .ut-header-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--ut-line-clamp, 2);
+  line-clamp: var(--ut-line-clamp, 2);
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.ut-header-custom {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.ut-header-help {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1px solid rgba(24, 29, 31, 0.18);
+  background-color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ut-muted-color);
+  cursor: help;
+  transition: all 0.12s ease;
+}
+
+.ut-header-help:hover {
+  color: var(--ut-primary-color);
+  border-color: var(--ut-primary-color);
+  background-color: var(--ut-primary-soft);
+}
+
+.ut-header-sort {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.ut-sort-svg path {
+  fill: rgba(24, 29, 31, 0.28);
+  transition: fill 0.12s ease;
+}
+
+.ut-header-sort:hover {
+  background-color: rgba(33, 150, 243, 0.1);
+}
+
+.ut-header-sort:hover .ut-sort-svg path {
+  fill: rgba(24, 29, 31, 0.56);
+}
+
+.ut-header-cell.is-sort-asc .ut-header-sort,
+.ut-header-cell.is-sort-desc .ut-header-sort {
+  background-color: rgba(33, 150, 243, 0.12);
+  border-color: rgba(33, 150, 243, 0.3);
+}
+
+.ut-header-cell.is-sort-asc .ut-header-sort .ut-sort-svg .ut-sort-up {
+  fill: var(--ut-primary-color);
+}
+
+.ut-header-cell.is-sort-desc .ut-header-sort .ut-sort-svg .ut-sort-down {
+  fill: var(--ut-primary-color);
+}
+
+.ut-col-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.ut-col-resizer::after {
+  content: "";
+  position: absolute;
+  top: 27%;
+  right: 0;
+  width: 1px;
+  height: 46%;
+  border-radius: 1px;
+  background-color: transparent;
+  transition: background-color 0.12s ease, width 0.12s ease;
+}
+
+.ut-header-cell.is-resizing {
+  background-color: var(--ut-header-hover-bg);
+}
+
+.ut-header-cell.is-sortable:focus-visible {
+  outline: 2px solid var(--ut-primary-color);
+  outline-offset: -2px;
+}
+
+.ut-col-resizer:hover:not(.is-resizing)::after {
+  top: 14%;
+  height: 72%;
+  width: 2px;
+  background-color: var(--ut-primary-color);
+  box-shadow: 0 0 6px rgba(33, 150, 243, 0.35);
+}
+
+.ut-col-resizer.is-resizing::after {
+  opacity: 0;
+}
+
+.ut-header-cell.is-fixed-right .ut-col-resizer {
+  left: 0;
+  right: auto;
+}
+
+.ut-header-cell.is-fixed-right .ut-col-resizer::after {
+  left: 0;
+  right: auto;
+}
+
+.ut-resize-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  pointer-events: none;
+  z-index: 45;
+  background-color: var(--ut-primary-color);
+  box-shadow: 0 0 0 1px rgba(33, 150, 243, 0.14);
+  will-change: transform;
+}
+
+/* 拖拽辅助线上的实时尺寸徽标（仅改文本节点，不触发表格布局） */
+.ut-resize-badge {
+  position: absolute;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #ffffff;
+  background-color: var(--ut-primary-color);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+  pointer-events: none;
+}
+
+.ut-resize-guide .ut-resize-badge {
+  top: 6px;
+  left: 6px;
+}
+
+.ut-row-resize-guide .ut-resize-badge {
+  top: -9px;
+  left: 8px;
+}
+
+body.ut-resizing-col {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+
+/* ============================================================================
+ * 8. 表头列筛选 (Header Filter)
+ * ============================================================================ */
+
+/* 表头列筛选按钮 */
+.ut-header-filter-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ut-muted-color);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.ut-header-filter-btn:hover {
+  background-color: rgba(33, 150, 243, 0.1);
+  color: var(--ut-primary-color);
+}
+
+.ut-header-filter-btn.is-active {
+  background-color: rgba(33, 150, 243, 0.14);
+  border-color: rgba(33, 150, 243, 0.35);
+  color: var(--ut-primary-color);
+}
+

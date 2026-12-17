@@ -1,0 +1,276 @@
+.ut-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--ut-font-family);
+  font-size: var(--ut-font-size);
+  line-height: var(--ut-line-height);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: var(--ut-text-color);
+  background-color: var(--ut-bg);
+  border: 1px solid var(--ut-border-color);
+  border-radius: var(--ut-radius);
+  box-shadow:
+    0 1px 2px rgba(24, 29, 31, 0.04),
+    0 6px 16px -6px rgba(24, 29, 31, 0.05);
+  overflow: hidden;
+}
+
+.ut-root.is-maximized {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100vw;
+  height: 100vh !important;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.ut-root.ut-auto-height {
+  height: auto;
+}
+
+.ut-root.ut-auto-height > .ut-viewport {
+  flex: 0 0 auto;
+  height: auto;
+  overscroll-behavior: auto;
+}
+
+.ut-root.ut-auto-height .ut-canvas {
+  height: auto;
+}
+
+.ut-root.ut-auto-height .ut-body {
+  flex: 0 0 auto;
+}
+
+.ut-root.ut-no-header .ut-pinned-top {
+  border-top: none;
+}
+
+.ut-exit-max-btn {
+  display: none;
+  position: fixed;
+  top: 10px;
+  right: 18px;
+  z-index: calc(var(--ut-z-overlay) + 1);
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #f8fafc;
+  background-color: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.ut-exit-max-btn:hover {
+  background-color: #0f172a;
+}
+
+.ut-root.is-maximized .ut-exit-max-btn {
+  display: inline-flex;
+}
+
+.ut-root.ut-border-none {
+  border: none;
+  box-shadow: none;
+}
+
+.ut-root *,
+.ut-root *::before,
+.ut-root *::after {
+  box-sizing: border-box;
+}
+
+.ut-root:focus {
+  outline: none;
+}
+
+.ut-viewport {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ut-viewport::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.ut-canvas {
+  position: relative;
+  min-width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 表头层：Quartz 极净平铺质感，消除渐变与模糊底影，仅保留利落底线 */
+.ut-header {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: var(--ut-z-header);
+  background-color: var(--ut-header-bg);
+  border-bottom: 1px solid var(--ut-header-border-color);
+}
+
+/* 纯自绘悬浮滚动条：彻底不占布局空间，全平台统一视觉与原子拖拽跟手 */
+.ut-scrollbar {
+  position: absolute;
+  z-index: 40;
+  opacity: 0;
+  border-radius: 999px;
+  touch-action: none;
+  transition: opacity 0.18s ease, background-color 0.15s ease;
+}
+
+.ut-scrollbar.is-hidden {
+  display: none;
+  pointer-events: none;
+}
+
+.ut-root:hover .ut-scrollbar,
+.ut-scrollbar.is-active,
+.ut-scrollbar.is-dragging {
+  opacity: 1;
+}
+
+.ut-scrollbar--y {
+  right: 2px;
+  width: 12px;
+}
+
+.ut-scrollbar--x {
+  bottom: 2px;
+  height: 12px;
+}
+
+.ut-scrollbar--x.is-top {
+  bottom: auto;
+}
+
+.ut-scrollbar--x.is-sticky {
+  height: 14px;
+  border-radius: 0;
+  opacity: 1;
+  background-color: rgba(248, 250, 252, 0.96);
+  border-top: 1px solid var(--ut-header-border-color);
+  box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.ut-scrollbar--x.is-sticky .ut-scrollbar-thumb {
+  bottom: 3px;
+  height: 7px;
+  background-color: rgba(24, 29, 31, 0.34);
+}
+
+.ut-scrollbar--x.is-sticky:hover .ut-scrollbar-thumb {
+  bottom: 3px;
+  height: 8px;
+  background-color: rgba(24, 29, 31, 0.52);
+}
+
+.ut-scrollbar-thumb {
+  position: absolute;
+  border-radius: 999px;
+  background-color: rgba(24, 29, 31, 0.22);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.72);
+  cursor: grab;
+  transition:
+    background-color 0.14s ease,
+    width 0.14s ease,
+    height 0.14s ease,
+    right 0.14s ease,
+    bottom 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.ut-scrollbar--y .ut-scrollbar-thumb {
+  top: 0;
+  right: 3px;
+  width: 5px;
+}
+
+.ut-scrollbar--y:hover .ut-scrollbar-thumb {
+  right: 2px;
+  width: 7px;
+  background-color: rgba(24, 29, 31, 0.4);
+}
+
+.ut-scrollbar--y.is-dragging .ut-scrollbar-thumb {
+  right: 2px;
+  width: 7px;
+  background-color: rgba(33, 150, 243, 0.8);
+  box-shadow:
+    0 1px 4px rgba(33, 150, 243, 0.28),
+    0 0 0 1px rgba(255, 255, 255, 0.85);
+  cursor: grabbing;
+}
+
+.ut-scrollbar--x .ut-scrollbar-thumb {
+  left: 0;
+  bottom: 3px;
+  height: 5px;
+}
+
+.ut-scrollbar--x:hover .ut-scrollbar-thumb {
+  bottom: 2px;
+  height: 7px;
+  background-color: rgba(24, 29, 31, 0.4);
+}
+
+.ut-scrollbar--x.is-dragging .ut-scrollbar-thumb {
+  bottom: 2px;
+  height: 7px;
+  background-color: rgba(33, 150, 243, 0.8);
+  box-shadow:
+    0 1px 4px rgba(33, 150, 243, 0.28),
+    0 0 0 1px rgba(255, 255, 255, 0.85);
+  cursor: grabbing;
+}
+
+body.ut-dragging-scrollbar {
+  user-select: none !important;
+  cursor: grabbing !important;
+}
+
+
+/* ============================================================================
+ * 11. 密度预设 / Loading 遮罩 / 省略文本 Tooltip / 列设置插件工具栏
+ * ============================================================================ */
+
+.ut-root.ut-density-compact {
+  --ut-font-size: 12px;
+  --ut-cell-padding-x: 10px;
+  --ut-cell-padding-y: 5px;
+  --ut-row-min-height: 34px;
+  --ut-header-height: 36px;
+}
+
+.ut-root.ut-density-comfortable {
+  --ut-font-size: 13.5px;
+  --ut-cell-padding-x: 16px;
+  --ut-cell-padding-y: 12px;
+  --ut-row-min-height: 52px;
+  --ut-header-height: 48px;
+}
+

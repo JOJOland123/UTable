@@ -6,7 +6,7 @@ import type {
   ColumnFilterOption,
   ColumnFilterValue,
 } from "./types";
-import { getValueByPath, isBoolean, isNumber, isObject, isString } from "./utils";
+import { getValueByPath, isArray, isBoolean, isNumber, isObject, isString } from "./utils";
 
 function isFilterEmpty(value: ColumnFilterValue | null | undefined): boolean {
   if (!value) return true;
@@ -226,9 +226,9 @@ export class FilterModel<Row = Record<string, unknown>> {
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i]!;
         const children = getValueByPath(node, childrenField);
-        const filteredChildren = Array.isArray(children) ? walk(children as Row[]) : [];
+        const filteredChildren = isArray(children) ? walk(children as Row[]) : [];
         if (this.matchesRow(node, getColumn) || filteredChildren.length > 0) {
-          if (filteredChildren.length > 0 && Array.isArray(children)) {
+          if (filteredChildren.length > 0 && isArray(children)) {
             result.push({
               ...(node as Record<string, unknown>),
               [childrenField]: filteredChildren,

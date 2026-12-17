@@ -1,5 +1,5 @@
 import type { LayoutColumn } from "../core";
-import { getValueByPath } from "../core";
+import { getValueByPath, isArray } from "../core";
 import type {
   CellRenderParams,
   CustomMountAdapter,
@@ -19,6 +19,9 @@ interface SpanSlot<Row> {
   lastClampLines: number;
   lastBaseClassName: string;
   lastInRange: boolean;
+  hadCellError: boolean;
+  lastHighlightKey: string;
+  lastAriaColIndex: string;
   mountedKey: string | null;
   mountedAdapter: CustomMountAdapter<CellRenderParams<Row>> | null;
   visible: boolean;
@@ -28,9 +31,10 @@ interface SpanSlot<Row> {
   boundColEnd: number;
   boundRowKey: RowKey | null;
   boundColId: string;
+  boundCol: LayoutColumn<Row> | null;
 }
 
-const SPAN_LOOKBACK_ROWS = 30;
+const MAX_SPAN_LOOKBACK_ROWS = 2000;
 
 /**
  * 三区独立跨行/跨列合并覆盖层渲染器（仅当配置 spanMethod 时按需激活，未开启时零 DOM 零开销）：
@@ -104,6 +108,9 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       lastClampLines: 0,
       lastBaseClassName: "ut-cell ut-span-cell",
       lastInRange: false,
+      hadCellError: false,
+      lastHighlightKey: "",
+      lastAriaColIndex: "",
       mountedKey: null,
       mountedAdapter: null,
       visible: true,
@@ -113,6 +120,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       boundColEnd: -1,
       boundRowKey: null,
       boundColId: "",
+      boundCol: null,
     };
   }
 
@@ -144,11 +152,89 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
         s.boundColEnd = -1;
         s.boundRowKey = null;
         s.boundColId = "";
+        s.boundCol = null;
         if (s.lastInRange) {
           this.syncRangeClasses(s, null);
         }
+        if (s.hadCellError) {
+          s.el.classList.remove("is-invalid");
+          delete s.el.dataset.errorMsg;
+          s.hadCellError = false;
+        }
+        if (s.lastHighlightKey !== "") {
+          s.el.classList.remove(
+            "is-cell-dirty",
+            "is-search-match",
+            "is-search-active",
+            "is-crosshair-col",
+          );
+          s.lastHighlightKey = "";
+        }
       }
     }
+  }
+
+  private syncCellErrors(
+    slot: SpanSlot<Row>,
+    col: LayoutColumn<Row>,
+    rowKey: RowKey,
+    bridge: CellRenderBridge<Row>,
+  ): void {
+    if (!bridge.hasAnyErrors() && !slot.hadCellError) return;
+    const rowErrs = bridge.getErrors(rowKey);
+    const colFields = col.def.fields?.length
+      ? col.def.fields
+      : col.def.field
+        ? [col.def.field]
+        : null;
+
+    let firstMsg = "";
+    if (colFields) {
+      for (let i = 0; i < colFields.length; i++) {
+        const msg = rowErrs[colFields[i]!];
+        if (msg) {
+          firstMsg = msg;
+          break;
+        }
+      }
+    }
+
+    const hasCellError = firstMsg !== "";
+    if (hasCellError || slot.hadCellError) {
+      slot.el.classList.toggle("is-invalid", hasCellError);
+      if (hasCellError) {
+        slot.el.dataset.errorMsg = firstMsg;
+      } else {
+        delete slot.el.dataset.errorMsg;
+      }
+      slot.hadCellError = hasCellError;
+    }
+  }
+
+  private syncVisualHighlights(
+    slot: SpanSlot<Row>,
+    rowKey: RowKey,
+    colId: string,
+    bridge: CellRenderBridge<Row>,
+  ): void {
+    const dirty = Boolean(bridge.hasDirtyCells?.() && bridge.isCellDirty?.(rowKey, colId));
+    const matchState = bridge.hasSearchMatches?.()
+      ? (bridge.getSearchMatchState?.(rowKey, colId) ?? 0)
+      : 0;
+    const crosshairCol = bridge.getCrosshairColId?.() ?? null;
+    const isCrosshair = crosshairCol !== null && crosshairCol === colId;
+    const key =
+      dirty || matchState !== 0 || isCrosshair
+        ? `${dirty ? 1 : 0}${matchState}${isCrosshair ? 1 : 0}`
+        : "";
+    if (slot.lastHighlightKey === key) return;
+    slot.lastHighlightKey = key;
+
+    const cl = slot.el.classList;
+    cl.toggle("is-cell-dirty", dirty);
+    cl.toggle("is-search-match", matchState > 0);
+    cl.toggle("is-search-active", matchState === 2);
+    cl.toggle("is-crosshair-col", isCrosshair);
   }
 
   private syncRangeClasses(slot: SpanSlot<Row>, bridge: CellRenderBridge<Row> | null): void {
@@ -199,6 +285,24 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
     for (let i = 0; i < this.rightSlots.length; i++) {
       if (this.rightSlots[i]!.visible) this.syncRangeClasses(this.rightSlots[i]!, bridge);
     }
+  }
+
+  /** 仅刷新三区可见合并单元格的脏角标 / 查找命中 / 十字列高亮 / 错误态 */
+  updateVisualHighlightsOnly(bridge: CellRenderBridge<Row>): void {
+    if (!this.mounted) return;
+    const updatePool = (slots: readonly SpanSlot<Row>[]): void => {
+      for (let i = 0; i < slots.length; i++) {
+        const slot = slots[i]!;
+        if (!slot.visible || slot.boundRowKey === null || !slot.boundColId) continue;
+        this.syncVisualHighlights(slot, slot.boundRowKey, slot.boundColId, bridge);
+        if (slot.boundCol) {
+          this.syncCellErrors(slot, slot.boundCol, slot.boundRowKey, bridge);
+        }
+      }
+    };
+    updatePool(this.leftSlots);
+    updatePool(this.centerSlots);
+    updatePool(this.rightSlots);
   }
 
   /** 获取当前可见的合并单元格 DOM（用于无 field 渲染列或 textContent 模式复制读取） */
@@ -271,10 +375,214 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       return;
     }
 
-    const scanStart = Math.max(0, startRow - SPAN_LOOKBACK_ROWS);
     let leftUsed = 0;
     let centerUsed = 0;
     let rightUsed = 0;
+
+    const renderSpanCell = (
+      zoneCols: readonly LayoutColumn<Row>[],
+      zoneKind: "left" | "center" | "right",
+      colIndexBase: number,
+      r: number,
+      row: Row,
+      rowKey: RowKey,
+      dataIndex: number,
+      zc: number,
+      col: LayoutColumn<Row>,
+      spanEndRow: number,
+      clampedColEnd: number,
+    ): void => {
+      // 标记合并覆盖范围内的单元格为隐藏，避免底层重影
+      const markFromR = Math.max(startRow, r);
+      const markToR = Math.min(endRow, spanEndRow);
+      for (let mr = markFromR; mr <= markToR; mr++) {
+        for (let mc = zc; mc <= clampedColEnd; mc++) {
+          this.coveredKeys.add(`${mr}:${zoneCols[mc]!.colId}`);
+        }
+      }
+
+      let spanHeight = 0;
+      for (let hr = r; hr <= spanEndRow; hr++) {
+        spanHeight += getRowHeight(hr);
+      }
+      let spanWidth = 0;
+      for (let wc = zc; wc <= clampedColEnd; wc++) {
+        spanWidth += zoneCols[wc]!.width;
+      }
+      const topY = getRowY(r);
+      let leftX = 0;
+      if (zoneKind === "left") {
+        leftX = col.stickyOffset;
+      } else if (zoneKind === "right") {
+        const totalZoneRight = rightTotalWidth;
+        const rightEdgeFromEnd = col.stickyOffset + col.width;
+        leftX = Math.max(0, totalZoneRight - rightEdgeFromEnd);
+      } else {
+        leftX = getColumnOffset(col.colId) ?? 0;
+      }
+
+      const targetSlots =
+        zoneKind === "left"
+          ? this.leftSlots
+          : zoneKind === "right"
+            ? this.rightSlots
+            : this.centerSlots;
+      const targetZoneEl =
+        zoneKind === "left"
+          ? this.leftZoneEl
+          : zoneKind === "right"
+            ? this.rightZoneEl
+            : this.centerZoneEl;
+      const slotIdx =
+        zoneKind === "left" ? leftUsed++ : zoneKind === "right" ? rightUsed++ : centerUsed++;
+
+      while (targetSlots.length <= slotIdx) {
+        targetSlots.push(this.createSlot(targetZoneEl));
+      }
+      const slot = targetSlots[slotIdx]!;
+      if (!slot.visible) {
+        slot.el.style.display = "";
+        slot.visible = true;
+      }
+
+      if (slot.el.dataset.utFocusExpanded !== "1") {
+        slot.el.style.transform = `translate3d(${leftX}px, ${topY}px, 0)`;
+        slot.el.style.width = `${spanWidth}px`;
+        slot.el.style.height = `${spanHeight}px`;
+      }
+
+      const useBlockEllipsis = supportsBlockAlignContent();
+      const overflowSpec: OverflowSpec = bridge.getCellOverflowSpec
+        ? bridge.getCellOverflowSpec(col)
+        : { mode: "tooltip", lines: 1 };
+      const clampLines =
+        overflowSpec.lines > 1 && !col.def.cellRenderer ? overflowSpec.lines : 0;
+      let cls = "ut-cell ut-span-cell";
+      if (zoneKind === "left") {
+        cls +=
+          clampedColEnd === zoneCols.length - 1
+            ? " is-fixed-left is-fixed-left-last"
+            : " is-fixed-left";
+      } else if (zoneKind === "right") {
+        cls += " is-fixed-right";
+        if (zc === 0) cls += " is-fixed-right-first";
+        if (clampedColEnd === zoneCols.length - 1) cls += " is-fixed-right-last";
+      } else if (rightCols.length > 0 && clampedColEnd === zoneCols.length - 1) {
+        cls += " is-before-fixed-right";
+      }
+      if (col.def.align === "center") cls += " is-align-center";
+      else if (col.def.align === "right") cls += " is-align-right";
+      if (overflowSpec.mode === "none") {
+        cls += " ut-cell--wrap";
+      } else if (clampLines > 1) {
+        cls += " ut-cell--clamp";
+      } else if (useBlockEllipsis && !col.def.cellRenderer) {
+        cls += " ut-cell--text";
+      }
+      if (slot.lastBaseClassName !== cls) {
+        slot.el.className = cls;
+        slot.lastBaseClassName = cls;
+        slot.lastInRange = false;
+        slot.hadCellError = false;
+        slot.lastHighlightKey = "";
+      }
+      if (slot.lastClampLines !== clampLines) {
+        if (clampLines > 1) {
+          slot.el.style.setProperty("--ut-line-clamp", String(clampLines));
+        } else {
+          slot.el.style.removeProperty("--ut-line-clamp");
+        }
+        slot.lastClampLines = clampLines;
+      }
+      slot.boundRowStart = r;
+      slot.boundRowEnd = spanEndRow;
+      slot.boundColStart = colIndexBase + zc;
+      slot.boundColEnd = colIndexBase + clampedColEnd;
+      slot.boundRowKey = rowKey;
+      slot.boundColId = col.colId;
+      slot.boundCol = col;
+      slot.el.dataset.colId = col.colId;
+      slot.el.dataset.rowIndex = String(r);
+      slot.el.dataset.rowKey = String(rowKey);
+      const colIdxStr = String(colIndexBase + zc + 1);
+      if (slot.lastAriaColIndex !== colIdxStr) {
+        slot.el.setAttribute("aria-colindex", colIdxStr);
+        slot.lastAriaColIndex = colIdxStr;
+      }
+      this.syncRangeClasses(slot, bridge);
+      this.syncVisualHighlights(slot, rowKey, col.colId, bridge);
+      this.syncCellErrors(slot, col, rowKey, bridge);
+
+      const rawVal = col.def.field ? getValueByPath(row, col.def.field) : undefined;
+      const renderer = col.def.cellRenderer;
+      if (renderer) {
+        const nextKey = `${String(rowKey)}:${col.colId}`;
+        const cellParams: CellRenderParams<Row> = {
+          row,
+          rowKey,
+          rowIndex: dataIndex,
+          column: col.def,
+          colId: col.colId,
+          value: rawVal,
+          treeMeta: bridge.getTreeMeta(rowKey),
+          setValue: (field, val) => bridge.setValue(row, rowKey, dataIndex, col.colId, field, val),
+          setValues: (patch) => bridge.setValues(row, rowKey, dataIndex, col.colId, patch),
+          errors: bridge.getErrors(rowKey),
+          grid: bridge.grid,
+        };
+        const canReuse =
+          slot.mountedAdapter === renderer &&
+          (slot.mountedKey === nextKey || Boolean(renderer.reuseOnRecycle && renderer.update));
+        if (canReuse) {
+          slot.mountedKey = nextKey;
+          renderer.update?.(slot.el, cellParams);
+        } else {
+          this.unmountSlot(slot);
+          slot.mountedKey = nextKey;
+          slot.mountedAdapter = renderer;
+          renderer.mount(slot.el, cellParams);
+        }
+      } else {
+        this.unmountSlot(slot);
+        const text = col.def.formatter
+          ? col.def.formatter({ value: rawVal, row, rowIndex: dataIndex })
+          : rawVal === null || rawVal === undefined
+            ? ""
+            : String(rawVal);
+        if (useBlockEllipsis && clampLines <= 1) {
+          if (slot.textEl) {
+            slot.textEl.remove();
+            slot.textEl = null;
+            slot.textNode = null;
+            slot.lastText = "";
+          }
+          if (!slot.textNode || slot.textNode.parentNode !== slot.el) {
+            slot.textNode?.remove();
+            const tn = document.createTextNode(text);
+            slot.el.appendChild(tn);
+            slot.textNode = tn;
+            slot.lastText = text;
+          } else if (slot.lastText !== text) {
+            slot.textNode.nodeValue = text;
+            slot.lastText = text;
+          }
+        } else if (!slot.textEl || slot.textEl.parentNode !== slot.el || !slot.textNode) {
+          slot.textEl?.remove();
+          slot.textNode?.remove();
+          const span = document.createElement("span");
+          span.className = "ut-cell-text";
+          const tn = document.createTextNode(text);
+          span.appendChild(tn);
+          slot.el.appendChild(span);
+          slot.textEl = span;
+          slot.textNode = tn;
+          slot.lastText = text;
+        } else if (slot.lastText !== text) {
+          slot.textNode.nodeValue = text;
+          slot.lastText = text;
+        }
+      }
+    };
 
     const processZone = (
       zoneCols: readonly LayoutColumn<Row>[],
@@ -285,13 +593,21 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
     ): void => {
       if (zoneCols.length === 0 || maxZoneColIdx < minZoneColIdx) return;
 
-      for (let r = scanStart; r <= endRow; r++) {
+      let firstDataRow = -1;
+      let coveredOnFirstRow: Set<number> | null = null;
+      let unresolvedCols: Set<number> | null = null;
+
+      for (let r = startRow; r <= endRow; r++) {
         const entry = entries?.[r];
         if (entry && entry.kind !== "data") continue;
         const row = entry ? entry.row : rows[r];
         if (!row) continue;
         const rowKey = entry ? entry.rowKey : getRowKey(row, r);
         const dataIndex = entry ? entry.dataIndex : r;
+        const isFirstDataRow = firstDataRow === -1;
+        if (isFirstDataRow) {
+          firstDataRow = r;
+        }
 
         for (let zc = 0; zc < zoneCols.length; zc++) {
           const col = zoneCols[zc]!;
@@ -307,199 +623,94 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
           });
           if (!rawSpan) continue;
 
-          const rowspan = Array.isArray(rawSpan) ? rawSpan[0] : rawSpan.rowspan;
-          const colspan = Array.isArray(rawSpan) ? rawSpan[1] : rawSpan.colspan;
+          const rowspan = isArray(rawSpan) ? rawSpan[0] : rawSpan.rowspan;
+          const colspan = isArray(rawSpan) ? rawSpan[1] : rawSpan.colspan;
 
           if (rowspan <= 0 || colspan <= 0) {
-            if (r >= startRow) {
-              this.coveredKeys.add(`${r}:${col.colId}`);
+            this.coveredKeys.add(`${r}:${col.colId}`);
+            if (isFirstDataRow && zc <= maxZoneColIdx && !coveredOnFirstRow?.has(zc)) {
+              if (!unresolvedCols) unresolvedCols = new Set();
+              unresolvedCols.add(zc);
             }
             continue;
           }
           if (rowspan === 1 && colspan === 1) continue;
 
           const spanEndRow = Math.min(totalCount - 1, r + rowspan - 1);
-          if (spanEndRow < startRow) continue;
-
           const clampedColEnd = Math.min(zoneCols.length - 1, zc + colspan - 1);
+          if (isFirstDataRow) {
+            if (!coveredOnFirstRow) coveredOnFirstRow = new Set();
+            for (let mc = zc; mc <= clampedColEnd; mc++) {
+              coveredOnFirstRow.add(mc);
+            }
+          }
           if (clampedColEnd < minZoneColIdx || zc > maxZoneColIdx) continue;
 
-          // 标记合并覆盖范围内的单元格为隐藏，避免底层重影
-          const markFromR = Math.max(startRow, r);
-          const markToR = Math.min(endRow, spanEndRow);
-          for (let mr = markFromR; mr <= markToR; mr++) {
-            for (let mc = zc; mc <= clampedColEnd; mc++) {
-              this.coveredKeys.add(`${mr}:${zoneCols[mc]!.colId}`);
-            }
-          }
+          renderSpanCell(
+            zoneCols,
+            zoneKind,
+            colIndexBase,
+            r,
+            row,
+            rowKey,
+            dataIndex,
+            zc,
+            col,
+            spanEndRow,
+            clampedColEnd,
+          );
+        }
+      }
 
-          let spanHeight = 0;
-          for (let hr = r; hr <= spanEndRow; hr++) {
-            spanHeight += getRowHeight(hr);
-          }
-          let spanWidth = 0;
-          for (let wc = zc; wc <= clampedColEnd; wc++) {
-            spanWidth += zoneCols[wc]!.width;
-          }
-          const topY = getRowY(r);
-          let leftX = 0;
-          if (zoneKind === "left") {
-            leftX = col.stickyOffset;
-          } else if (zoneKind === "right") {
-            const totalZoneRight = rightTotalWidth;
-            let rightEdgeFromEnd = col.stickyOffset + col.width;
-            leftX = Math.max(0, totalZoneRight - rightEdgeFromEnd);
-          } else {
-            leftX = getColumnOffset(col.colId) ?? 0;
-          }
+      // 仅当视口首数据行存在被上方合并块遮罩的列时，按需向上回溯寻找合并源（无固定 30 行限制）
+      if (unresolvedCols && unresolvedCols.size > 0 && firstDataRow > 0) {
+        const minLookback = Math.max(0, firstDataRow - MAX_SPAN_LOOKBACK_ROWS);
+        for (let r = firstDataRow - 1; r >= minLookback && unresolvedCols.size > 0; r--) {
+          const entry = entries?.[r];
+          if (entry && entry.kind !== "data") continue;
+          const row = entry ? entry.row : rows[r];
+          if (!row) continue;
+          const rowKey = entry ? entry.rowKey : getRowKey(row, r);
+          const dataIndex = entry ? entry.dataIndex : r;
 
-          const targetSlots =
-            zoneKind === "left"
-              ? this.leftSlots
-              : zoneKind === "right"
-                ? this.rightSlots
-                : this.centerSlots;
-          const targetZoneEl =
-            zoneKind === "left"
-              ? this.leftZoneEl
-              : zoneKind === "right"
-                ? this.rightZoneEl
-                : this.centerZoneEl;
-          const slotIdx =
-            zoneKind === "left" ? leftUsed++ : zoneKind === "right" ? rightUsed++ : centerUsed++;
-
-          while (targetSlots.length <= slotIdx) {
-            targetSlots.push(this.createSlot(targetZoneEl));
-          }
-          const slot = targetSlots[slotIdx]!;
-          if (!slot.visible) {
-            slot.el.style.display = "";
-            slot.visible = true;
-          }
-
-          if (slot.el.dataset.utFocusExpanded !== "1") {
-            slot.el.style.transform = `translate3d(${leftX}px, ${topY}px, 0)`;
-            slot.el.style.width = `${spanWidth}px`;
-            slot.el.style.height = `${spanHeight}px`;
-          }
-
-          const useBlockEllipsis = supportsBlockAlignContent();
-          const overflowSpec: OverflowSpec = bridge.getCellOverflowSpec
-            ? bridge.getCellOverflowSpec(col)
-            : { mode: "tooltip", lines: 1 };
-          const clampLines =
-            overflowSpec.lines > 1 && !col.def.cellRenderer ? overflowSpec.lines : 0;
-          let cls = "ut-cell ut-span-cell";
-          if (zoneKind === "left") {
-            cls += clampedColEnd === zoneCols.length - 1 ? " is-fixed-left is-fixed-left-last" : " is-fixed-left";
-          } else if (zoneKind === "right") {
-            cls += " is-fixed-right";
-            if (zc === 0) cls += " is-fixed-right-first";
-            if (clampedColEnd === zoneCols.length - 1) cls += " is-fixed-right-last";
-          } else if (rightCols.length > 0 && clampedColEnd === zoneCols.length - 1) {
-            cls += " is-before-fixed-right";
-          }
-          if (col.def.align === "center") cls += " is-align-center";
-          else if (col.def.align === "right") cls += " is-align-right";
-          if (overflowSpec.mode === "none") {
-            cls += " ut-cell--wrap";
-          } else if (clampLines > 1) {
-            cls += " ut-cell--clamp";
-          } else if (useBlockEllipsis && !col.def.cellRenderer) {
-            cls += " ut-cell--text";
-          }
-          if (slot.lastBaseClassName !== cls) {
-            slot.el.className = cls;
-            slot.lastBaseClassName = cls;
-            slot.lastInRange = false;
-          }
-          if (slot.lastClampLines !== clampLines) {
-            if (clampLines > 1) {
-              slot.el.style.setProperty("--ut-line-clamp", String(clampLines));
-            } else {
-              slot.el.style.removeProperty("--ut-line-clamp");
-            }
-            slot.lastClampLines = clampLines;
-          }
-          slot.boundRowStart = r;
-          slot.boundRowEnd = spanEndRow;
-          slot.boundColStart = colIndexBase + zc;
-          slot.boundColEnd = colIndexBase + clampedColEnd;
-          slot.boundRowKey = rowKey;
-          slot.boundColId = col.colId;
-          slot.el.dataset.colId = col.colId;
-          slot.el.dataset.rowIndex = String(r);
-          slot.el.dataset.rowKey = String(rowKey);
-          this.syncRangeClasses(slot, bridge);
-
-          const rawVal = col.def.field ? getValueByPath(row, col.def.field) : undefined;
-          const renderer = col.def.cellRenderer;
-          if (renderer) {
-            const nextKey = `${String(rowKey)}:${col.colId}`;
-            const cellParams: CellRenderParams<Row> = {
+          for (let zc = 0; zc < zoneCols.length; zc++) {
+            const col = zoneCols[zc]!;
+            if (col.def.type) continue;
+            const rawSpan = spanMethod({
               row,
               rowKey,
-              rowIndex: dataIndex,
+              rowIndex: r,
               column: col.def,
               colId: col.colId,
-              value: rawVal,
-              treeMeta: bridge.getTreeMeta(rowKey),
-              setValue: (field, val) => bridge.setValue(row, rowKey, dataIndex, col.colId, field, val),
-              setValues: (patch) => bridge.setValues(row, rowKey, dataIndex, col.colId, patch),
-              errors: bridge.getErrors(rowKey),
-              grid: bridge.grid,
-            };
-            const canReuse =
-              slot.mountedAdapter === renderer &&
-              (slot.mountedKey === nextKey || Boolean(renderer.reuseOnRecycle && renderer.update));
-            if (canReuse) {
-              slot.mountedKey = nextKey;
-              renderer.update?.(slot.el, cellParams);
-            } else {
-              this.unmountSlot(slot);
-              slot.mountedKey = nextKey;
-              slot.mountedAdapter = renderer;
-              renderer.mount(slot.el, cellParams);
+              columnIndex: colIndexBase + zc,
+            });
+            if (!rawSpan) continue;
+            const rowspan = isArray(rawSpan) ? rawSpan[0] : rawSpan.rowspan;
+            const colspan = isArray(rawSpan) ? rawSpan[1] : rawSpan.colspan;
+            if (rowspan <= 1 || colspan <= 0) continue;
+
+            const spanEndRow = Math.min(totalCount - 1, r + rowspan - 1);
+            if (spanEndRow < firstDataRow) continue;
+
+            const clampedColEnd = Math.min(zoneCols.length - 1, zc + colspan - 1);
+            for (let mc = zc; mc <= clampedColEnd; mc++) {
+              unresolvedCols.delete(mc);
             }
-          } else {
-            this.unmountSlot(slot);
-            const text = col.def.formatter
-              ? col.def.formatter({ value: rawVal, row, rowIndex: dataIndex })
-              : rawVal === null || rawVal === undefined
-                ? ""
-                : String(rawVal);
-            if (useBlockEllipsis && clampLines <= 1) {
-              if (slot.textEl) {
-                slot.textEl.remove();
-                slot.textEl = null;
-                slot.textNode = null;
-                slot.lastText = "";
-              }
-              if (!slot.textNode || slot.textNode.parentNode !== slot.el) {
-                slot.textNode?.remove();
-                const tn = document.createTextNode(text);
-                slot.el.appendChild(tn);
-                slot.textNode = tn;
-                slot.lastText = text;
-              } else if (slot.lastText !== text) {
-                slot.textNode.nodeValue = text;
-                slot.lastText = text;
-              }
-            } else if (!slot.textEl || slot.textEl.parentNode !== slot.el || !slot.textNode) {
-              slot.textEl?.remove();
-              slot.textNode?.remove();
-              const span = document.createElement("span");
-              span.className = "ut-cell-text";
-              const tn = document.createTextNode(text);
-              span.appendChild(tn);
-              slot.el.appendChild(span);
-              slot.textEl = span;
-              slot.textNode = tn;
-              slot.lastText = text;
-            } else if (slot.lastText !== text) {
-              slot.textNode.nodeValue = text;
-              slot.lastText = text;
-            }
+            if (clampedColEnd < minZoneColIdx || zc > maxZoneColIdx) continue;
+
+            renderSpanCell(
+              zoneCols,
+              zoneKind,
+              colIndexBase,
+              r,
+              row,
+              rowKey,
+              dataIndex,
+              zc,
+              col,
+              spanEndRow,
+              clampedColEnd,
+            );
           }
         }
       }

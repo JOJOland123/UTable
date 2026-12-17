@@ -37,6 +37,9 @@ interface PooledHeaderCell<Row> {
   lastGridColumn: string;
   lastGridRow: string;
   lastClampLines: number;
+  lastAriaColIndex: string;
+  lastAriaSort: string;
+  lastTabIndex: string;
 }
 
 export interface HeaderRendererOptions<Row> {
@@ -190,6 +193,9 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       lastGridColumn: "",
       lastGridRow: "",
       lastClampLines: 0,
+      lastAriaColIndex: "",
+      lastAriaSort: "",
+      lastTabIndex: "",
     };
   }
 
@@ -235,6 +241,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     isLastLeftFixed: boolean,
     isFirstRightFixed: boolean,
     isBeforeFixedRight = false,
+    ariaColIndex = 0,
   ): void {
     const el = slot.el;
     if (slot.lastWidth !== col.width) {
@@ -245,6 +252,32 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     }
 
     el.dataset.colId = col.colId;
+    if (ariaColIndex > 0) {
+      const colIdxStr = String(ariaColIndex);
+      if (slot.lastAriaColIndex !== colIdxStr) {
+        el.setAttribute("aria-colindex", colIdxStr);
+        slot.lastAriaColIndex = colIdxStr;
+      }
+    }
+
+    const nextAriaSort = col.def.sortable
+      ? sortOrder === "asc"
+        ? "ascending"
+        : sortOrder === "desc"
+          ? "descending"
+          : "none"
+      : "";
+    if (slot.lastAriaSort !== nextAriaSort) {
+      if (nextAriaSort) el.setAttribute("aria-sort", nextAriaSort);
+      else el.removeAttribute("aria-sort");
+      slot.lastAriaSort = nextAriaSort;
+    }
+    const nextTabIndex = col.def.sortable ? "0" : "";
+    if (slot.lastTabIndex !== nextTabIndex) {
+      if (nextTabIndex) el.setAttribute("tabindex", nextTabIndex);
+      else el.removeAttribute("tabindex");
+      slot.lastTabIndex = nextTabIndex;
+    }
 
     let cls = "ut-header-cell";
     if (col.fixed === "left") {
@@ -660,6 +693,8 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         selectionHeaderState,
         i === leftCols.length - 1,
         false,
+        false,
+        i + 1,
       );
       this.applySlotGridPlacement(slot, col, i + 1, maxHeaderDepth, grouped);
     }
@@ -716,6 +751,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         false,
         false,
         rightCols.length > 0 && startCol + i === centerCols.length - 1,
+        leftCols.length + startCol + i + 1,
       );
     }
 
@@ -843,6 +879,8 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         selectionHeaderState,
         false,
         i === 0,
+        false,
+        leftCols.length + centerCols.length + i + 1,
       );
       this.applySlotGridPlacement(slot, col, i + 1, maxHeaderDepth, grouped);
     }

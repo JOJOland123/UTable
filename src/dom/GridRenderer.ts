@@ -10,6 +10,7 @@ import {
   VirtualEngine,
   clamp,
   getValueByPath,
+  isArray,
   isBoolean,
   isFunction,
   isNumber,
@@ -40,6 +41,7 @@ import type {
   GroupConfig,
   HistoryFieldChange,
   HistorySnapshot,
+  LayoutColumn,
   OverflowMode,
   RowChangeSource,
   RowKey,
@@ -62,9 +64,11 @@ import { buildGridBodyPipeline } from "./GridBodyPipeline";
 import { GridClipboard } from "./GridClipboard";
 import { GridScrollInteraction } from "./GridScrollInteraction";
 import { HeaderRenderer } from "./HeaderRenderer";
+import { KeyboardController } from "./KeyboardController";
 import { OverlayScrollbar } from "./OverlayScrollbar";
 import { PinnedRowRenderer } from "./PinnedRowRenderer";
 import { PluginRuntime } from "./PluginRuntime";
+import { RangeSelectionController } from "./RangeSelectionController";
 import { RowPool } from "./RowPool";
 import type { RenderEntry, RowPositionMode } from "./RowPool";
 import { ScrollController, type AutoViewportWindow } from "./ScrollController";
@@ -188,7 +192,6 @@ export function createGrid<Row = Record<string, unknown>>(
   let sortVersion = 1;
   let filterVersion = 1;
   let selectionVersion = 1;
-  let rangeVersion = 1;
   let pinnedVersion = 1;
   let renderPending = false;
   let forceRender = true;
@@ -207,6 +210,8 @@ export function createGrid<Row = Record<string, unknown>>(
   let lastScrolledRight = false;
   let lastCanvasWidth = "";
   let lastAutoBodyHeightPx = "";
+  let lastAriaRowCount = "";
+  let lastAriaColCount = "";
   let virtualScrollTop = 0;
   let currentScrollLeft = 0;
   let lastRenderedScrollTop = -1;
@@ -266,17 +271,6 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const rangeEnabled = options.rangeSelection !== false;
   let clipboardCfg: ClipboardConfig<Row> = normalizeClipboardConfig(options.clipboard);
-
-  interface RangePoint {
-    rowIndex: number;
-    colIndex: number;
-    rowKey: RowKey;
-  }
-  let rangeAnchor: RangePoint | null = null;
-  let rangeEnd: RangePoint | null = null;
-  let isRangeDragging = false;
-  let rangeAutoScrollRaf: number | null = null;
-  let lastRangePointer: { x: number; y: number } | null = null;
   const visibleColIndexMap = new Map<string, number>();
   let visibleColMapVersion = -1;
   let scrollInteraction: GridScrollInteraction | null = null;
@@ -589,7 +583,7 @@ export function createGrid<Row = Record<string, unknown>>(
       rowIndexMap,
     });
 
-    reconcileRangeAfterRowsChange();
+    rangeController.reconcileAfterRowsChange();
     rowPool.setDynamicHeightEnabled(virtualEngine.isDynamicHeight);
     rowPool.markAllDirty();
     if (bumpDataVersion) {
@@ -598,6 +592,61 @@ export function createGrid<Row = Record<string, unknown>>(
     }
     forceRender = true;
   };
+
+  const getRenderIndexFromTarget = (target: Element): number | null => {
+    const rowEl = target.closest<HTMLElement>(".ut-row[data-row-index]");
+    const raw = rowEl
+      ? rowEl.dataset.rowIndex
+      : target.closest<HTMLElement>(".ut-span-cell[data-row-index]")?.dataset.rowIndex;
+    if (raw === undefined) return null;
+    const idx = Number(raw);
+    return Number.isNaN(idx) ? null : idx;
+  };
+
+  const rangeController = new RangeSelectionController<Row>({
+    rootEl,
+    bodyEl,
+    enabled: rangeEnabled,
+    isRowResizable: () => Boolean(options.rowResizable),
+    getRenderCount,
+    getDisplayColumns: () => columnModel.getDisplayColumns(),
+    getColumn: (colId) => columnModel.getColumn(colId),
+    getColIndex: (colId) => {
+      ensureVisibleColMap();
+      return visibleColIndexMap.get(colId);
+    },
+    getColIndexAtViewportX: (localX, scrollLeft, vpWidth) =>
+      columnModel.getDisplayColumnIndexAtViewportX(localX, scrollLeft, vpWidth),
+    getDataAtRenderIndex,
+    getRenderIndexByKey: (rowKey) => rowIndexMap.get(rowKey),
+    getRenderIndexFromTarget,
+    getRowIndexAtOffset: (offset) => virtualEngine.getRowIndexAtOffset(offset),
+    getScrollState: () => ({
+      scrollTop: virtualScrollTop,
+      maxScrollTop: getMaxScrollTop(),
+      scrollLeft: currentScrollLeft,
+      viewportWidth,
+      totalWidth: columnModel.totalWidth,
+    }),
+    scrollByDrag: (deltaX, deltaY) => {
+      if (deltaY !== 0) {
+        virtualScrollTop = clamp(virtualScrollTop + deltaY, 0, getMaxScrollTop());
+        scrollbarY.showActivity();
+      }
+      if (deltaX !== 0) {
+        const maxLeft = Math.max(0, columnModel.totalWidth - viewportWidth);
+        const nextLeft = clamp(currentScrollLeft + deltaX, 0, maxLeft);
+        currentScrollLeft = nextLeft;
+        viewportEl.scrollLeft = nextLeft;
+        scrollbarX.showActivity();
+      }
+    },
+    onRangeChange: (range) => emit("range-selection-change", { range }),
+    onHideTooltip: () => cellTooltipController.hide(),
+    onRenderSync: () => renderSync(),
+    onRefreshStatusBar: () => refreshStatusBar(),
+    isDestroyed: () => destroyed,
+  });
 
   const recordOriginalField = (rowKey: RowKey, field: string, oldValue: unknown): void => {
     if (insertedKeys.has(rowKey)) return;
@@ -652,64 +701,6 @@ export function createGrid<Row = Record<string, unknown>>(
       undefined,
       manualRowHeightKeys.size > 0 ? (key) => manualRowHeightKeys.has(key) : undefined,
     );
-  };
-
-  const getNormalizedRangeBounds = (): {
-    minRow: number;
-    maxRow: number;
-    minCol: number;
-    maxCol: number;
-    startColId: string;
-    endColId: string;
-  } | null => {
-    const entryCount = getRenderCount();
-    if (!rangeAnchor || !rangeEnd || entryCount === 0) return null;
-    const displayCols = columnModel.getDisplayColumns();
-    if (displayCols.length === 0) return null;
-    const maxR = entryCount - 1;
-    const maxC = displayCols.length - 1;
-    const minRow = clamp(Math.min(rangeAnchor.rowIndex, rangeEnd.rowIndex), 0, maxR);
-    const maxRow = clamp(Math.max(rangeAnchor.rowIndex, rangeEnd.rowIndex), 0, maxR);
-    const minCol = clamp(Math.min(rangeAnchor.colIndex, rangeEnd.colIndex), 0, maxC);
-    const maxCol = clamp(Math.max(rangeAnchor.colIndex, rangeEnd.colIndex), 0, maxC);
-    return {
-      minRow,
-      maxRow,
-      minCol,
-      maxCol,
-      startColId: displayCols[minCol]!.colId,
-      endColId: displayCols[maxCol]!.colId,
-    };
-  };
-
-  const toPublicCellRange = (): CellRange | null => {
-    const bounds = getNormalizedRangeBounds();
-    if (!bounds) return null;
-    return {
-      startRow: bounds.minRow,
-      endRow: bounds.maxRow,
-      startColId: bounds.startColId,
-      endColId: bounds.endColId,
-    };
-  };
-
-  const reconcileRangeAfterRowsChange = (): void => {
-    if (!rangeAnchor || !rangeEnd) return;
-    const nextAnchorRow = rowIndexMap.get(rangeAnchor.rowKey);
-    const nextEndRow = rowIndexMap.get(rangeEnd.rowKey);
-    if (nextAnchorRow === undefined || nextEndRow === undefined) {
-      rangeAnchor = null;
-      rangeEnd = null;
-      rangeVersion += 1;
-      emit("range-selection-change", { range: null });
-      return;
-    }
-    if (nextAnchorRow !== rangeAnchor.rowIndex || nextEndRow !== rangeEnd.rowIndex) {
-      rangeAnchor = { ...rangeAnchor, rowIndex: nextAnchorRow };
-      rangeEnd = { ...rangeEnd, rowIndex: nextEndRow };
-      rangeVersion += 1;
-      emit("range-selection-change", { range: toPublicCellRange() });
-    }
   };
 
   const applySortAndRebuild = (
@@ -965,7 +956,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const computeStatusBarSummary = (): StatusBarSummary => {
     const selState = selectionModel.getState();
-    const bounds = getNormalizedRangeBounds();
+    const bounds = rangeController.getNormalizedBounds();
     if (!bounds) {
       return {
         totalRows: displayRows.length,
@@ -1083,6 +1074,38 @@ export function createGrid<Row = Record<string, unknown>>(
     },
   });
 
+  const toggleColumnSort = (colId: string, shiftKey: boolean): void => {
+    const col = columnModel.getColumn(colId);
+    if (!col?.def.sortable) return;
+    const existingIdx = sorts.findIndex((s) => s.colId === colId);
+    const currentOrder = existingIdx >= 0 ? sorts[existingIdx]!.order : null;
+    const nextOrder: "asc" | "desc" | null =
+      currentOrder === null ? "asc" : currentOrder === "asc" ? "desc" : null;
+
+    if (!shiftKey) {
+      sorts = nextOrder ? [{ colId, order: nextOrder }] : [];
+    } else if (existingIdx >= 0) {
+      if (nextOrder) sorts[existingIdx] = { colId, order: nextOrder };
+      else sorts.splice(existingIdx, 1);
+    } else if (nextOrder) {
+      sorts = [...sorts, { colId, order: nextOrder }];
+    }
+
+    sortVersion += 1;
+    applySortAndRebuild(true);
+    emit("sort-change", { sorts: [...sorts], triggerColId: colId, order: nextOrder });
+    renderSync();
+  };
+
+  const getSelectionColumnKind = (): "checkbox" | "radio" | null => {
+    const cols = columnModel.getDisplayColumns();
+    for (let i = 0; i < cols.length; i++) {
+      const t = cols[i]!.def.type;
+      if (t === "checkbox" || t === "radio") return t;
+    }
+    return null;
+  };
+
   const headerRenderer = new HeaderRenderer<Row>({
     headerEl,
     grid: gridProxy,
@@ -1097,28 +1120,7 @@ export function createGrid<Row = Record<string, unknown>>(
       cellTooltipController.hide();
       filterPopoverController.toggle(colId, anchorEl);
     },
-    onSortClick: (colId, shiftKey) => {
-      const col = columnModel.getColumn(colId);
-      if (!col?.def.sortable) return;
-      const existingIdx = sorts.findIndex((s) => s.colId === colId);
-      const currentOrder = existingIdx >= 0 ? sorts[existingIdx]!.order : null;
-      const nextOrder: "asc" | "desc" | null =
-        currentOrder === null ? "asc" : currentOrder === "asc" ? "desc" : null;
-
-      if (!shiftKey) {
-        sorts = nextOrder ? [{ colId, order: nextOrder }] : [];
-      } else if (existingIdx >= 0) {
-        if (nextOrder) sorts[existingIdx] = { colId, order: nextOrder };
-        else sorts.splice(existingIdx, 1);
-      } else if (nextOrder) {
-        sorts = [...sorts, { colId, order: nextOrder }];
-      }
-
-      sortVersion += 1;
-      applySortAndRebuild(true);
-      emit("sort-change", { sorts: [...sorts], triggerColId: colId, order: nextOrder });
-      renderSync();
-    },
+    onSortClick: toggleColumnSort,
     getColumnMinWidth: (colId) => columnModel.getColumn(colId)?.minWidth ?? 40,
     onColumnResize: (colId, nextWidth) => {
       focusExpandController.close();
@@ -1175,55 +1177,10 @@ export function createGrid<Row = Record<string, unknown>>(
       ? (rowKey, colId) => searchModel.getMatchState(rowKey, colId)
       : undefined,
     getCrosshairColId: () => (crosshairEnabled ? activeCrosshairColId : null),
-    getCellRangeFlags: (rowIndex, colId): CellRangeFlags | null => {
-      if (!rangeEnabled || !rangeAnchor || !rangeEnd) return null;
-      const bounds = getNormalizedRangeBounds();
-      if (!bounds) return null;
-      ensureVisibleColMap();
-      const colIdx = visibleColIndexMap.get(colId);
-      if (colIdx === undefined) return null;
-      if (
-        rowIndex < bounds.minRow ||
-        rowIndex > bounds.maxRow ||
-        colIdx < bounds.minCol ||
-        colIdx > bounds.maxCol
-      ) {
-        return null;
-      }
-      return {
-        inRange: true,
-        isFocus: rowIndex === rangeAnchor.rowIndex && colIdx === rangeAnchor.colIndex,
-        top: rowIndex === bounds.minRow,
-        right: colIdx === bounds.maxCol,
-        bottom: rowIndex === bounds.maxRow,
-        left: colIdx === bounds.minCol,
-      };
-    },
-    getSpanRangeFlags: (rowStart, rowEnd, colStart, colEnd): CellRangeFlags | null => {
-      if (!rangeEnabled || !rangeAnchor || !rangeEnd) return null;
-      const bounds = getNormalizedRangeBounds();
-      if (!bounds) return null;
-      if (
-        rowEnd < bounds.minRow ||
-        rowStart > bounds.maxRow ||
-        colEnd < bounds.minCol ||
-        colStart > bounds.maxCol
-      ) {
-        return null;
-      }
-      return {
-        inRange: true,
-        isFocus:
-          rangeAnchor.rowIndex >= rowStart &&
-          rangeAnchor.rowIndex <= rowEnd &&
-          rangeAnchor.colIndex >= colStart &&
-          rangeAnchor.colIndex <= colEnd,
-        top: rowStart <= bounds.minRow,
-        right: colEnd >= bounds.maxCol,
-        bottom: rowEnd >= bounds.maxRow,
-        left: colStart <= bounds.minCol,
-      };
-    },
+    getCellRangeFlags: (rowIndex, colId): CellRangeFlags | null =>
+      rangeController.getCellFlags(rowIndex, colId),
+    getSpanRangeFlags: (rowStart, rowEnd, colStart, colEnd): CellRangeFlags | null =>
+      rangeController.getSpanFlags(rowStart, rowEnd, colStart, colEnd),
     setValue: (row, rowKey, dataIndex, colId, field, value) => {
       const oldValue = getValueByPath(row, field);
       if (oldValue === value) return;
@@ -1559,6 +1516,7 @@ export function createGrid<Row = Record<string, unknown>>(
     const sortChanged = sortVersion !== lastSortVersion;
     const filterChanged = filterVersion !== lastFilterVersion;
     const selectionChanged = selectionVersion !== lastSelectionVersion;
+    const rangeVersion = rangeController.getVersion();
     const rangeChanged = rangeVersion !== lastRangeVersion;
     const pinnedChanged = pinnedVersion !== lastPinnedVersion;
     const scrollTopChanged = autoHeightMode
@@ -1640,6 +1598,18 @@ export function createGrid<Row = Record<string, unknown>>(
     const leftCols = columnModel.getLeftColumns();
     const centerCols = columnModel.getCenterColumns();
     const rightCols = columnModel.getRightColumns();
+    const headerRowDepth = showHeaderEnabled ? columnModel.maxHeaderDepth : 0;
+    const totalRenderRows = getRenderCount();
+    const nextAriaRows = String(totalRenderRows + headerRowDepth);
+    if (lastAriaRowCount !== nextAriaRows) {
+      rootEl.setAttribute("aria-rowcount", nextAriaRows);
+      lastAriaRowCount = nextAriaRows;
+    }
+    const nextAriaCols = String(leftCols.length + centerCols.length + rightCols.length);
+    if (lastAriaColCount !== nextAriaCols) {
+      rootEl.setAttribute("aria-colcount", nextAriaCols);
+      lastAriaColCount = nextAriaCols;
+    }
 
     const shouldRenderHeader =
       xRangeChanged || layoutChanged || sortChanged || filterChanged || selectionChanged;
@@ -1779,6 +1749,8 @@ export function createGrid<Row = Record<string, unknown>>(
       rowResizable: options.rowResizable,
       rowClassName: options.rowClassName,
       rowStyle: options.rowStyle,
+      ariaRowOffset: showHeaderEnabled ? columnModel.maxHeaderDepth : 0,
+      hasSelectionCol: getSelectionColumnKind() !== null,
     });
 
     syncEmptyState(getRenderCount() === 0);
@@ -2014,215 +1986,27 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const isUtilityCol = isUtilityColumn;
 
-  const getCellPosFromEvent = (target: EventTarget | null): RangePoint | null => {
-    if (!(target instanceof Element)) return null;
-    const cellEl = target.closest<HTMLElement>(".ut-cell[data-col-id]");
-    if (!cellEl) return null;
-    const rowEl = cellEl.closest<HTMLElement>(".ut-row[data-row-index]");
-    const colId = cellEl.dataset.colId;
-    const rowIdxStr = rowEl ? rowEl.dataset.rowIndex : cellEl.dataset.rowIndex;
-    if (!colId || rowIdxStr === undefined) return null;
-    const col = columnModel.getColumn(colId);
-    if (isUtilityCol(col)) return null;
-    ensureVisibleColMap();
-    const colIndex = visibleColIndexMap.get(colId);
-    const rowIndex = Number(rowIdxStr);
-    if (colIndex === undefined || Number.isNaN(rowIndex)) return null;
-    const item = getDataAtRenderIndex(rowIndex);
-    if (!item) return null;
-    return { rowIndex, colIndex, rowKey: item.rowKey };
-  };
-
-  const getCellPosFromPoint = (clientX: number, clientY: number): RangePoint | null => {
-    const bodyRect = bodyEl.getBoundingClientRect();
-    const entryCount = getRenderCount();
-    if (bodyRect.width <= 0 || bodyRect.height <= 0 || entryCount === 0) return null;
-    const localX = clamp(clientX - bodyRect.left, 0, Math.max(0, bodyRect.width - 1));
-    const localY = clamp(clientY - bodyRect.top, 0, Math.max(0, bodyRect.height - 1));
-    let rowIndex = virtualEngine.getRowIndexAtOffset(virtualScrollTop + localY);
-    if (rowIndex < 0 || rowIndex >= entryCount) return null;
-    let item = getDataAtRenderIndex(rowIndex);
-    if (!item) {
-      // 落入非数据通栏/展开行时就近回溯最近的数据行，保障跨展开行拖拽丝滑
-      for (let d = 1; d <= 3; d++) {
-        const up = getDataAtRenderIndex(rowIndex - d);
-        if (up) {
-          rowIndex -= d;
-          item = up;
-          break;
-        }
-        const down = getDataAtRenderIndex(rowIndex + d);
-        if (down) {
-          rowIndex += d;
-          item = down;
-          break;
-        }
-      }
-    }
-    if (!item) return null;
-
-    const displayCols = columnModel.getDisplayColumns();
-    let colIndex = columnModel.getDisplayColumnIndexAtViewportX(
-      localX,
-      currentScrollLeft,
-      viewportWidth || bodyRect.width,
-    );
-    if (colIndex < 0) return null;
-    while (colIndex < displayCols.length - 1 && isUtilityCol(displayCols[colIndex])) {
-      colIndex++;
-    }
-    const col = displayCols[colIndex];
-    if (isUtilityCol(col)) return null;
-    return { rowIndex, colIndex, rowKey: item.rowKey };
-  };
-
-  const updateRangeSelection = (
-    nextAnchor: RangePoint | null,
-    nextEnd: RangePoint | null,
-  ): void => {
-    rangeAnchor = nextAnchor;
-    rangeEnd = nextEnd;
-    rangeVersion += 1;
-    renderSync();
-    emit("range-selection-change", { range: toPublicCellRange() });
-    refreshStatusBar();
-  };
-
-  const stopRangeAutoScroll = (): void => {
-    if (rangeAutoScrollRaf !== null) {
-      cancelAnimationFrame(rangeAutoScrollRaf);
-      rangeAutoScrollRaf = null;
-    }
-  };
-
-  const computeRangeAutoScrollDelta = (
-    pointer: { x: number; y: number },
-  ): { deltaX: number; deltaY: number } => {
-    const bodyRect = bodyEl.getBoundingClientRect();
-    const edge = 28;
-    let deltaY = 0;
-    let deltaX = 0;
-
-    if (pointer.y < bodyRect.top + edge && virtualScrollTop > 0) {
-      deltaY = -clamp(Math.ceil((bodyRect.top + edge - pointer.y) / 4), 4, 24);
-    } else if (pointer.y > bodyRect.bottom - edge && virtualScrollTop < getMaxScrollTop()) {
-      deltaY = clamp(Math.ceil((pointer.y - (bodyRect.bottom - edge)) / 4), 4, 24);
-    }
-
-    const maxLeft = Math.max(0, columnModel.totalWidth - (viewportWidth || bodyRect.width));
-    if (pointer.x < bodyRect.left + edge && currentScrollLeft > 0) {
-      deltaX = -clamp(Math.ceil((bodyRect.left + edge - pointer.x) / 4), 4, 24);
-    } else if (pointer.x > bodyRect.right - edge && currentScrollLeft < maxLeft) {
-      deltaX = clamp(Math.ceil((pointer.x - (bodyRect.right - edge)) / 4), 4, 24);
-    }
-
-    return { deltaX, deltaY };
-  };
-
-  const ensureRangeAutoScrollLoop = (): void => {
-    if (rangeAutoScrollRaf !== null || !isRangeDragging || destroyed) return;
-    const step = (): void => {
-      rangeAutoScrollRaf = null;
-      if (destroyed || !isRangeDragging || !rangeAnchor || !lastRangePointer) return;
-      const { deltaX, deltaY } = computeRangeAutoScrollDelta(lastRangePointer);
-      if (deltaX === 0 && deltaY === 0) return;
-
-      if (deltaY !== 0) {
-        virtualScrollTop = clamp(virtualScrollTop + deltaY, 0, getMaxScrollTop());
-        scrollbarY.showActivity();
-      }
-      if (deltaX !== 0) {
-        const maxLeft = Math.max(0, columnModel.totalWidth - viewportWidth);
-        const nextLeft = clamp(currentScrollLeft + deltaX, 0, maxLeft);
-        currentScrollLeft = nextLeft;
-        viewportEl.scrollLeft = nextLeft;
-        scrollbarX.showActivity();
-      }
-
-      const pos = getCellPosFromPoint(lastRangePointer.x, lastRangePointer.y);
-      if (
-        pos &&
-        (!rangeEnd || rangeEnd.rowIndex !== pos.rowIndex || rangeEnd.colIndex !== pos.colIndex)
-      ) {
-        updateRangeSelection(rangeAnchor, pos);
-      } else {
-        renderSync();
-      }
-      rangeAutoScrollRaf = requestAnimationFrame(step);
-    };
-    rangeAutoScrollRaf = requestAnimationFrame(step);
-  };
-
-  const handleBodyPointerDown = (event: PointerEvent): void => {
-    if (!rangeEnabled || event.button !== 0 || event.detail >= 2) return;
-    const target = event.target as Element | null;
-    if (!target || isInteractiveElement(target as HTMLElement)) return;
-    if (options.rowResizable) {
-      const hitRow = (target as HTMLElement).closest<HTMLElement>(".ut-row");
-      if (hitRow && hitRow.getBoundingClientRect().bottom - event.clientY <= 5) {
-        return;
-      }
-    }
-    const pos = getCellPosFromEvent(target);
-    if (!pos) return;
-    event.preventDefault();
-    window.getSelection()?.removeAllRanges();
-    rootEl.focus({ preventScroll: true });
-    if (event.shiftKey && rangeAnchor) {
-      updateRangeSelection(rangeAnchor, pos);
-    } else {
-      isRangeDragging = true;
-      lastRangePointer = { x: event.clientX, y: event.clientY };
-      rootEl.classList.add("is-range-dragging");
-      updateRangeSelection(pos, pos);
-    }
-  };
-
-  /** 框选拖拽：每帧最多执行一次命中测试与重绘，消除高频 pointermove 带来的重复渲染 */
-  let rangeMoveFrame: number | null = null;
-  let rangeMoveTarget: EventTarget | null = null;
-
-  const processRangeMove = (): void => {
-    rangeMoveFrame = null;
-    if (!isRangeDragging || !rangeAnchor || !lastRangePointer) return;
-    const pos =
-      getCellPosFromEvent(rangeMoveTarget) ??
-      getCellPosFromPoint(lastRangePointer.x, lastRangePointer.y);
-    if (
-      pos &&
-      (!rangeEnd || rangeEnd.rowIndex !== pos.rowIndex || rangeEnd.colIndex !== pos.colIndex)
-    ) {
-      if (pos.rowIndex !== rangeAnchor.rowIndex || pos.colIndex !== rangeAnchor.colIndex) {
-        cellTooltipController.hide();
-      }
-      updateRangeSelection(rangeAnchor, pos);
-    }
-    const { deltaX, deltaY } = computeRangeAutoScrollDelta(lastRangePointer);
-    if (deltaX !== 0 || deltaY !== 0) {
-      ensureRangeAutoScrollLoop();
-    } else {
-      stopRangeAutoScroll();
-    }
-  };
-
-  const handleWindowPointerMoveRange = (event: PointerEvent): void => {
-    if (!isRangeDragging || !rangeAnchor) return;
-    lastRangePointer = { x: event.clientX, y: event.clientY };
-    rangeMoveTarget = event.target;
-    if (rangeMoveFrame === null) rangeMoveFrame = requestAnimationFrame(processRangeMove);
-  };
-
-  const handleWindowPointerUpRange = (): void => {
-    if (!isRangeDragging && rangeAutoScrollRaf === null) return;
-    if (rangeMoveFrame !== null) {
-      cancelAnimationFrame(rangeMoveFrame);
-      processRangeMove();
-    }
-    isRangeDragging = false;
-    lastRangePointer = null;
-    rangeMoveTarget = null;
-    stopRangeAutoScroll();
-    rootEl.classList.remove("is-range-dragging");
+  const isMergedHiddenAt = (
+    renderIndex: number,
+    col: LayoutColumn<Row>,
+    displayColIndex: number,
+  ): boolean => {
+    const spanMethod = options.spanMethod;
+    if (!spanMethod || col.def.type) return false;
+    const item = getDataAtRenderIndex(renderIndex);
+    if (!item) return false;
+    const rawSpan = spanMethod({
+      row: item.row,
+      rowKey: item.rowKey,
+      rowIndex: renderIndex,
+      column: col.def,
+      colId: col.colId,
+      columnIndex: displayColIndex,
+    });
+    if (!rawSpan) return false;
+    const rowspan = isArray(rawSpan) ? rawSpan[0] : rawSpan.rowspan;
+    const colspan = isArray(rawSpan) ? rawSpan[1] : rawSpan.colspan;
+    return rowspan <= 0 || colspan <= 0;
   };
 
   const clipboardController = new GridClipboard<Row>({
@@ -2231,10 +2015,11 @@ export function createGrid<Row = Record<string, unknown>>(
     columnModel,
     rowPool,
     getSpanCellElement: (rowKey, colId) => spanLayerRenderer?.getCellElement(rowKey, colId) ?? null,
+    isMergedHiddenCell: isMergedHiddenAt,
     historyModel,
     getClipboardConfig: () => clipboardCfg,
-    getNormalizedRangeBounds,
-    toPublicCellRange,
+    getNormalizedRangeBounds: () => rangeController.getNormalizedBounds(),
+    toPublicCellRange: () => rangeController.toPublicRange(),
     getRenderCount,
     getDataAtRenderIndex,
     isDynamicHeight: () => virtualEngine.isDynamicHeight,
@@ -2276,12 +2061,9 @@ export function createGrid<Row = Record<string, unknown>>(
 
     rootEl.focus({ preventScroll: true });
 
-    const rowEl = target.closest<HTMLElement>(".ut-row");
-    if (!rowEl) return;
-
-    const rowIndexStr = rowEl.dataset.rowIndex;
-    if (rowIndexStr === undefined) return;
-    const item = getDataAtRenderIndex(Number(rowIndexStr));
+    const rowIndex = getRenderIndexFromTarget(target);
+    if (rowIndex === null) return;
+    const item = getDataAtRenderIndex(rowIndex);
     if (!item) return;
 
     const { row, rowKey, dataIndex } = item;
@@ -2319,179 +2101,105 @@ export function createGrid<Row = Record<string, unknown>>(
     const target = event.target as HTMLElement | null;
     if (!target || target.closest("[data-ut-grid-id]") !== rootEl) return;
     if (!isEditableElement(target)) return;
-    const rowEl = target.closest<HTMLElement>(".ut-row[data-row-index]");
-    if (!rowEl || rowEl.dataset.rowIndex === undefined) return;
-    const item = getDataAtRenderIndex(Number(rowEl.dataset.rowIndex));
+    const rowIndex = getRenderIndexFromTarget(target);
+    if (rowIndex === null) return;
+    const item = getDataAtRenderIndex(rowIndex);
     if (!item || !validationModel.hasRowErrors(item.rowKey)) return;
     revalidateRowIfNeeded(item.row, item.dataIndex, item.rowKey);
   };
 
-  const handleDocumentKeyDown = (event: KeyboardEvent): void => {
-    const activeEl = document.activeElement;
-    if (
-      searchEnabled &&
-      (event.ctrlKey || event.metaKey) &&
-      event.key.toLowerCase() === "f" &&
-      activeEl &&
-      rootEl.contains(activeEl)
-    ) {
-      event.preventDefault();
-      instance.openSearch();
-      return;
-    }
-
-    if (event.key === "Escape") {
-      if (searchBarController.isOpen()) {
-        event.preventDefault();
-        instance.closeSearch();
-        return;
-      }
-      if (isMaximized) {
-        instance.toggleMaximize(false);
-        return;
-      }
-    }
-
-    if (!activeEl || !rootEl.contains(activeEl) || isEditableElement(activeEl)) {
-      return;
-    }
-
-    const lowerKey = event.key.toLowerCase();
-    if (undoRedoEnabled && (event.ctrlKey || event.metaKey)) {
-      if (lowerKey === "z" && !event.shiftKey) {
-        event.preventDefault();
-        instance.undo();
-        return;
-      }
-      if (lowerKey === "y" || (lowerKey === "z" && event.shiftKey)) {
-        event.preventDefault();
-        instance.redo();
-        return;
-      }
-    }
-
-    if (
-      (event.ctrlKey || event.metaKey) &&
-      lowerKey === "c" &&
-      clipboardCfg.enabled !== false &&
-      rangeAnchor !== null &&
-      !window.getSelection()?.toString()
-    ) {
-      event.preventDefault();
-      void instance.copySelection();
-      return;
-    }
-
-    if (
-      rangeEnabled &&
-      rangeAnchor !== null &&
-      (event.key === "ArrowUp" ||
-        event.key === "ArrowDown" ||
-        event.key === "ArrowLeft" ||
-        event.key === "ArrowRight")
-    ) {
-      const displayCols = columnModel.getDisplayColumns();
-      const entryCount = getRenderCount();
-      if (entryCount > 0 && displayCols.length > 0) {
-        event.preventDefault();
-        const base = event.shiftKey && rangeEnd ? rangeEnd : rangeAnchor;
-        let nextRow = base.rowIndex;
-        let nextCol = base.colIndex;
-        if (event.key === "ArrowUp") nextRow -= 1;
-        else if (event.key === "ArrowDown") nextRow += 1;
-        else if (event.key === "ArrowLeft") nextCol -= 1;
-        else if (event.key === "ArrowRight") nextCol += 1;
-
-        let minSelectableCol = 0;
-        while (
-          minSelectableCol < displayCols.length - 1 &&
-          isUtilityCol(displayCols[minSelectableCol])
-        ) {
-          minSelectableCol++;
-        }
-        nextRow = clamp(nextRow, 0, entryCount - 1);
-        nextCol = clamp(nextCol, minSelectableCol, displayCols.length - 1);
-        const item = getDataAtRenderIndex(nextRow);
-        const target: RangePoint = {
-          rowIndex: nextRow,
-          colIndex: nextCol,
-          rowKey: item ? item.rowKey : rangeAnchor.rowKey,
-        };
-        if (event.shiftKey) {
-          updateRangeSelection(rangeAnchor, target);
-        } else {
-          updateRangeSelection(target, target);
-        }
-        const rowTop = virtualEngine.getRowTop(nextRow);
-        const rowH = virtualEngine.getRowHeight(nextRow);
-        if (isAutoHeightMode()) {
-          scrollController.ensureBodyOffsetVisible(rowTop, rowH);
-        } else {
-          const bodyH = getBodyViewportHeight();
-          if (rowTop < virtualScrollTop) {
-            applyVerticalScroll(rowTop, false);
-          } else if (rowTop + rowH > virtualScrollTop + bodyH) {
-            applyVerticalScroll(rowTop + rowH - bodyH, false);
-          }
-        }
-        return;
-      }
-    }
-
-    const maxTop = getMaxScrollTop();
-    if (maxTop <= 0) return;
-
-    let nextTop: number | null = null;
-    if (event.key === "PageDown") {
-      nextTop = virtualScrollTop + Math.round(getBodyViewportHeight() * 0.9);
-    } else if (event.key === "PageUp") {
-      nextTop = virtualScrollTop - Math.round(getBodyViewportHeight() * 0.9);
-    } else if (event.key === "Home") {
-      nextTop = 0;
-    } else if (event.key === "End") {
-      nextTop = maxTop;
-    }
-
-    if (nextTop !== null) {
-      event.preventDefault();
-      stopTouchInertia();
-      applyVerticalScroll(nextTop, false);
-    }
+  const syncAllVisualHighlights = (): void => {
+    rowPool.updateVisualHighlightsOnly(cellBridge);
+    spanLayerRenderer?.updateVisualHighlightsOnly(cellBridge);
   };
 
   const handleBodyPointerOver = (event: PointerEvent): void => {
-    if (!crosshairEnabled || isRangeDragging || isYDragging() || isFastDragging) return;
+    if (!crosshairEnabled || rangeController.isDragging() || isYDragging() || isFastDragging) return;
     const cellEl = (event.target as HTMLElement | null)?.closest<HTMLElement>(".ut-cell");
     const nextColId = cellEl?.dataset.colId ?? null;
     if (nextColId === activeCrosshairColId) return;
     activeCrosshairColId = nextColId;
-    rowPool.updateVisualHighlightsOnly(cellBridge);
+    syncAllVisualHighlights();
   };
 
   const handleBodyPointerLeave = (): void => {
     if (activeCrosshairColId === null) return;
     activeCrosshairColId = null;
-    rowPool.updateVisualHighlightsOnly(cellBridge);
+    syncAllVisualHighlights();
   };
 
-  bodyEl.addEventListener("pointerdown", handleBodyPointerDown);
   bodyEl.addEventListener("pointerover", handleBodyPointerOver);
   bodyEl.addEventListener("pointerleave", handleBodyPointerLeave);
-  window.addEventListener("pointermove", handleWindowPointerMoveRange);
-  window.addEventListener("pointerup", handleWindowPointerUpRange);
-  window.addEventListener("pointercancel", handleWindowPointerUpRange);
   rootEl.addEventListener("click", handleRootClick);
   rootEl.addEventListener("input", handleRootFieldAutoClear);
   rootEl.addEventListener("change", handleRootFieldAutoClear);
-  document.addEventListener("keydown", handleDocumentKeyDown);
   document.addEventListener("paste", handleDocumentPaste);
+
+  const keyboardController = new KeyboardController<Row>({
+    rootEl,
+    searchEnabled,
+    undoRedoEnabled,
+    rangeEnabled,
+    isSearchOpen: () => searchBarController.isOpen(),
+    isMaximized: () => isMaximized,
+    isClipboardEnabled: () => clipboardCfg.enabled !== false,
+    getRangeAnchor: () => rangeController.getAnchor(),
+    getRangeEnd: () => rangeController.getEnd(),
+    getDisplayColumns: () => columnModel.getDisplayColumns(),
+    getRenderCount,
+    getDataAtRenderIndex,
+    updateRangeSelection: (anchor, end) => rangeController.updateSelection(anchor, end),
+    ensureCellVisible: (rowIndex) => {
+      const rowTop = virtualEngine.getRowTop(rowIndex);
+      const rowH = virtualEngine.getRowHeight(rowIndex);
+      if (isAutoHeightMode()) {
+        scrollController.ensureBodyOffsetVisible(rowTop, rowH);
+      } else {
+        const bodyH = getBodyViewportHeight();
+        if (rowTop < virtualScrollTop) {
+          applyVerticalScroll(rowTop, false);
+        } else if (rowTop + rowH > virtualScrollTop + bodyH) {
+          applyVerticalScroll(rowTop + rowH - bodyH, false);
+        }
+      }
+    },
+    getPageScrollDelta: () => ({
+      currentTop: virtualScrollTop,
+      maxTop: getMaxScrollTop(),
+      pageStep: Math.round(getBodyViewportHeight() * 0.9),
+    }),
+    scrollToTop: (top) => {
+      stopTouchInertia();
+      applyVerticalScroll(top, false);
+    },
+    openSearch: () => instance.openSearch(),
+    closeSearch: () => instance.closeSearch(),
+    exitMaximize: () => instance.toggleMaximize(false),
+    undo: () => {
+      void instance.undo();
+    },
+    redo: () => {
+      void instance.redo();
+    },
+    copySelection: () => {
+      void instance.copySelection();
+    },
+    isMergedHiddenAt,
+    onHeaderSortKey: toggleColumnSort,
+    canToggleRowSelection: () => getSelectionColumnKind() !== null,
+    onToggleRowSelectionKey: (rowKey) => {
+      const kind = getSelectionColumnKind();
+      if (kind === "checkbox") instance.toggleRowSelection(rowKey);
+      else if (kind === "radio") instance.setRadioRowKey(rowKey);
+    },
+  });
 
   const focusExpandController = new FocusExpandController<Row>({
     rootEl,
     bodyEl,
     getGlobalConfig: () => options.focusExpand,
     getColumn: (colId) => columnModel.getColumn(colId),
-    isRangeDragging: () => isRangeDragging,
+    isRangeDragging: () => rangeController.isDragging(),
     onExpand: () => cellTooltipController.hide(),
   });
 
@@ -2555,7 +2263,7 @@ export function createGrid<Row = Record<string, unknown>>(
       renderSync();
       triggerFlashCells(flashTargets);
     } else {
-      rowPool.updateVisualHighlightsOnly(cellBridge);
+      syncAllVisualHighlights();
     }
     emitHistoryChange();
     refreshStatusBar();
@@ -2664,7 +2372,7 @@ export function createGrid<Row = Record<string, unknown>>(
             searchBarController.syncResult(res);
             if (!jumpedFirst && res.activeMatch) {
               jumpedFirst = true;
-              rowPool.updateVisualHighlightsOnly(cellBridge);
+              syncAllVisualHighlights();
               scrollToSearchMatch(res.activeMatch);
             }
           },
@@ -2672,7 +2380,7 @@ export function createGrid<Row = Record<string, unknown>>(
             cancelActiveAsyncSearch = null;
             if (destroyed) return;
             searchBarController.syncResult(res);
-            rowPool.updateVisualHighlightsOnly(cellBridge);
+            syncAllVisualHighlights();
             if (!jumpedFirst && res.activeMatch) {
               scrollToSearchMatch(res.activeMatch);
             }
@@ -3402,37 +3110,10 @@ export function createGrid<Row = Record<string, unknown>>(
       renderSync();
     },
     getSelectedRange(): CellRange | null {
-      return toPublicCellRange();
+      return rangeController.toPublicRange();
     },
     setSelectedRange(range: CellRange | null): void {
-      const entryCount = getRenderCount();
-      if (!range || entryCount === 0) {
-        updateRangeSelection(null, null);
-        return;
-      }
-      ensureVisibleColMap();
-      const startRowIdx = clamp(range.startRow, 0, entryCount - 1);
-      const endRowIdx = clamp(range.endRow, 0, entryCount - 1);
-      const startCol = visibleColIndexMap.get(range.startColId) ?? 0;
-      const endCol = visibleColIndexMap.get(range.endColId) ?? startCol;
-      const startItem = getDataAtRenderIndex(startRowIdx);
-      const endItem = getDataAtRenderIndex(endRowIdx);
-      if (!startItem || !endItem) {
-        updateRangeSelection(null, null);
-        return;
-      }
-      updateRangeSelection(
-        {
-          rowIndex: startRowIdx,
-          colIndex: startCol,
-          rowKey: startItem.rowKey,
-        },
-        {
-          rowIndex: endRowIdx,
-          colIndex: endCol,
-          rowKey: endItem.rowKey,
-        },
-      );
+      rangeController.setSelectedRange(range);
     },
     setClipboardConfig(config: boolean | ClipboardConfig<Row>): void {
       clipboardCfg = normalizeClipboardConfig(config);
@@ -3538,7 +3219,7 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     clearHistory(): void {
       historyModel.clear();
-      rowPool.updateVisualHighlightsOnly(cellBridge);
+      syncAllVisualHighlights();
       emitHistoryChange();
     },
     openSearch(initialQuery?: string): void {
@@ -3551,7 +3232,7 @@ export function createGrid<Row = Record<string, unknown>>(
         searchBarController.close();
       }
       const res = searchModel.clear();
-      rowPool.updateVisualHighlightsOnly(cellBridge);
+      syncAllVisualHighlights();
       emit("search-change", res);
     },
     find(
@@ -3568,7 +3249,7 @@ export function createGrid<Row = Record<string, unknown>>(
         columns: columnModel.getDisplayColumns(),
       });
       searchBarController.syncResult(res);
-      rowPool.updateVisualHighlightsOnly(cellBridge);
+      syncAllVisualHighlights();
       if (opts?.jumpToFirst !== false && res.activeMatch) {
         scrollToSearchMatch(res.activeMatch);
       }
@@ -3578,7 +3259,7 @@ export function createGrid<Row = Record<string, unknown>>(
     findNext(): SearchResult {
       const res = searchModel.next();
       searchBarController.syncResult(res);
-      rowPool.updateVisualHighlightsOnly(cellBridge);
+      syncAllVisualHighlights();
       scrollToSearchMatch(res.activeMatch);
       emit("search-change", res);
       return res;
@@ -3586,7 +3267,7 @@ export function createGrid<Row = Record<string, unknown>>(
     findPrev(): SearchResult {
       const res = searchModel.prev();
       searchBarController.syncResult(res);
-      rowPool.updateVisualHighlightsOnly(cellBridge);
+      syncAllVisualHighlights();
       scrollToSearchMatch(res.activeMatch);
       emit("search-change", res);
       return res;
@@ -3746,7 +3427,7 @@ export function createGrid<Row = Record<string, unknown>>(
     setHighlightCrosshair(enabled: boolean): void {
       crosshairEnabled = enabled;
       if (!enabled) activeCrosshairColId = null;
-      rowPool.updateVisualHighlightsOnly(cellBridge);
+      syncAllVisualHighlights();
     },
     getStatusBarSummary(): StatusBarSummary {
       return computeStatusBarSummary();
@@ -3928,15 +3609,8 @@ export function createGrid<Row = Record<string, unknown>>(
         });
       }
       stopTouchInertia();
-      stopRangeAutoScroll();
-      if (rangeMoveFrame !== null) {
-        cancelAnimationFrame(rangeMoveFrame);
-        rangeMoveFrame = null;
-      }
-      isRangeDragging = false;
-      lastRangePointer = null;
-      rangeMoveTarget = null;
-      rootEl.classList.remove("is-range-dragging");
+      rangeController.destroy();
+      keyboardController.destroy();
       if (scrollIdleTimer !== null) {
         window.clearTimeout(scrollIdleTimer);
         scrollIdleTimer = null;
@@ -3970,16 +3644,11 @@ export function createGrid<Row = Record<string, unknown>>(
       spanLayerRenderer?.destroy();
       viewportResizeObserver?.disconnect();
       viewportResizeObserver = null;
-      bodyEl.removeEventListener("pointerdown", handleBodyPointerDown);
       bodyEl.removeEventListener("pointerover", handleBodyPointerOver);
       bodyEl.removeEventListener("pointerleave", handleBodyPointerLeave);
-      window.removeEventListener("pointermove", handleWindowPointerMoveRange);
-      window.removeEventListener("pointerup", handleWindowPointerUpRange);
-      window.removeEventListener("pointercancel", handleWindowPointerUpRange);
       rootEl.removeEventListener("click", handleRootClick);
       rootEl.removeEventListener("input", handleRootFieldAutoClear);
       rootEl.removeEventListener("change", handleRootFieldAutoClear);
-      document.removeEventListener("keydown", handleDocumentKeyDown);
       document.removeEventListener("paste", handleDocumentPaste);
       scrollbarY.destroy();
       scrollbarX.destroy();

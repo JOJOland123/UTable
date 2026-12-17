@@ -27,6 +27,7 @@ export type { MeasuredHeightResult, VisibleYRange } from "./VirtualEngine";
 export {
   clamp,
   getValueByPath,
+  isArray,
   isBoolean,
   isFunction,
   isNumber,

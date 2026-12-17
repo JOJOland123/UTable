@@ -1,0 +1,420 @@
+/* ==================== 第二批新增特性：窄列展宽 / 原生拖拽 / 分组吸顶 / 三区合并 / 整页吸顶 ==================== */
+
+.ut-header.is-page-sticky {
+  z-index: 20;
+  box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.08);
+}
+
+.ut-row.is-focus-expanding,
+.ut-row[data-ut-focus-expanding="1"] {
+  overflow: visible !important;
+}
+
+[data-ut-focus-zone="1"] {
+  z-index: 28 !important;
+  overflow: visible !important;
+}
+
+.ut-cell.is-focus-expanded,
+.ut-cell[data-ut-focus-expanded="1"] {
+  position: relative;
+  z-index: 28 !important;
+  align-self: flex-start;
+  overflow-x: visible !important;
+  overflow-y: auto !important;
+  white-space: normal !important;
+  text-overflow: clip !important;
+  background-color: var(--ut-bg, #ffffff) !important;
+  box-shadow:
+    0 0 0 2px rgba(33, 150, 243, 0.34),
+    0 12px 26px -6px rgba(15, 23, 42, 0.22);
+  border-radius: 5px;
+}
+
+.ut-cell[data-ut-focus-expanded="1"] .ut-cell-content,
+.ut-cell[data-ut-focus-expanded="1"] .ut-cell-text,
+.ut-cell[data-ut-focus-expanded="1"] .ut-biz-sub {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  word-break: break-word;
+}
+
+.ut-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ut-muted-color);
+  cursor: grab;
+}
+
+.ut-drag-handle:hover {
+  background: rgba(24, 29, 31, 0.06);
+  color: var(--ut-primary-color);
+}
+
+body.ut-dragging-col,
+body.ut-dragging-row {
+  user-select: none !important;
+  cursor: grabbing !important;
+}
+
+body.ut-resizing-row {
+  user-select: none !important;
+  cursor: row-resize !important;
+}
+
+.ut-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  pointer-events: none;
+  padding: 5px 11px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.28);
+  white-space: nowrap;
+}
+
+.ut-drop-indicator-x {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--ut-primary-color);
+  z-index: 65;
+  pointer-events: none;
+}
+
+.ut-drop-indicator-y {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--ut-primary-color);
+  z-index: 65;
+  pointer-events: none;
+}
+
+.ut-row.is-drop-inside {
+  background-color: rgba(33, 150, 243, 0.12) !important;
+  box-shadow: inset 0 0 0 2px var(--ut-primary-color);
+}
+
+.ut-row-resizer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5px;
+  cursor: row-resize;
+  z-index: 12;
+}
+
+.ut-row-resizer:hover {
+  background-color: rgba(33, 150, 243, 0.24);
+}
+
+.ut-row-resize-guide {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background-color: var(--ut-primary-color);
+  z-index: 70;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.ut-sticky-group-bar {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 13;
+  border-bottom: 1px solid var(--ut-row-border-color);
+  background: #f1f5f9;
+}
+
+.ut-row--group {
+  background-color: #f4f7fb;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.ut-group-bar {
+  position: sticky;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: var(--ut-viewport-w, 100%);
+  max-width: var(--ut-viewport-w, 100%);
+  height: 100%;
+  min-height: 36px;
+  padding: 4px 14px;
+  box-sizing: border-box;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ut-group-bar:hover {
+  background-color: #eaf1fb;
+}
+
+.ut-group-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--ut-secondary-color);
+  transition: transform 0.12s ease;
+}
+
+.ut-group-chevron.is-expanded {
+  transform: rotate(90deg);
+}
+
+.ut-group-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.ut-group-aggs {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ut-group-agg-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+}
+
+.ut-span-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 5;
+  display: flex;
+  align-items: stretch;
+}
+
+.ut-span-zone {
+  position: relative;
+  height: 100%;
+}
+
+.ut-span-zone--left {
+  position: sticky;
+  left: 0;
+  flex: 0 0 auto;
+  z-index: 7;
+}
+
+.ut-span-zone--center {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+}
+
+.ut-span-zone--right {
+  position: sticky;
+  right: 0;
+  margin-left: auto;
+  flex: 0 0 auto;
+  z-index: 7;
+}
+
+.ut-span-cell {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  background-color: var(--ut-bg);
+  border-right: 1px solid var(--ut-col-border-color);
+  border-bottom: 1px solid var(--ut-row-border-color);
+  z-index: 1;
+}
+
+.ut-span-cell.is-fixed-left-last {
+  border-right: 1px solid var(--ut-col-border-color);
+}
+
+.ut-span-cell.is-fixed-right-first {
+  border-left: 1px solid var(--ut-col-border-color);
+}
+
+.ut-span-cell.is-fixed-right-last,
+.ut-span-cell.is-before-fixed-right {
+  border-right: none;
+}
+
+.ut-root.ut-border-outer .ut-span-cell,
+.ut-root.ut-border-none .ut-span-cell {
+  border-right: none;
+  border-bottom: none;
+  border-left: none;
+}
+
+.ut-root.ut-border-outer .ut-cell.is-fixed-left-last,
+.ut-root.ut-border-none .ut-cell.is-fixed-left-last,
+.ut-root.ut-border-outer .ut-header-cell.is-fixed-left-last,
+.ut-root.ut-border-none .ut-header-cell.is-fixed-left-last,
+.ut-root.ut-border-outer .ut-header-group-cell.is-left-zone-last,
+.ut-root.ut-border-none .ut-header-group-cell.is-left-zone-last,
+.ut-root.ut-border-outer .ut-header-group-cell,
+.ut-root.ut-border-none .ut-header-group-cell {
+  border-right: none;
+}
+
+.ut-root.ut-border-outer .ut-cell.is-fixed-right-first,
+.ut-root.ut-border-none .ut-cell.is-fixed-right-first,
+.ut-root.ut-border-outer .ut-header-cell.is-fixed-right-first,
+.ut-root.ut-border-none .ut-header-cell.is-fixed-right-first,
+.ut-root.ut-border-outer .ut-header-group-cell.is-right-zone-first,
+.ut-root.ut-border-none .ut-header-group-cell.is-right-zone-first {
+  border-left: none;
+}
+
+.ut-root.ut-border-none .ut-pinned-top,
+.ut-root.ut-border-none .ut-sticky-group-bar {
+  border-bottom: none;
+}
+
+.ut-root.ut-border-none .ut-pinned-bottom {
+  border-top: none;
+}
+
+/* ============================================================================
+ * 第三批 P2 生产力增强：底部状态栏 / 右键菜单 / 表内查找替换 / 脏角标 / 闪现 / 十字高亮
+ * ============================================================================ */
+
+/* 1. 底部聚合状态栏 */
+.ut-status-bar,
+.ut-plugin-status-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  background-color: var(--ut-header-bg);
+  border-top: 1px solid var(--ut-header-border-color);
+  font-size: 12px;
+  color: var(--ut-secondary-color);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ut-plugin-status-bar {
+  height: 30px;
+}
+
+.ut-status-left,
+.ut-status-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ut-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ut-status-label {
+  color: var(--ut-muted-color);
+}
+
+.ut-status-val {
+  font-weight: 600;
+  color: var(--ut-text-color);
+  font-family: var(--ut-mono-font);
+  font-size: 11.5px;
+}
+
+.ut-status-hint {
+  color: var(--ut-muted-color);
+  font-size: 11.5px;
+}
+
+
+/* 4. 脏单元格右上角标 */
+.ut-cell.is-cell-dirty {
+  position: relative;
+}
+
+.ut-cell.is-cell-dirty:not(.is-invalid)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 7px 7px 0;
+  border-color: transparent #f59e0b transparent transparent;
+  pointer-events: none;
+}
+
+/* 5. 搜索命中高亮 */
+.ut-cell.is-search-match {
+  background-color: rgba(250, 204, 21, 0.22);
+}
+
+.ut-cell.is-search-active {
+  background-color: rgba(245, 158, 11, 0.34);
+  box-shadow: inset 0 0 0 2px #d97706;
+}
+
+/* 6. 变更瞬间高亮闪现 */
+@keyframes ut-cell-flash {
+  0% {
+    background-color: rgba(16, 185, 129, 0.34);
+    box-shadow: inset 0 0 0 2px rgba(5, 150, 105, 0.65);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 0 transparent;
+  }
+}
+
+.ut-cell.is-cell-flash {
+  animation: ut-cell-flash 0.55s ease-out;
+}
+
+/* 7. 宽表十字列高亮（与当前行悬停底色叠加呈现） */
+.ut-cell.is-crosshair-col {
+  background-color: rgba(33, 150, 243, 0.048);
+}
+

@@ -402,4 +402,54 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     expect(selectionChangeCalls).toBe(3);
     expect(tableApi.getSelectRowKeys()).toEqual([]);
   });
+
+  it("synchronizes batched appearance & layout prop updates through unified config watcher", async () => {
+    const themeRef = ref<"light" | "dark">("light");
+    const densityRef = ref<"default" | "compact" | "comfortable">("default");
+    const stripeRef = ref(false);
+    const borderRef = ref<"full" | "inner" | "outer" | "none">("full");
+    const showHeaderRef = ref(true);
+
+    const [Table] = useTable<EmployeeRow>({
+      columns: [
+        { field: "name", title: "姓名", width: 120 },
+        { field: "role", title: "角色", width: 140 },
+      ],
+      data: [{ id: 1, name: "张伟", role: "架构师" }],
+      rowKey: "id",
+    });
+
+    const { host } = mountVue(() =>
+      createApp({
+        render: () =>
+          h(Table, {
+            theme: themeRef.value,
+            density: densityRef.value,
+            stripe: stripeRef.value,
+            border: borderRef.value,
+            showHeader: showHeaderRef.value,
+          }),
+      }),
+    );
+    await nextTick();
+    await nextTick();
+
+    const rootEl = host.querySelector<HTMLElement>(".ut-root")!;
+    expect(rootEl.dataset.theme).toBe("light");
+
+    // 同一帧同时切换多个配置 prop，全部一次性生效
+    themeRef.value = "dark";
+    densityRef.value = "compact";
+    stripeRef.value = true;
+    borderRef.value = "inner";
+    showHeaderRef.value = false;
+    await nextTick();
+    await nextTick();
+
+    expect(rootEl.dataset.theme).toBe("dark");
+    expect(rootEl.classList.contains("ut-density-compact")).toBe(true);
+    expect(rootEl.classList.contains("ut-border-inner")).toBe(true);
+    expect(rootEl.classList.contains("ut-no-header")).toBe(true);
+    expect(host.querySelector<HTMLElement>(".ut-header")?.style.display).toBe("none");
+  });
 });

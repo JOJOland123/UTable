@@ -39,6 +39,8 @@ export interface PooledRow<Row> {
   lastHeightPx: string;
   lastMinHeightPx: string;
   lastClassName: string;
+  lastAriaRowIndex: string;
+  lastAriaSelected: string;
   isFullWidthMode: boolean;
   fullWidthEl: HTMLDivElement | null;
   mountedFullWidthAdapter: CustomMountAdapter<FullWidthRenderParams<Row>> | null;
@@ -276,6 +278,8 @@ export class RowPool<Row = Record<string, unknown>> {
       lastHeightPx: "",
       lastMinHeightPx: "",
       lastClassName: "ut-row",
+      lastAriaRowIndex: "",
+      lastAriaSelected: "",
       isFullWidthMode: false,
       fullWidthEl: null,
       mountedFullWidthAdapter: null,
@@ -387,6 +391,8 @@ export class RowPool<Row = Record<string, unknown>> {
     rowResizable?: boolean;
     rowClassName?: (row: Row, index: number) => string;
     rowStyle?: (row: Row, index: number) => Partial<CSSStyleDeclaration> | Record<string, string>;
+    ariaRowOffset?: number;
+    hasSelectionCol?: boolean;
   }): void {
     const {
       rows,
@@ -418,6 +424,8 @@ export class RowPool<Row = Record<string, unknown>> {
       rowResizable,
       rowClassName,
       rowStyle,
+      ariaRowOffset = 1,
+      hasSelectionCol = false,
     } = params;
 
     const neededCount = endRow >= startRow ? endRow - startRow + 1 : 0;
@@ -495,6 +503,11 @@ export class RowPool<Row = Record<string, unknown>> {
         slot.boundRowIndex = rowIndex;
         slot.el.dataset.rowIndex = String(rowIndex);
       }
+      const nextAriaRowIdx = String(rowIndex + 1 + ariaRowOffset);
+      if (slot.lastAriaRowIndex !== nextAriaRowIdx) {
+        slot.el.setAttribute("aria-rowindex", nextAriaRowIdx);
+        slot.lastAriaRowIndex = nextAriaRowIdx;
+      }
 
       if (slot.lastWidth !== totalWidth) {
         slot.el.style.width = widthPx;
@@ -561,6 +574,10 @@ export class RowPool<Row = Record<string, unknown>> {
           slot.lastClassName = gCls;
         }
         slot.el.dataset.rowType = "group";
+        if (slot.lastAriaSelected !== "") {
+          slot.el.removeAttribute("aria-selected");
+          slot.lastAriaSelected = "";
+        }
 
         if (!slot.groupEl) {
           const grp = document.createElement("div");
@@ -653,6 +670,10 @@ export class RowPool<Row = Record<string, unknown>> {
           slot.lastClassName = fwCls;
         }
         slot.el.dataset.rowType = entry.kind;
+        if (slot.lastAriaSelected !== "") {
+          slot.el.removeAttribute("aria-selected");
+          slot.lastAriaSelected = "";
+        }
 
         if (!slot.fullWidthEl) {
           const fw = document.createElement("div");
@@ -701,10 +722,24 @@ export class RowPool<Row = Record<string, unknown>> {
         delete slot.el.dataset.rowType;
       }
 
+      const selected = Boolean(isRowSelected?.(rowKey));
+      const radioSelected =
+        radioRowKey !== undefined && radioRowKey !== null && radioRowKey === rowKey;
+      const nextAriaSelected = hasSelectionCol
+        ? selected || radioSelected
+          ? "true"
+          : "false"
+        : "";
+      if (slot.lastAriaSelected !== nextAriaSelected) {
+        if (nextAriaSelected) slot.el.setAttribute("aria-selected", nextAriaSelected);
+        else slot.el.removeAttribute("aria-selected");
+        slot.lastAriaSelected = nextAriaSelected;
+      }
+
       let cls = "ut-row";
       if (stripe && (dataIndex & 1) === 1) cls += " ut-row--stripe";
-      if (isRowSelected?.(rowKey)) cls += " is-selected";
-      if (radioRowKey !== undefined && radioRowKey !== null && radioRowKey === rowKey) {
+      if (selected) cls += " is-selected";
+      if (radioSelected) {
         cls += " is-radio-selected";
       }
       if (currentRowKey !== undefined && currentRowKey !== null && currentRowKey === rowKey) {
