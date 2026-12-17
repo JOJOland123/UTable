@@ -1717,4 +1717,123 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(grid.getSelectionState().selectedKeys).toEqual([1]);
     expect(grid.getRadioRowKey()).toBe(3);
   });
+
+  it("renders unified 3-state editIcon across table and columns with localization support", () => {
+    const container = createContainer();
+    const grid = createGrid<Employee>(container, {
+      columns: [
+        { field: "name", title: "姓名", width: 140, editIcon: true },
+        { field: "dept", title: "部门", width: 140, editIcon: "点击修改部门" },
+        { field: "salary", title: "月薪", width: 120 },
+      ],
+      data: [{ id: 1, name: "张伟", dept: "研发", salary: 12000 }],
+      rowKey: "id",
+      editIcon: false,
+      height: 200,
+    });
+    activeGrids.push(grid);
+
+    const nameHeader = container.querySelector<HTMLElement>('.ut-header-cell[data-col-id="name"]')!;
+    const deptHeader = container.querySelector<HTMLElement>('.ut-header-cell[data-col-id="dept"]')!;
+    const salaryHeader = container.querySelector<HTMLElement>('.ut-header-cell[data-col-id="salary"]')!;
+
+    // 初始化 editIcon=false 时强制全表隐藏
+    expect(nameHeader.classList.contains("is-editable")).toBe(false);
+    expect(nameHeader.querySelector(".ut-header-edit-icon")).toBeNull();
+
+    // 传入 undefined 恢复为按单列配置展示（name / dept 显示，salary 不显示）
+    grid.setEditIcon(undefined);
+    const nameIcon = nameHeader.querySelector<HTMLElement>(".ut-header-edit-icon");
+    const deptIcon = deptHeader.querySelector<HTMLElement>(".ut-header-edit-icon");
+    expect(nameHeader.classList.contains("is-editable")).toBe(true);
+    expect(nameIcon?.style.display).toBe("");
+    expect(nameIcon?.title).toBe("可编辑");
+    expect(deptIcon?.title).toBe("点击修改部门");
+    expect(salaryHeader.querySelector(".ut-header-edit-icon")).toBeNull();
+
+    // 表格级传入 true 后，未显式关闭的数据列 salary 也自动继承展示
+    grid.setEditIcon(true);
+    const salaryIcon = salaryHeader.querySelector<HTMLElement>(".ut-header-edit-icon");
+    expect(salaryIcon?.style.display).toBe("");
+    expect(salaryIcon?.title).toBe("可编辑");
+
+    // 切换语言后默认文案同步刷新，自定义文案保持不变
+    grid.setLocale(EN_US_LOCALE);
+    expect(nameIcon?.title).toBe("Editable");
+    expect(salaryIcon?.title).toBe("Editable");
+    expect(deptIcon?.title).toBe("点击修改部门");
+
+    // 再次传 false 后，所有已池化编辑图标隐藏
+    grid.setEditIcon(false);
+    expect(nameHeader.classList.contains("is-editable")).toBe(false);
+    expect(nameIcon?.style.display).toBe("none");
+    expect(deptIcon?.style.display).toBe("none");
+    expect(salaryIcon?.style.display).toBe("none");
+  });
+
+  it("supports table-level align, resizable, sortable, minWidth, and filter with per-column overrides", () => {
+    const container = createContainer();
+    const grid = createGrid<Employee>(container, {
+      columns: [
+        { type: "seq", title: "#" },
+        { field: "name", title: "姓名" },
+        { field: "dept", title: "部门", align: "left", filter: false },
+        { field: "salary", title: "月薪", align: "right", resizable: true, sortable: false },
+      ],
+      data: [
+        { id: 1, name: "张伟", dept: "研发", salary: 18000 },
+        { id: 2, name: "李娜", dept: "产品", salary: 12000 },
+      ],
+      rowKey: "id",
+      align: "center",
+      resizable: false,
+      sortable: true,
+      minWidth: 96,
+      filter: true,
+      height: 220,
+    });
+    activeGrids.push(grid);
+
+    const seqHeader = container.querySelector<HTMLElement>('.ut-header-cell[data-col-id="seq"]')!;
+    const nameHeader = container.querySelector<HTMLElement>('.ut-header-cell[data-col-id="name"]')!;
+    const deptHeader = container.querySelector<HTMLElement>('.ut-header-cell[data-col-id="dept"]')!;
+    const salaryHeader = container.querySelector<HTMLElement>('.ut-header-cell[data-col-id="salary"]')!;
+    const firstRowNameCell = container.querySelector<HTMLElement>(
+      '.ut-body .ut-row[data-row-index="0"] .ut-cell[data-col-id="name"]',
+    )!;
+    const firstRowSalaryCell = container.querySelector<HTMLElement>(
+      '.ut-body .ut-row[data-row-index="0"] .ut-cell[data-col-id="salary"]',
+    )!;
+
+    // 1. 表级默认 + 单列覆盖 + 功能列豁免
+    expect(seqHeader.querySelector("[data-ut-sort]")).toBeNull();
+    expect(seqHeader.querySelector("[data-ut-filter]")).toBeNull();
+    expect(nameHeader.classList.contains("is-align-center")).toBe(true);
+    expect(firstRowNameCell.classList.contains("is-align-center")).toBe(true);
+    expect(nameHeader.querySelector("[data-ut-sort]")).not.toBeNull();
+    expect(nameHeader.querySelector("[data-ut-filter]")).not.toBeNull();
+    expect(nameHeader.querySelector("[data-ut-resizer]")).toBeNull();
+
+    expect(deptHeader.classList.contains("is-align-center")).toBe(false);
+    expect(deptHeader.querySelector("[data-ut-filter]")).toBeNull();
+
+    expect(salaryHeader.classList.contains("is-align-right")).toBe(true);
+    expect(firstRowSalaryCell.classList.contains("is-align-right")).toBe(true);
+    expect(salaryHeader.querySelector("[data-ut-sort]")).toBeNull();
+    expect(salaryHeader.querySelector("[data-ut-resizer]")).not.toBeNull();
+
+    // 2. 点击继承来的排序图标可正常排序
+    nameHeader.querySelector<HTMLElement>("[data-ut-sort]")!.click();
+    expect(grid.getSorts()).toEqual([{ colId: "name", order: "asc" }]);
+
+    // 3. 运行时批量切换 setColumnDefaults
+    grid.setColumnDefaults({ align: "left", resizable: true, sortable: false, filter: false });
+    expect(nameHeader.classList.contains("is-align-center")).toBe(false);
+    expect(firstRowNameCell.classList.contains("is-align-center")).toBe(false);
+    expect(nameHeader.querySelector<HTMLElement>("[data-ut-sort]")?.style.display).toBe("none");
+    expect(nameHeader.querySelector<HTMLElement>("[data-ut-filter]")?.style.display).toBe("none");
+    expect(nameHeader.querySelector<HTMLElement>("[data-ut-resizer]")?.style.display).toBe("");
+    // 单列显式设置仍不受影响
+    expect(salaryHeader.classList.contains("is-align-right")).toBe(true);
+  });
 });

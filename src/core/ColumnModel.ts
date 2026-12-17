@@ -1,4 +1,4 @@
-import type { ColumnDef, ColumnStateSnapshot } from "./types";
+import type { ColumnDefaults, ColumnDef, ColumnFilterConfig, ColumnStateSnapshot } from "./types";
 import { isBoolean, isNumber } from "./utils";
 
 const DEFAULT_COLUMN_WIDTH = 120;
@@ -53,6 +53,16 @@ export interface LayoutColumn<Row = Record<string, unknown>> {
   width: number;
   /** 最小宽度限制 */
   minWidth: number;
+  /** 解析后的水平对齐方式（内置功能列未显式配置时保持 undefined 以沿用各自默认居中规则） */
+  align: "left" | "center" | "right" | undefined;
+  /** 解析后的是否允许拖拽调宽 */
+  resizable: boolean;
+  /** 解析后的是否允许排序 */
+  sortable: boolean;
+  /** 解析后的列筛选配置 */
+  filter: boolean | ColumnFilterConfig<Row>;
+  /** 解析后的表头可编辑图标配置 */
+  editIcon: boolean | string;
   /** 弹性分配权重 */
   flex: number;
   /** 是否显式固定列宽（或经用户拖拽调整） */
@@ -116,10 +126,53 @@ export class ColumnModel<Row = Record<string, unknown>> {
   private lastViewportWidth = 0;
   private headerDepth = 1;
   private fitColumns: boolean;
+  private defaults: ColumnDefaults<Row>;
   private autoColSeq = 0;
 
-  constructor(options?: { fit?: boolean }) {
+  constructor(options?: { fit?: boolean; defaults?: ColumnDefaults<Row> }) {
     this.fitColumns = Boolean(options?.fit);
+    this.defaults = { ...options?.defaults };
+  }
+
+  private computeLeafMinWidth(col: ColumnDef<Row>): number {
+    if (isNumber(col.minWidth)) return col.minWidth;
+    if (col.type && col.type !== "seq") return 48;
+    if (col.type === "seq") return DEFAULT_MIN_COLUMN_WIDTH;
+    return isNumber(this.defaults.minWidth) && this.defaults.minWidth > 0
+      ? this.defaults.minWidth
+      : DEFAULT_MIN_COLUMN_WIDTH;
+  }
+
+  /** 动态批量更新表格级全局列默认配置，返回是否有任意项发生变化 */
+  setDefaults(patch: Partial<ColumnDefaults<Row>>): boolean {
+    let changed = false;
+    const keys: Array<keyof ColumnDefaults<Row>> = [
+      "align",
+      "resizable",
+      "sortable",
+      "minWidth",
+      "filter",
+      "editIcon",
+    ];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]!;
+      if (k in patch && !Object.is(this.defaults[k], patch[k])) {
+        (this.defaults as Record<string, unknown>)[k] = patch[k];
+        changed = true;
+      }
+    }
+    if (!changed) return false;
+    if ("minWidth" in patch) {
+      for (let i = 0; i < this.allLeaves.length; i++) {
+        const leaf = this.allLeaves[i]!;
+        leaf.minWidth = this.computeLeafMinWidth(leaf.def);
+        if (leaf.widthOverride !== undefined && leaf.widthOverride < leaf.minWidth) {
+          leaf.widthOverride = leaf.minWidth;
+        }
+      }
+    }
+    this.layout(this.lastViewportWidth);
+    return true;
   }
 
   /** 动态开关列自动撑满容器宽度 */
@@ -189,13 +242,11 @@ export class ColumnModel<Row = Record<string, unknown>> {
         continue;
       }
 
-      const defaultMinW =
-        col.type && col.type !== "seq" ? 48 : DEFAULT_MIN_COLUMN_WIDTH;
       const colId = this.buildUniqueColId(col, usedIds);
       const leaf: InternalLeaf<Row> = {
         colId,
         def: effectiveFixed && col.fixed !== effectiveFixed ? { ...col, fixed: effectiveFixed } : col,
-        minWidth: col.minWidth ?? defaultMinW,
+        minWidth: this.computeLeafMinWidth(col),
         flex: col.flex ?? 1,
         headerAncestors: ancestors,
       };
@@ -320,11 +371,35 @@ export class ColumnModel<Row = Record<string, unknown>> {
       const configuredFixed = configuredFixedList[i] ?? null;
       const effectiveFixed = degradeFixed ? null : configuredFixed;
       const explicitWidth = leaf.widthOverride ?? leaf.def.width;
+      const def = leaf.def;
+      const hasDataField = Boolean(def.field || (def.fields && def.fields.length > 0));
+      const isDataCol = !def.type && hasDataField;
+      const resolvedAlign =
+        def.align !== undefined ? def.align : def.type ? undefined : (this.defaults.align ?? "left");
+      const resolvedResizable =
+        def.resizable !== undefined ? def.resizable : this.defaults.resizable !== false;
+      const resolvedSortable =
+        def.sortable !== undefined ? def.sortable : isDataCol ? Boolean(this.defaults.sortable) : false;
+      const resolvedFilter =
+        def.filter !== undefined ? def.filter : isDataCol ? (this.defaults.filter ?? false) : false;
+      const resolvedEditIcon =
+        this.defaults.editIcon === false
+          ? false
+          : def.editIcon !== undefined
+            ? def.editIcon
+            : isDataCol
+              ? (this.defaults.editIcon ?? false)
+              : false;
       const layoutCol: LayoutColumn<Row> = {
         colId: leaf.colId,
-        def: leaf.def,
+        def,
         width: baseWidths[i] ?? DEFAULT_COLUMN_WIDTH,
         minWidth: leaf.minWidth,
+        align: resolvedAlign,
+        resizable: resolvedResizable,
+        sortable: resolvedSortable,
+        filter: resolvedFilter,
+        editIcon: resolvedEditIcon,
         flex: leaf.flex,
         hasExplicitWidth: isNumber(explicitWidth),
         fixed: effectiveFixed,

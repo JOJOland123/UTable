@@ -73,6 +73,12 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `themeTokens` | `GridThemeTokens` | 否 | — | 样式 Token 化配置（覆盖内置 `--ut-*` 配色、字号、圆角、行高、内边距或 `customVars`） |
 | `loading` | `boolean` | 否 | `false` | 是否展示内置半透明加载中遮罩 |
 | `showHeader` | `boolean` | 否 | `true` | 是否显示表头行（传 `false` 可隐藏表头并自动扣减表头占位高度） |
+| `editIcon` | `boolean \| string` | 否 | — | 整表可编辑表头图标开关：`true`/`"文案"` 为全部数据列默认开启（可被单列 `editIcon: false` 排除）；传 `false` 可在只读态一键隐藏全表编辑图标；功能列自动豁免 |
+| `align` | `"left" \| "center" \| "right"` | 否 | `"left"` | 整表数据列默认水平对齐（可被单列 `align` 覆盖；内置功能列默认居中） |
+| `resizable` | `boolean` | 否 | `true` | 整表列是否默认允许拖拽调宽（可被单列 `resizable` 覆盖） |
+| `sortable` | `boolean` | 否 | `false` | 整表数据列是否默认允许排序（可被单列 `sortable` 覆盖；功能列与无 `field` 列自动豁免） |
+| `minWidth` | `number` | 否 | `50` | 整表数据列默认最小列宽（px，可被单列 `minWidth` 覆盖） |
+| `filter` | `boolean \| ColumnFilterConfig<Row>` | 否 | `false` | 整表数据列默认列筛选配置（可被单列 `filter` 覆盖；功能列与无 `field` 列自动豁免） |
 | `showOverflow` | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig` | 否 | `"tooltip"` | 全局数据单元格溢出模式：`false` 自动折行、`"ellipsis"` 单行仅省略、`true`/`"tooltip"` 单行省略并弹窗；传入数字 `N`（如 `2`）或 `{ lines: N, tooltip?: boolean }` 表示最多显示 `N` 行再省略 |
 | `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig` | 否 | `"tooltip"` | 全局表头标题溢出模式（同样支持数字 `N` 多行省略） |
 | `tooltip` | `boolean \| CellTooltipConfig<Row>` | 否 | `true` | 溢出 Tooltip 行为与全局自定义配置（含 `enterable` 默认 `true`、`hideDelay`、`formatter`、`renderer` 等） |
@@ -146,17 +152,18 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `field`           | `string`                                                                        | 否   | —         | 取值字段，支持点路径 `'order.buyer.name'`          |
 | `fields`          | `string[]`                                                                      | 否   | —         | 一格多表单关联的字段，用于校验定位与 `errors` 下发 |
 | `titleHelp`       | `string`                                                                        | 否   | —         | 表头问号提示                                         |
+| `editIcon`        | `boolean \| string`                                                             | 否   | 继承表格  | 表头可编辑铅笔图标（`true` 使用默认提示，传字符串自定义文案，`false` 排除单列；表格级传 `false` 时强制全表隐藏） |
 | `width`           | `number`                                                                        | 否   | 自动分配   | 列宽（px）；不设置时按剩余空间分配                   |
-| `minWidth`        | `number`                                                                        | 否   | `50`     | 最小列宽，拖拽列宽时到此值停住                       |
+| `minWidth`        | `number`                                                                        | 否   | 继承表格 (`50`) | 最小列宽，拖拽列宽时到此值停住                       |
 | `flex`            | `number`                                                                        | 否   | —         | 总列宽小于容器时的撑满权重                           |
 | `fixed`           | `"left" \| "right"`                                                              | 否   | —         | 固定列                                               |
 | `visible`         | `boolean`                                                                       | 否   | `true`   | 是否显示                                             |
 | `showOverflow`    | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig`                | 否   | 继承表格 | 列级覆盖内容溢出策略（支持数字 `N` 或 `{ lines: N, tooltip?: boolean }` 多行再省略） |
 | `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig`             | 否   | 继承表格 | 列级覆盖表头标题溢出策略（支持数字 `N` 多行省略）                             |
-| `align`           | `"left" \| "center" \| "right"`                                                   | 否   | `"left"` | 水平对齐                                             |
-| `sortable`        | `boolean`                                                                       | 否   | `false`  | 可排序（仅点击排序图标触发）                         |
-| `filter`          | `boolean \| ColumnFilterConfig<Row>`                                             | 否   | —         | 列筛选（仅点击漏斗图标触发）                         |
-| `resizable`       | `boolean`                                                                       | 否   | 可调       | 是否允许拖拽列宽                                     |
+| `align`           | `"left" \| "center" \| "right"`                                                   | 否   | 继承表格 (`"left"`) | 水平对齐                                             |
+| `sortable`        | `boolean`                                                                       | 否   | 继承表格 (`false`) | 可排序（仅点击排序图标触发）                         |
+| `filter`          | `boolean \| ColumnFilterConfig<Row>`                                             | 否   | 继承表格 | 列筛选（仅点击漏斗图标触发）                         |
+| `resizable`       | `boolean`                                                                       | 否   | 继承表格 (`true`) | 是否允许拖拽列宽                                     |
 | `draggable`       | `boolean`                                                                       | 否   | 可拖       | 开启 `columnDraggable` 时该列能否被拖动            |
 | `focusExpand`     | `boolean \| FocusExpandConfig`                                                   | 否   | 继承表格   | 列级覆盖窄列放大配置                                 |
 | `tooltipFormatter` | `(params: CellTooltipRenderParams<Row>) => string \| null \| undefined`        | 否   | —         | 列级自定义 Tooltip 纯文本（返回 `null` / 空串可按行抑制） |
@@ -566,6 +573,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `setThemeTokens(tokens \| null)` | 覆盖或清空样式 `--ut-*` CSS 变量 Token |
 | `setHeight(height)` / `setStripe(enabled)` / `setBorder(border)` | 高度、斑马纹、边框 |
 | `setShowOverflow(mode)` / `setShowHeaderOverflow(mode)` | 动态切换单元格 / 表头溢出省略模式（支持 `number` 与 `OverflowConfig`） |
+| `setShowHeader(show)` / `setEditIcon(editIcon)` / `setColumnDefaults(defaults)` | 动态显隐表头行 / 开关表头可编辑图标 / 批量更新全局列默认配置 |
 | `setLocale(locale)` | 合并更新国际化文案 |
 | `setHighlightCrosshair(enabled)` / `setScrollbarXPosition(pos)` | 十字高亮、横向滚动条位置 |
 | `toggleMaximize(force?)` | 全屏 |

@@ -48,10 +48,10 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
     }
 
     const col = this.opts.getColumn(colId);
-    if (!col || !col.def.filter) return;
+    if (!col || !col.filter) return;
 
-    const filterCfg: ColumnFilterConfig<Row> = isObject(col.def.filter)
-      ? col.def.filter
+    const filterCfg: ColumnFilterConfig<Row> = isObject(col.filter)
+      ? col.filter
       : {};
     const filterType: ColumnFilterType = filterCfg.type ?? "text";
 

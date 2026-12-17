@@ -243,4 +243,73 @@ describe("ColumnModel", () => {
     expect(strictModel.totalWidth).toBe(256);
     expect(strictModel.getColumn("name")?.width).toBe(200);
   });
+
+  it("resolves table-level column defaults with per-column overrides and utility exemptions", () => {
+    const model = new ColumnModel({
+      fit: false,
+      defaults: {
+        align: "center",
+        resizable: false,
+        sortable: true,
+        minWidth: 90,
+        filter: true,
+        editIcon: true,
+      },
+    });
+
+    model.setColumns(
+      [
+        { type: "seq", title: "#" },
+        { title: "工号", field: "no", align: "left", resizable: true, sortable: false, editIcon: false },
+        { title: "姓名", field: "name", minWidth: 120 },
+        { title: "月薪", field: "salary", align: "right", filter: false },
+        { title: "操作" },
+      ],
+      1000,
+    );
+
+    const seq = model.getColumn("seq")!;
+    const no = model.getColumn("no")!;
+    const name = model.getColumn("name")!;
+    const salary = model.getColumn("salary")!;
+    const ops = model.getColumn("操作")!;
+
+    // 内置功能列与无字段操作列豁免 sortable / filter / editIcon
+    expect(seq.align).toBeUndefined();
+    expect(seq.sortable).toBe(false);
+    expect(seq.filter).toBe(false);
+    expect(seq.editIcon).toBe(false);
+    expect(seq.resizable).toBe(false);
+
+    expect(ops.align).toBe("center");
+    expect(ops.sortable).toBe(false);
+    expect(ops.filter).toBe(false);
+    expect(ops.editIcon).toBe(false);
+
+    // 单列配置优先于全局默认值
+    expect(no.align).toBe("left");
+    expect(no.resizable).toBe(true);
+    expect(no.sortable).toBe(false);
+    expect(no.editIcon).toBe(false);
+    expect(no.minWidth).toBe(90);
+
+    // 未配置单列项继承全局默认值
+    expect(name.align).toBe("center");
+    expect(name.resizable).toBe(false);
+    expect(name.sortable).toBe(true);
+    expect(name.minWidth).toBe(120);
+    expect(name.filter).toBe(true);
+    expect(name.editIcon).toBe(true);
+
+    expect(salary.align).toBe("right");
+    expect(salary.filter).toBe(false);
+    expect(salary.editIcon).toBe(true);
+
+    // 表格级 editIcon: false 强制关闭全部编辑图标；minWidth 更新立即约束现有列宽
+    expect(model.setDefaults({ editIcon: false, minWidth: 110 })).toBe(true);
+    expect(model.getColumn("name")?.editIcon).toBe(false);
+    expect(model.getColumn("salary")?.editIcon).toBe(false);
+    expect(model.getColumn("no")?.minWidth).toBe(110);
+    expect(model.getColumn("no")?.width).toBeGreaterThanOrEqual(110);
+  });
 });

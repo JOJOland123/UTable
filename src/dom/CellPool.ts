@@ -533,11 +533,11 @@ export class CellPool<Row = Record<string, unknown>> {
       className += " ut-cell--seq";
     }
     if (
-      col.def.align === "center" ||
-      (!col.def.align && ((isSelector && !hasSelectorSlot) || isSeq))
+      col.align === "center" ||
+      (!col.align && ((isSelector && !hasSelectorSlot) || isSeq))
     ) {
       className += " is-align-center";
-    } else if (col.def.align === "right") {
+    } else if (col.align === "right") {
       className += " is-align-right";
     }
 

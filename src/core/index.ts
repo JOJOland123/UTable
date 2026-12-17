@@ -47,6 +47,7 @@ export type {
   ClipboardCopyMode,
   ClipboardCopyParams,
   ColumnDef,
+  ColumnDefaults,
   ColumnFilterConfig,
   ColumnFilterMap,
   ColumnFilterOption,

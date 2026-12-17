@@ -1,5 +1,6 @@
 import { ref, shallowRef, toValue, type ShallowRef } from "vue";
 import type {
+  ColumnDefaults,
   ColumnFilterMap,
   ColumnFilterValue,
   ColumnStateSnapshot,
@@ -432,6 +433,18 @@ export class UTableApi<Row = Record<string, unknown>> {
   setShowHeader(show: boolean): void {
     this.setState({ showHeader: show });
     this.grid?.setShowHeader(show);
+  }
+
+  /** 动态更新表格级表头可编辑图标开关（true/"文案"/false/undefined） */
+  setEditIcon(editIcon: boolean | string | undefined): void {
+    this.setState({ editIcon });
+    this.grid?.setEditIcon(editIcon);
+  }
+
+  /** 动态批量更新表格级全局列默认配置（align / resizable / sortable / minWidth / filter / editIcon） */
+  setColumnDefaults(defaults: Partial<ColumnDefaults<Row>>): void {
+    this.setState(defaults as Partial<UTableProps<Row>>);
+    this.grid?.setColumnDefaults(defaults);
   }
 
   /** 动态切换数据单元格溢出与多行省略模式 */

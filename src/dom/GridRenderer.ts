@@ -23,6 +23,7 @@ import type {
   CellRange,
   ClipboardConfig,
   ClipboardCopyMode,
+  ColumnDefaults,
   ColumnDef,
   ColumnFilterMap,
   ColumnFilterOption,
@@ -131,7 +132,17 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const gridId = `utg-${++gridSeq}`;
   const getRowKey = createRowKeyGetter(options.rowKey, options.getRowKey);
-  const columnModel = new ColumnModel<Row>({ fit: options.fit !== false });
+  const columnModel = new ColumnModel<Row>({
+    fit: options.fit !== false,
+    defaults: {
+      align: options.align,
+      resizable: options.resizable,
+      sortable: options.sortable,
+      minWidth: options.minWidth,
+      filter: options.filter,
+      editIcon: options.editIcon,
+    },
+  });
   const virtualEngine = new VirtualEngine<Row>();
   const selectionModel = new SelectionModel<Row>(options.selection);
   const treeModel = new TreeModel<Row>();
@@ -911,6 +922,8 @@ export function createGrid<Row = Record<string, unknown>>(
     setThemeTokens: (tokens) => instance.setThemeTokens(tokens),
     setHeight: (height) => instance.setHeight(height),
     setShowHeader: (show) => instance.setShowHeader(show),
+    setEditIcon: (editIcon) => instance.setEditIcon(editIcon),
+    setColumnDefaults: (defaults) => instance.setColumnDefaults(defaults),
     setShowOverflow: (mode) => instance.setShowOverflow(mode),
     setShowHeaderOverflow: (mode) => instance.setShowHeaderOverflow(mode),
     setStripe: (enabled) => instance.setStripe(enabled),
@@ -1076,7 +1089,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const toggleColumnSort = (colId: string, shiftKey: boolean): void => {
     const col = columnModel.getColumn(colId);
-    if (!col?.def.sortable) return;
+    if (!col?.sortable) return;
     const existingIdx = sorts.findIndex((s) => s.colId === colId);
     const currentOrder = existingIdx >= 0 ? sorts[existingIdx]!.order : null;
     const nextOrder: "asc" | "desc" | null =
@@ -3504,6 +3517,26 @@ export function createGrid<Row = Record<string, unknown>>(
       syncViewportMetrics();
       renderSync();
       scrollController.syncSticky();
+    },
+    setEditIcon(editIcon: boolean | string | undefined): void {
+      instance.setColumnDefaults({ editIcon });
+    },
+    setColumnDefaults(defaults: Partial<ColumnDefaults<Row>>): void {
+      if (!columnModel.setDefaults(defaults)) return;
+      const affectsWidth = "minWidth" in defaults;
+      if (affectsWidth) {
+        invalidateAutoRowHeights();
+        syncViewportMetrics();
+      }
+      if (affectsWidth || "align" in defaults) {
+        rowPool.markAllDirty();
+      }
+      layoutVersion += 1;
+      forceRender = true;
+      renderSync();
+      if (affectsWidth) {
+        scrollController.syncSticky();
+      }
     },
     setShowOverflow(mode: OverflowMode | undefined): void {
       if (!isObject(mode) && Object.is(currentShowOverflow, mode)) return;

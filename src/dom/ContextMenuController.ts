@@ -141,7 +141,7 @@ export class ContextMenuController<Row = Record<string, unknown>> {
     const items: ContextMenuItem<Row>[] = [];
 
     if (zone === "header" && colId && layoutCol) {
-      if (layoutCol.def.sortable) {
+      if (layoutCol.sortable) {
         items.push(
           {
             id: "sort-asc",

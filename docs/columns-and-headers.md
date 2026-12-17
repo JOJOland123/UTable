@@ -11,15 +11,16 @@ UTable 基于 `ColumnModel` 实现单列与超宽表（500+ 列）横向二分�
 | `fields` | `string[]` | 同格多字段联合绑定（配合 `cellRenderer` 一格多表单与自动消红） |
 | `title` | `string` | 表头显示标题 |
 | `titleHelp` | `string` | 表头问号悬浮提示 |
-| `width` / `minWidth` | `number` | 列宽与最小列宽边界限制（不设置默认最小 `50px`；功能列默认 `48~56px`） |
+| `editIcon` | `boolean \| string` | 表头可编辑铅笔图标（传 `true` 使用默认文案 `"可编辑"`，传字符串自定义提示，传 `false` 排除表格级开启后的单列；表格级传 `false` 时强制全表隐藏） |
+| `width` / `minWidth` | `number` | 列宽与最小列宽边界限制（不设置时普通列继承表格级 `minWidth`，默认 `50px`；功能列默认 `48~56px`） |
 | `flex` | `number` | 视口有富余宽度时的弹性分配权重 |
 | `fixed` | `"left" \| "right" \| null` | 左右固定列配置（视口过窄时自适应降级防锁死） |
-| `align` | `"left" \| "center" \| "right"` | 对齐方式（内置功能列默认居中） |
+| `align` | `"left" \| "center" \| "right"` | 对齐方式（普通列默认继承表格级 `align`，未设时 `"left"`；内置功能列默认居中） |
 | `type` | `"checkbox" \| "radio" \| "expand" \| "drag" \| "seq"` | 内置功能列（见第 1.1 节 `seq` 序号列） |
 | `seqStartIndex` | `number` | 仅 `type: "seq"` 生效，序号起始值（默认 `1`，后端分页可传 `(page - 1) * pageSize + 1`） |
 | `showOverflow` | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig` | 列级溢出策略（`false` 折行、`"ellipsis"` 仅省略、`true`/`"tooltip"` 单行省略并弹窗、数字 `N` / `{ lines: N, tooltip?: boolean }` 超过 `N` 行再省略） |
 | `showHeaderOverflow` | `boolean \| "ellipsis" \| "tooltip" \| number \| OverflowConfig` | 表头标题溢出策略（支持数字 `N` 多行省略） |
-| `resizable` / `draggable` | `boolean` | 是否允许拖拽调宽 / 表头拖拽调序 |
+| `resizable` / `draggable` | `boolean` | 是否允许拖拽调宽（未设时继承表格级 `resizable`） / 表头拖拽调序 |
 | `visible` | `boolean` | 是否隐藏/显示该列（默认 `true`） |
 
 ### 1.1 内置序号列 (`type: "seq"`)

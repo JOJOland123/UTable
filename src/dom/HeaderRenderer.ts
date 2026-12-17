@@ -1,5 +1,5 @@
 import type { GridLocale, HeaderGroupCell, LayoutColumn } from "../core";
-import { DEFAULT_LOCALE } from "../core";
+import { DEFAULT_LOCALE, isString } from "../core";
 import type {
   CustomMountAdapter,
   GridInstance,
@@ -26,6 +26,7 @@ interface PooledHeaderCell<Row> {
   checkboxHitEl: HTMLLabelElement | null;
   checkboxEl: HTMLInputElement | null;
   helpEl: HTMLSpanElement | null;
+  editIconEl: HTMLSpanElement | null;
   sortEl: HTMLButtonElement | null;
   filterBtnEl: HTMLButtonElement | null;
   resizerEl: HTMLDivElement | null;
@@ -37,6 +38,7 @@ interface PooledHeaderCell<Row> {
   lastGridColumn: string;
   lastGridRow: string;
   lastClampLines: number;
+  lastEditIconTitle: string;
   lastAriaColIndex: string;
   lastAriaSort: string;
   lastTabIndex: string;
@@ -66,6 +68,12 @@ const SORT_SVG_PATH =
 const FILTER_SVG_PATH =
   '<svg class="ut-filter-svg" viewBox="0 0 14 14" width="12" height="12" aria-hidden="true">' +
   '<path d="M2 3h10L8.2 7.5v3.2L5.8 12V7.5L2 3z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>' +
+  "</svg>";
+
+const EDIT_SVG_PATH =
+  '<svg class="ut-edit-svg" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">' +
+  '<path d="M11.6 2.4a1.4 1.4 0 0 1 2 2L6.2 11.8l-3 .8.8-3 7.6-7.2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<path d="M9.9 4.1l2 2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
   "</svg>";
 
 function nextVisibleSibling(node: Node): Node | null {
@@ -182,6 +190,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       checkboxHitEl: null,
       checkboxEl: null,
       helpEl: null,
+      editIconEl: null,
       sortEl: null,
       filterBtnEl: null,
       resizerEl: null,
@@ -193,6 +202,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       lastGridColumn: "",
       lastGridRow: "",
       lastClampLines: 0,
+      lastEditIconTitle: "",
       lastAriaColIndex: "",
       lastAriaSort: "",
       lastTabIndex: "",
@@ -260,7 +270,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       }
     }
 
-    const nextAriaSort = col.def.sortable
+    const nextAriaSort = col.sortable
       ? sortOrder === "asc"
         ? "ascending"
         : sortOrder === "desc"
@@ -272,7 +282,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       else el.removeAttribute("aria-sort");
       slot.lastAriaSort = nextAriaSort;
     }
-    const nextTabIndex = col.def.sortable ? "0" : "";
+    const nextTabIndex = col.sortable ? "0" : "";
     if (slot.lastTabIndex !== nextTabIndex) {
       if (nextTabIndex) el.setAttribute("tabindex", nextTabIndex);
       else el.removeAttribute("tabindex");
@@ -290,14 +300,20 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       cls += " is-before-fixed-right";
     }
 
-    if (col.def.sortable) cls += " is-sortable";
-    if (col.def.filter) cls += " is-filterable";
+    const editIconCfg = col.editIcon;
+    const isDefaultTitleCell = col.def.type !== "checkbox" && !col.def.headerRenderer;
+    const showEditIcon =
+      isDefaultTitleCell &&
+      (editIconCfg === true || (isString(editIconCfg) && editIconCfg.length > 0));
+    if (showEditIcon) cls += " is-editable";
+    if (col.sortable) cls += " is-sortable";
+    if (col.filter) cls += " is-filterable";
     if (isFiltered) cls += " is-filtered";
     if (col.def.type === "checkbox" || col.def.type === "radio") cls += " ut-header-cell--selector";
     if (sortOrder === "asc") cls += " is-sort-asc";
     else if (sortOrder === "desc") cls += " is-sort-desc";
-    if (col.def.align === "center" || (!col.def.align && col.def.type)) cls += " is-align-center";
-    else if (col.def.align === "right") cls += " is-align-right";
+    if (col.align === "center" || (!col.align && col.def.type)) cls += " is-align-center";
+    else if (col.align === "right") cls += " is-align-right";
     const headerSpec = this.getHeaderOverflowSpec?.(col);
     const headerClampLines = headerSpec && headerSpec.lines > 1 ? headerSpec.lines : 0;
     if (headerSpec?.mode === "none") {
@@ -334,6 +350,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     if (col.def.type === "checkbox") {
       this.unmountSlot(slot);
       if (slot.customHost) slot.customHost.style.display = "none";
+      if (slot.editIconEl) slot.editIconEl.style.display = "none";
       slot.titleEl.style.display = "none";
       if (!slot.checkboxHitEl || !slot.checkboxEl) {
         const hitLabel = document.createElement("label");
@@ -358,6 +375,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       slot.checkboxEl.indeterminate = selectionHeaderState === "indeterminate";
     } else if (col.def.headerRenderer) {
       if (slot.checkboxHitEl) slot.checkboxHitEl.style.display = "none";
+      if (slot.editIconEl) slot.editIconEl.style.display = "none";
       slot.titleEl.style.display = "none";
       if (!slot.customHost) {
         slot.customHost = document.createElement("div");
@@ -392,6 +410,25 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       if (slot.titleNode.nodeValue !== titleText) {
         slot.titleNode.nodeValue = titleText;
       }
+      if (showEditIcon) {
+        if (!slot.editIconEl) {
+          const iconEl = document.createElement("span");
+          iconEl.className = "ut-header-edit-icon";
+          iconEl.innerHTML = EDIT_SVG_PATH;
+          slot.editIconEl = iconEl;
+          slot.titleEl.insertBefore(iconEl, slot.titleNode);
+        }
+        slot.editIconEl.style.display = "";
+        const nextEditTitle = isString(editIconCfg)
+          ? editIconCfg
+          : this.getLocale().editableTitle;
+        if (slot.lastEditIconTitle !== nextEditTitle) {
+          slot.editIconEl.title = nextEditTitle;
+          slot.lastEditIconTitle = nextEditTitle;
+        }
+      } else if (slot.editIconEl) {
+        slot.editIconEl.style.display = "none";
+      }
     }
 
     if (col.def.titleHelp) {
@@ -407,7 +444,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       slot.helpEl.style.display = "none";
     }
 
-    if (col.def.sortable) {
+    if (col.sortable) {
       const loc = this.getLocale();
       if (!slot.sortEl) {
         const sortBtn = document.createElement("button");
@@ -437,7 +474,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       slot.sortEl.style.display = "none";
     }
 
-    if (col.def.filter) {
+    if (col.filter) {
       const loc = this.getLocale();
       if (!slot.filterBtnEl) {
         const filterBtn = document.createElement("button");
@@ -461,7 +498,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       slot.filterBtnEl.style.display = "none";
     }
 
-    if (col.def.resizable !== false) {
+    if (col.resizable) {
       if (!slot.resizerEl) {
         slot.resizerEl = document.createElement("div");
         slot.resizerEl.className = "ut-col-resizer";

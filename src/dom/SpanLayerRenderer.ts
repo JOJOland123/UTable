@@ -470,8 +470,8 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       } else if (rightCols.length > 0 && clampedColEnd === zoneCols.length - 1) {
         cls += " is-before-fixed-right";
       }
-      if (col.def.align === "center") cls += " is-align-center";
-      else if (col.def.align === "right") cls += " is-align-right";
+      if (col.align === "center") cls += " is-align-center";
+      else if (col.align === "right") cls += " is-align-right";
       if (overflowSpec.mode === "none") {
         cls += " ut-cell--wrap";
       } else if (clampLines > 1) {

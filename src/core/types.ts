@@ -705,6 +705,22 @@ export interface ColumnFilterConfig<Row = Record<string, unknown>> {
   predicate?: (row: Row, value: ColumnFilterValue, col: ColumnDef<Row>) => boolean;
 }
 
+/** 表格级全局列默认行为（支持被单列 ColumnDef 覆盖） */
+export interface ColumnDefaults<Row = Record<string, unknown>> {
+  /** 整表数据列默认水平对齐方式（默认 'left'；内置功能列仍默认居中，除非单列显式指定） */
+  align?: "left" | "center" | "right";
+  /** 整表列是否默认允许拖拽调节列宽（默认 true） */
+  resizable?: boolean;
+  /** 整表数据列是否默认允许排序（默认 false） */
+  sortable?: boolean;
+  /** 整表数据列默认最小列宽限制（单位 px，默认 50） */
+  minWidth?: number;
+  /** 整表数据列默认表头筛选配置（true 或详细配置对象；内置功能列自动豁免） */
+  filter?: boolean | ColumnFilterConfig<Row>;
+  /** 整表可编辑表头图标开关：不传则仅在配置 editIcon 的列展示；传 true/"文案" 为所有数据列默认开启；传 false 在只读态强制隐藏全表编辑图标 */
+  editIcon?: boolean | string;
+}
+
 /** 列定义 */
 export interface ColumnDef<Row = Record<string, unknown>> {
   /** 内置功能列类型（checkbox 多选列 / radio 单选列 / expand 展开列 / drag 行拖拽手柄列 / seq 序号列） */
@@ -719,6 +735,8 @@ export interface ColumnDef<Row = Record<string, unknown>> {
   title: string;
   /** 表头问号提示文案 */
   titleHelp?: string;
+  /** 是否在表头展示可编辑图标（传 true 显示默认铅笔图标；传字符串可自定义悬停提示文案；传 false 可排除表格级 editIcon 开启后的单列；表格级 editIcon: false 时强制全表隐藏） */
+  editIcon?: boolean | string;
   /** 固定列宽（单位 px） */
   width?: number;
   /** 最小列宽限制（单位 px） */
@@ -820,6 +838,8 @@ export interface GridLocale {
   clearSort: string;
   /** 退出全屏按钮文案 */
   exitFullscreen: string;
+  /** 可编辑列表头图标默认悬停提示文案 */
+  editableTitle: string;
   /** 列筛选弹窗标题后缀 */
   filterTitle: string;
   /** 列筛选枚举搜索占位 */
@@ -1097,6 +1117,18 @@ export interface GridOptions<Row = Record<string, unknown>> {
   showHeaderOverflow?: OverflowMode;
   /** 是否显示表头行（默认 true；传 false 可隐藏表头并自动扣减表头占位高度） */
   showHeader?: boolean;
+  /** 整表表头可编辑图标开关：不传则由各列 editIcon 决定；传 true/"文案" 为全部数据列默认开启（可被单列 editIcon: false 排除）；传 false 可在只读态一键隐藏全表编辑图标 */
+  editIcon?: boolean | string;
+  /** 整表数据列默认水平对齐方式（默认 'left'，可被单列 align 覆盖） */
+  align?: "left" | "center" | "right";
+  /** 整表列是否默认允许拖拽调节列宽（默认 true，可被单列 resizable 覆盖） */
+  resizable?: boolean;
+  /** 整表数据列是否默认允许排序（默认 false，可被单列 sortable 覆盖） */
+  sortable?: boolean;
+  /** 整表数据列默认最小列宽（单位 px，默认 50，可被单列 minWidth 覆盖） */
+  minWidth?: number;
+  /** 整表数据列默认列筛选（可被单列 filter 覆盖） */
+  filter?: boolean | ColumnFilterConfig<Row>;
   /** 单元格/表头内容溢出省略时悬停显示完整文本浮层（默认开启） */
   tooltip?: boolean | CellTooltipConfig<Row>;
   /** 浮层挂载宿主容器（适用于特殊滚动/全屏或隔离弹框场景；默认自动穿透 <dialog> 与全屏，回退 document.body） */
@@ -1374,6 +1406,10 @@ export interface GridInstance<Row = Record<string, unknown>> {
   setHeight(height: number | "auto" | undefined): void;
   /** 动态显示或隐藏表头 */
   setShowHeader(show: boolean): void;
+  /** 动态更新表格级表头可编辑图标配置（true/"文案"/false/undefined） */
+  setEditIcon(editIcon: boolean | string | undefined): void;
+  /** 动态批量更新表格级全局列默认配置（align / resizable / sortable / minWidth / filter / editIcon） */
+  setColumnDefaults(defaults: Partial<ColumnDefaults<Row>>): void;
   /** 动态更新全局表体省略与提示模式（含多行行数） */
   setShowOverflow(mode: OverflowMode | undefined): void;
   /** 动态更新全局表头标题省略与提示模式 */

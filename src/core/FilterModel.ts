@@ -1,6 +1,5 @@
 import type { LayoutColumn } from "./ColumnModel";
 import type {
-  ColumnDef,
   ColumnFilterConfig,
   ColumnFilterMap,
   ColumnFilterOption,
@@ -128,16 +127,17 @@ export class FilterModel<Row = Record<string, unknown>> {
     for (const [colId, cond] of this.filters.entries()) {
       const col = getColumn(colId);
       if (!col) continue;
-      if (!this.matchesColumn(row, col.def, cond)) {
+      if (!this.matchesColumn(row, col, cond)) {
         return false;
       }
     }
     return true;
   }
 
-  private matchesColumn(row: Row, colDef: ColumnDef<Row>, cond: ColumnFilterValue): boolean {
-    const filterCfg: ColumnFilterConfig<Row> | undefined = isObject(colDef.filter)
-      ? colDef.filter
+  private matchesColumn(row: Row, col: LayoutColumn<Row>, cond: ColumnFilterValue): boolean {
+    const colDef = col.def;
+    const filterCfg: ColumnFilterConfig<Row> | undefined = isObject(col.filter)
+      ? col.filter
       : undefined;
 
     if (filterCfg?.predicate) {

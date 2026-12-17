@@ -15,10 +15,11 @@ import {
   type VNodeChild,
 } from "vue";
 import {
-  mergeLocale,
   type CellTooltipConfig,
   type CellTooltipRenderParams,
+  type ColumnDefaults,
   type ColumnDef,
+  type ColumnFilterConfig,
   type ExpandConfig,
   type FullWidthRenderParams,
   type FullWidthRowConfig,
@@ -40,6 +41,15 @@ import type { UTableProps, VueColumnDef, VueTooltipConfig } from "./types";
 
 const UTABLE_CONTEXT_KEY: InjectionKey<UTableApi<Record<string, unknown>>> =
   Symbol("UTableContext");
+
+const COLUMN_DEFAULT_KEYS = [
+  "editIcon",
+  "align",
+  "resizable",
+  "sortable",
+  "minWidth",
+  "filter",
+] as const;
 
 /** 在子组件或自定义单元格组件中获取当前 UTable 的控制器实例 */
 export function useTableContext<Row = Record<string, unknown>>(): UTableApi<Row> | undefined {
@@ -211,6 +221,21 @@ export const UTable = defineComponent({
     },
     /** 是否显示表头区域 */
     showHeader: { type: Boolean, default: undefined },
+    /** 整表表头可编辑图标开关（true/"文案" 全部数据列显示，false 强制全部隐藏，不传则按各列 editIcon 配置） */
+    editIcon: { type: [Boolean, String] as PropType<boolean | string>, default: undefined },
+    /** 整表数据列默认水平对齐方式 */
+    align: { type: String as PropType<"left" | "center" | "right">, default: undefined },
+    /** 整表列默认是否允许拖拽调整列宽 */
+    resizable: { type: Boolean, default: undefined },
+    /** 整表数据列默认是否允许排序 */
+    sortable: { type: Boolean, default: undefined },
+    /** 整表数据列默认最小列宽（单位 px） */
+    minWidth: { type: Number, default: undefined },
+    /** 整表数据列默认列筛选配置 */
+    filter: {
+      type: [Boolean, Object] as PropType<boolean | ColumnFilterConfig<Record<string, unknown>>>,
+      default: undefined,
+    },
     /** 无固定列宽总和不足容器时是否自动按比例平分撑满剩余宽度 */
     fit: { type: Boolean, default: undefined },
     /** 全局 Tooltip 浮层开关或样式/延时配置 */
@@ -293,6 +318,12 @@ export const UTable = defineComponent({
       if (props.showOverflow !== undefined) merged.showOverflow = props.showOverflow;
       if (props.showHeaderOverflow !== undefined) merged.showHeaderOverflow = props.showHeaderOverflow;
       if (props.showHeader !== undefined) merged.showHeader = props.showHeader;
+      if (props.editIcon !== undefined) merged.editIcon = props.editIcon;
+      if (props.align !== undefined) merged.align = props.align;
+      if (props.resizable !== undefined) merged.resizable = props.resizable;
+      if (props.sortable !== undefined) merged.sortable = props.sortable;
+      if (props.minWidth !== undefined) merged.minWidth = props.minWidth;
+      if (props.filter !== undefined) merged.filter = props.filter;
       if (props.fit !== undefined) merged.fit = props.fit;
       if (props.tooltip !== undefined) merged.tooltip = props.tooltip;
       if (props.popupContainer !== undefined) merged.popupContainer = props.popupContainer;
@@ -508,6 +539,20 @@ export const UTable = defineComponent({
           if (patch.showHeader !== undefined) {
             grid.setShowHeader(patch.showHeader);
           }
+          const colDefaultsPatch: Partial<ColumnDefaults<Record<string, unknown>>> = {};
+          let hasColDefaultsPatch = false;
+          for (let i = 0; i < COLUMN_DEFAULT_KEYS.length; i++) {
+            const key = COLUMN_DEFAULT_KEYS[i]!;
+            if (key in patch) {
+              (colDefaultsPatch as Record<string, unknown>)[key] = (
+                patch as Record<string, unknown>
+              )[key];
+              hasColDefaultsPatch = true;
+            }
+          }
+          if (hasColDefaultsPatch) {
+            grid.setColumnDefaults(colDefaultsPatch);
+          }
           if (patch.stripe !== undefined) {
             grid.setStripe(patch.stripe);
           }
@@ -586,6 +631,12 @@ export const UTable = defineComponent({
           props.locale,
           props.pinnedTopRows,
           props.pinnedBottomRows,
+          props.editIcon,
+          props.align,
+          props.resizable,
+          props.sortable,
+          props.minWidth,
+          props.filter,
         ] as const,
       (next, prev) => {
         if (!grid) return;
@@ -605,6 +656,12 @@ export const UTable = defineComponent({
           locale,
           pinnedTopRows,
           pinnedBottomRows,
+          editIcon,
+          align,
+          resizable,
+          sortable,
+          minWidth,
+          filter,
         ] = next;
         if (theme !== prev[0] && theme) grid.setTheme(theme);
         if (density !== prev[1] && density) grid.setDensity(density);
@@ -628,6 +685,35 @@ export const UTable = defineComponent({
         }
         if (pinnedBottomRows !== prev[14] && pinnedBottomRows !== undefined) {
           grid.setPinnedBottomRows(pinnedBottomRows);
+        }
+        const colDefaultsPatch: Partial<ColumnDefaults<Record<string, unknown>>> = {};
+        let hasColDefaultsChange = false;
+        if (editIcon !== prev[15]) {
+          colDefaultsPatch.editIcon = editIcon;
+          hasColDefaultsChange = true;
+        }
+        if (align !== prev[16]) {
+          colDefaultsPatch.align = align;
+          hasColDefaultsChange = true;
+        }
+        if (resizable !== prev[17]) {
+          colDefaultsPatch.resizable = resizable;
+          hasColDefaultsChange = true;
+        }
+        if (sortable !== prev[18]) {
+          colDefaultsPatch.sortable = sortable;
+          hasColDefaultsChange = true;
+        }
+        if (minWidth !== prev[19]) {
+          colDefaultsPatch.minWidth = minWidth;
+          hasColDefaultsChange = true;
+        }
+        if (filter !== prev[20]) {
+          colDefaultsPatch.filter = filter;
+          hasColDefaultsChange = true;
+        }
+        if (hasColDefaultsChange) {
+          grid.setColumnDefaults(colDefaultsPatch);
         }
       },
     );
@@ -674,19 +760,6 @@ export const UTable = defineComponent({
             class: "ut-vue-host",
             style: fillHeight ? "width: 100%; height: 100%;" : "width: 100%;",
           }),
-          isLoading.value
-            ? h(
-                "div",
-                {
-                  class: "ut-vue-loading",
-                  style:
-                    themeVal === "dark"
-                      ? "position:absolute;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(15,20,27,0.68);font-size:13px;color:#94a3b8;"
-                      : "position:absolute;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.62);font-size:13px;color:var(--ut-secondary-color,#5c6670);",
-                },
-                mergeLocale(mergedOpts.locale).loadingText,
-              )
-            : null,
           h(VuePortalLayer, { pool: portalPool }),
           h(VuePortalLayer, { pool: tooltipPortalPool }),
         ],

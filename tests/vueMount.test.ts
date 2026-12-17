@@ -163,6 +163,7 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     tableApi.setLoading(true);
     await nextTick();
     expect(rootEl.querySelector<HTMLElement>(".ut-loading-overlay")?.hidden).toBe(false);
+    expect(host.querySelector(".ut-vue-loading")).toBeNull();
     tableApi.setLoading(false);
     await nextTick();
     expect(rootEl.querySelector<HTMLElement>(".ut-loading-overlay")?.hidden).toBe(true);
@@ -409,8 +410,12 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     const stripeRef = ref(false);
     const borderRef = ref<"full" | "inner" | "outer" | "none">("full");
     const showHeaderRef = ref(true);
+    const editIconRef = ref<boolean | string | undefined>(true);
+    const alignRef = ref<"left" | "center" | "right">("left");
+    const sortableRef = ref(false);
+    const resizableRef = ref(true);
 
-    const [Table] = useTable<EmployeeRow>({
+    const [Table, tableApi] = useTable<EmployeeRow>({
       columns: [
         { field: "name", title: "姓名", width: 120 },
         { field: "role", title: "角色", width: 140 },
@@ -428,6 +433,10 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
             stripe: stripeRef.value,
             border: borderRef.value,
             showHeader: showHeaderRef.value,
+            editIcon: editIconRef.value,
+            align: alignRef.value,
+            sortable: sortableRef.value,
+            resizable: resizableRef.value,
           }),
       }),
     );
@@ -436,6 +445,10 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
 
     const rootEl = host.querySelector<HTMLElement>(".ut-root")!;
     expect(rootEl.dataset.theme).toBe("light");
+    const nameHeader = host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="name"]')!;
+    const editIconEl = nameHeader.querySelector<HTMLElement>(".ut-header-edit-icon");
+    expect(editIconEl).not.toBeNull();
+    expect(editIconEl?.style.display).toBe("");
 
     // 同一帧同时切换多个配置 prop，全部一次性生效
     themeRef.value = "dark";
@@ -443,6 +456,10 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     stripeRef.value = true;
     borderRef.value = "inner";
     showHeaderRef.value = false;
+    editIconRef.value = false;
+    alignRef.value = "center";
+    sortableRef.value = true;
+    resizableRef.value = false;
     await nextTick();
     await nextTick();
 
@@ -451,5 +468,20 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     expect(rootEl.classList.contains("ut-border-inner")).toBe(true);
     expect(rootEl.classList.contains("ut-no-header")).toBe(true);
     expect(host.querySelector<HTMLElement>(".ut-header")?.style.display).toBe("none");
+
+    // 恢复表头后，先前批量更新的 editIcon / align / sortable / resizable 同步生效
+    showHeaderRef.value = true;
+    await nextTick();
+    await nextTick();
+    expect(editIconEl?.style.display).toBe("none");
+    expect(nameHeader.classList.contains("is-align-center")).toBe(true);
+    expect(nameHeader.querySelector<HTMLElement>("[data-ut-sort]")?.style.display).toBe("");
+    expect(nameHeader.querySelector<HTMLElement>("[data-ut-resizer]")?.style.display).toBe("none");
+
+    // 通过 tableApi.setEditIcon 与 setColumnDefaults 重新开启
+    tableApi.setEditIcon(true);
+    tableApi.setColumnDefaults({ resizable: true });
+    expect(editIconEl?.style.display).toBe("");
+    expect(nameHeader.querySelector<HTMLElement>("[data-ut-resizer]")?.style.display).toBe("");
   });
 });

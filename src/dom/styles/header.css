@@ -292,3 +292,24 @@ body.ut-resizing-col {
   color: var(--ut-primary-color);
 }
 
+/* 可编辑列表头铅笔提示图标 */
+.ut-header-edit-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -2px;
+  margin-right: 4px;
+  color: var(--ut-primary-color);
+  opacity: 0.82;
+  transition: opacity 0.12s ease;
+}
+
+.ut-header-cell:hover .ut-header-edit-icon {
+  opacity: 1;
+}
+
+.ut-edit-svg {
+  display: block;
+}
+
+

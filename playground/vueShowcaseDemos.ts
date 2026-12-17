@@ -322,6 +322,7 @@ const VueClickEditScene = defineComponent({
     const t0 = performance.now();
     type TriggerMode = "click" | "dblclick" | "row";
     const triggerMode = ref<TriggerMode>("click");
+    const showEditIcon = ref(true);
     const editingCell = ref<{ rowKey: RowKey; colId: string } | null>(null);
     const editingRows = ref(new Set<RowKey>());
     const stageWrapRef = ref<HTMLElement | null>(null);
@@ -345,11 +346,11 @@ const VueClickEditScene = defineComponent({
 
     const cols: VueColumnDef<PersonProfileRow>[] = [
       { type: "seq", title: "#", width: 52, fixed: "left", align: "center" },
-      { title: "工号", field: "employeeNo", width: 108, fixed: "left" },
+      { title: "工号", field: "employeeNo", width: 108, fixed: "left", editIcon: false },
       { title: "姓名 (文本)", field: "fullName", width: 144 },
       { title: "部门 (下拉)", field: "department", width: 148 },
       { title: "月薪 (数值)", field: "monthlySalary", width: 130, align: "right" },
-      { title: "入职日期", field: "joinDate", width: 142 },
+      { title: "入职日期", field: "joinDate", width: 142, editIcon: "点击修改入职日期" },
       { title: "状态", field: "memberStatus", width: 124 },
       { title: "操作", width: 146, fixed: "right", align: "center", slots: { default: "ops" } },
     ];
@@ -362,6 +363,7 @@ const VueClickEditScene = defineComponent({
       rowHeight: 40,
       border: "full",
       stripe: true,
+      editIcon: true,
       rowSchema: validatePersonProfile,
     });
 
@@ -616,6 +618,14 @@ const VueClickEditScene = defineComponent({
             id: "btn-vue-mode-row",
             active: triggerMode.value === "row",
           }),
+          vBtn("表头编辑图标", () => {
+            showEditIcon.value = !showEditIcon.value;
+            tableApi.setEditIcon(showEditIcon.value);
+            emit("log", showEditIcon.value ? "显示表头可编辑图标" : "只读态隐藏表头编辑图标");
+          }, {
+            id: "btn-vue-toggle-edit-icon",
+            active: showEditIcon.value,
+          }),
           vBtn("Undo", () => {
             editingCell.value = null;
             tableApi.undo();
@@ -758,8 +768,8 @@ const VueInlineValidationScene = defineComponent({
     const cols: VueColumnDef<PersonProfileRow>[] = [
       { type: "seq", title: "#", width: 50, align: "center" },
       { title: "工号", field: "employeeNo", width: 108 },
-      { title: "姓名 (常驻表单)", field: "fullName", width: 150 },
-      { title: "月薪 (校验 ≥ 6000)", field: "monthlySalary", width: 150 },
+      { title: "姓名 (常驻表单)", field: "fullName", width: 150, editIcon: true },
+      { title: "月薪 (校验 ≥ 6000)", field: "monthlySalary", width: 150, editIcon: true },
       { title: "部门", field: "department", width: 140 },
       { title: "操作", width: 110, align: "center", slots: { default: "ops" } },
     ];
