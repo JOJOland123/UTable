@@ -444,6 +444,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     groups: readonly HeaderGroupCell<Row>[],
     parentEl: HTMLElement,
     trackOffset: number,
+    zoneEdge?: { kind: "left" | "center" | "right"; colCount?: number },
   ): void {
     while (pool.length < groups.length) {
       const el = document.createElement("div");
@@ -483,7 +484,19 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       }
       slot.el.dataset.groupId = group.id;
       const alignCls = group.align ? ` is-align-${group.align}` : " is-align-center";
-      const cls = `ut-header-group-cell${alignCls}`;
+      let edgeCls = "";
+      if (zoneEdge) {
+        if (zoneEdge.kind === "right" && group.startIndex === 0) {
+          edgeCls += " is-right-zone-first";
+        }
+        if (
+          zoneEdge.colCount !== undefined &&
+          group.startIndex + group.colSpan >= zoneEdge.colCount
+        ) {
+          edgeCls += zoneEdge.kind === "left" ? " is-left-zone-last" : " is-zone-last";
+        }
+      }
+      const cls = `ut-header-group-cell${alignCls}${edgeCls}`;
       if (slot.el.className !== cls) {
         slot.el.className = cls;
       }
@@ -647,7 +660,13 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       );
       this.applySlotGridPlacement(slot, col, i + 1, maxHeaderDepth, grouped);
     }
-    this.syncGroupSlots(this.leftGroupSlots, grouped ? leftGroups : [], this.leftFixedEl, 1);
+    this.syncGroupSlots(
+      this.leftGroupSlots,
+      grouped ? leftGroups : [],
+      this.leftFixedEl,
+      1,
+      { kind: "left", colCount: leftCols.length },
+    );
 
     const centerCount = endCol >= startCol ? endCol - startCol + 1 : 0;
     const neededColIds = new Set<string>();
@@ -771,7 +790,15 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         this.centerZoneEl.style.gridTemplateColumns = nextCenterCols;
         this.lastCenterGridCols = nextCenterCols;
       }
-      this.syncGroupSlots(this.centerGroupSlots, centerGroups, this.centerZoneEl, centerColOffset);
+      this.syncGroupSlots(
+        this.centerGroupSlots,
+        centerGroups,
+        this.centerZoneEl,
+        centerColOffset,
+        rightCols.length > 0 && endCol === centerCols.length - 1
+          ? { kind: "center", colCount: centerCount }
+          : undefined,
+      );
     } else {
       for (let i = 0; i < centerCount; i++) {
         this.applySlotGridPlacement(
@@ -815,7 +842,13 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       );
       this.applySlotGridPlacement(slot, col, i + 1, maxHeaderDepth, grouped);
     }
-    this.syncGroupSlots(this.rightGroupSlots, grouped ? rightGroups : [], this.rightFixedEl, 1);
+    this.syncGroupSlots(
+      this.rightGroupSlots,
+      grouped ? rightGroups : [],
+      this.rightFixedEl,
+      1,
+      { kind: "right", colCount: rightCols.length },
+    );
   }
 
   private readonly handleClick = (event: MouseEvent): void => {

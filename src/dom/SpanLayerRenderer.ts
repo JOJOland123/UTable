@@ -17,9 +17,17 @@ interface SpanSlot<Row> {
   lastText: string;
   lastKey: string;
   lastClampLines: number;
+  lastBaseClassName: string;
+  lastInRange: boolean;
   mountedKey: string | null;
   mountedAdapter: CustomMountAdapter<CellRenderParams<Row>> | null;
   visible: boolean;
+  boundRowStart: number;
+  boundRowEnd: number;
+  boundColStart: number;
+  boundColEnd: number;
+  boundRowKey: RowKey | null;
+  boundColId: string;
 }
 
 const SPAN_LOOKBACK_ROWS = 30;
@@ -94,9 +102,17 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       lastText: "",
       lastKey: "",
       lastClampLines: 0,
+      lastBaseClassName: "ut-cell ut-span-cell",
+      lastInRange: false,
       mountedKey: null,
       mountedAdapter: null,
       visible: true,
+      boundRowStart: -1,
+      boundRowEnd: -1,
+      boundColStart: -1,
+      boundColEnd: -1,
+      boundRowKey: null,
+      boundColId: "",
     };
   }
 
@@ -122,8 +138,77 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
         this.unmountSlot(s);
         s.el.style.display = "none";
         s.visible = false;
+        s.boundRowStart = -1;
+        s.boundRowEnd = -1;
+        s.boundColStart = -1;
+        s.boundColEnd = -1;
+        s.boundRowKey = null;
+        s.boundColId = "";
+        if (s.lastInRange) {
+          this.syncRangeClasses(s, null);
+        }
       }
     }
+  }
+
+  private syncRangeClasses(slot: SpanSlot<Row>, bridge: CellRenderBridge<Row> | null): void {
+    const flags =
+      bridge && slot.visible && slot.boundRowStart >= 0
+        ? (bridge.getSpanRangeFlags?.(
+            slot.boundRowStart,
+            slot.boundRowEnd,
+            slot.boundColStart,
+            slot.boundColEnd,
+          ) ?? null)
+        : null;
+    if (!flags && !slot.lastInRange) return;
+    const cl = slot.el.classList;
+    const inRange = Boolean(flags?.inRange);
+    cl.toggle("is-in-range", inRange);
+    cl.toggle("is-range-focus", Boolean(flags?.isFocus));
+    cl.toggle("is-range-top", Boolean(flags?.top));
+    cl.toggle("is-range-right", Boolean(flags?.right));
+    cl.toggle("is-range-bottom", Boolean(flags?.bottom));
+    cl.toggle("is-range-left", Boolean(flags?.left));
+    slot.lastInRange = inRange;
+  }
+
+  private findCellInPool(
+    slots: readonly SpanSlot<Row>[],
+    rowKey: RowKey,
+    colId: string,
+  ): HTMLElement | null {
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i]!;
+      if (slot.visible && slot.boundRowKey === rowKey && slot.boundColId === colId) {
+        return slot.el;
+      }
+    }
+    return null;
+  }
+
+  /** 框选拖拽热路径：仅刷新三区合并单元格的选区高亮类，零 DOM 重建 */
+  updateRangeClassesOnly(bridge: CellRenderBridge<Row>): void {
+    if (!this.mounted) return;
+    for (let i = 0; i < this.leftSlots.length; i++) {
+      if (this.leftSlots[i]!.visible) this.syncRangeClasses(this.leftSlots[i]!, bridge);
+    }
+    for (let i = 0; i < this.centerSlots.length; i++) {
+      if (this.centerSlots[i]!.visible) this.syncRangeClasses(this.centerSlots[i]!, bridge);
+    }
+    for (let i = 0; i < this.rightSlots.length; i++) {
+      if (this.rightSlots[i]!.visible) this.syncRangeClasses(this.rightSlots[i]!, bridge);
+    }
+  }
+
+  /** 获取当前可见的合并单元格 DOM（用于无 field 渲染列或 textContent 模式复制读取） */
+  getCellElement(rowKey: RowKey, colId: string): HTMLElement | null {
+    if (!this.mounted) return null;
+    return (
+      this.findCellInPool(this.leftSlots, rowKey, colId) ??
+      this.findCellInPool(this.centerSlots, rowKey, colId) ??
+      this.findCellInPool(this.rightSlots, rowKey, colId)
+    );
   }
 
   /**
@@ -305,6 +390,15 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
           const clampLines =
             overflowSpec.lines > 1 && !col.def.cellRenderer ? overflowSpec.lines : 0;
           let cls = "ut-cell ut-span-cell";
+          if (zoneKind === "left") {
+            cls += clampedColEnd === zoneCols.length - 1 ? " is-fixed-left is-fixed-left-last" : " is-fixed-left";
+          } else if (zoneKind === "right") {
+            cls += " is-fixed-right";
+            if (zc === 0) cls += " is-fixed-right-first";
+            if (clampedColEnd === zoneCols.length - 1) cls += " is-fixed-right-last";
+          } else if (rightCols.length > 0 && clampedColEnd === zoneCols.length - 1) {
+            cls += " is-before-fixed-right";
+          }
           if (col.def.align === "center") cls += " is-align-center";
           else if (col.def.align === "right") cls += " is-align-right";
           if (overflowSpec.mode === "none") {
@@ -314,7 +408,11 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
           } else if (useBlockEllipsis && !col.def.cellRenderer) {
             cls += " ut-cell--text";
           }
-          if (slot.el.className !== cls) slot.el.className = cls;
+          if (slot.lastBaseClassName !== cls) {
+            slot.el.className = cls;
+            slot.lastBaseClassName = cls;
+            slot.lastInRange = false;
+          }
           if (slot.lastClampLines !== clampLines) {
             if (clampLines > 1) {
               slot.el.style.setProperty("--ut-line-clamp", String(clampLines));
@@ -323,9 +421,16 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
             }
             slot.lastClampLines = clampLines;
           }
+          slot.boundRowStart = r;
+          slot.boundRowEnd = spanEndRow;
+          slot.boundColStart = colIndexBase + zc;
+          slot.boundColEnd = colIndexBase + clampedColEnd;
+          slot.boundRowKey = rowKey;
+          slot.boundColId = col.colId;
           slot.el.dataset.colId = col.colId;
           slot.el.dataset.rowIndex = String(r);
           slot.el.dataset.rowKey = String(rowKey);
+          this.syncRangeClasses(slot, bridge);
 
           const rawVal = col.def.field ? getValueByPath(row, col.def.field) : undefined;
           const renderer = col.def.cellRenderer;

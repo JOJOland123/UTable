@@ -1199,6 +1199,31 @@ export function createGrid<Row = Record<string, unknown>>(
         left: colIdx === bounds.minCol,
       };
     },
+    getSpanRangeFlags: (rowStart, rowEnd, colStart, colEnd): CellRangeFlags | null => {
+      if (!rangeEnabled || !rangeAnchor || !rangeEnd) return null;
+      const bounds = getNormalizedRangeBounds();
+      if (!bounds) return null;
+      if (
+        rowEnd < bounds.minRow ||
+        rowStart > bounds.maxRow ||
+        colEnd < bounds.minCol ||
+        colStart > bounds.maxCol
+      ) {
+        return null;
+      }
+      return {
+        inRange: true,
+        isFocus:
+          rangeAnchor.rowIndex >= rowStart &&
+          rangeAnchor.rowIndex <= rowEnd &&
+          rangeAnchor.colIndex >= colStart &&
+          rangeAnchor.colIndex <= colEnd,
+        top: rowStart <= bounds.minRow,
+        right: colEnd >= bounds.maxCol,
+        bottom: rowEnd >= bounds.maxRow,
+        left: colStart <= bounds.minCol,
+      };
+    },
     setValue: (row, rowKey, dataIndex, colId, field, value) => {
       const oldValue = getValueByPath(row, field);
       if (oldValue === value) return;
@@ -1561,6 +1586,7 @@ export function createGrid<Row = Record<string, unknown>>(
       syncStickyGroupBar(yRange.anchorRowIndex);
       if (rangeChanged) {
         rowPool.updateRangeClassesOnly(cellBridge);
+        spanLayerRenderer?.updateRangeClassesOnly(cellBridge);
         lastRangeVersion = rangeVersion;
       }
       if (scrollTopChanged) {
@@ -1991,10 +2017,10 @@ export function createGrid<Row = Record<string, unknown>>(
   const getCellPosFromEvent = (target: EventTarget | null): RangePoint | null => {
     if (!(target instanceof Element)) return null;
     const cellEl = target.closest<HTMLElement>(".ut-cell[data-col-id]");
-    const rowEl = cellEl?.closest<HTMLElement>(".ut-row[data-row-index]");
-    if (!cellEl || !rowEl) return null;
+    if (!cellEl) return null;
+    const rowEl = cellEl.closest<HTMLElement>(".ut-row[data-row-index]");
     const colId = cellEl.dataset.colId;
-    const rowIdxStr = rowEl.dataset.rowIndex;
+    const rowIdxStr = rowEl ? rowEl.dataset.rowIndex : cellEl.dataset.rowIndex;
     if (!colId || rowIdxStr === undefined) return null;
     const col = columnModel.getColumn(colId);
     if (isUtilityCol(col)) return null;
@@ -2204,6 +2230,7 @@ export function createGrid<Row = Record<string, unknown>>(
     bodyEl,
     columnModel,
     rowPool,
+    getSpanCellElement: (rowKey, colId) => spanLayerRenderer?.getCellElement(rowKey, colId) ?? null,
     historyModel,
     getClipboardConfig: () => clipboardCfg,
     getNormalizedRangeBounds,

@@ -12,8 +12,8 @@
   --ut-row-selected-hover-bg: #e1eefc;
   --ut-row-current-bg: #eef5fe;
   --ut-border-color: rgba(24, 29, 31, 0.13);
-  --ut-row-border-color: rgba(24, 29, 31, 0.085);
-  --ut-col-border-color: rgba(24, 29, 31, 0.045);
+  --ut-row-border-color: rgba(24, 29, 31, 0.09);
+  --ut-col-border-color: rgba(24, 29, 31, 0.08);
   --ut-header-border-color: rgba(24, 29, 31, 0.14);
   --ut-header-sep-color: rgba(24, 29, 31, 0.15);
   --ut-text-color: #181d1f;
@@ -517,6 +517,7 @@ body.ut-dragging-scrollbar {
 }
 
 .ut-header-cell.is-fixed-left-last .ut-col-resizer::after,
+.ut-header-cell.is-fixed-right-first .ut-col-resizer::after,
 .ut-header-cell.is-fixed-right:last-child .ut-col-resizer::after {
   background-color: transparent;
 }
@@ -1025,7 +1026,7 @@ body.ut-resizing-col {
   position: relative;
   z-index: 14;
   background-color: var(--ut-bg);
-  border-bottom: 1px solid var(--ut-border-color);
+  border-bottom: 1px solid var(--ut-row-border-color);
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
 }
 
@@ -1034,8 +1035,13 @@ body.ut-resizing-col {
   position: relative;
   z-index: 14;
   background-color: var(--ut-bg);
-  border-top: 1px solid var(--ut-border-color);
+  border-top: 1px solid var(--ut-row-border-color);
   box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.05);
+}
+
+.ut-pinned-top > .ut-row:last-child,
+.ut-pinned-bottom > .ut-row:last-child {
+  border-bottom: none;
 }
 
 .ut-row--pinned {
@@ -1163,13 +1169,11 @@ body.ut-resizing-col {
 .ut-row-fixed-left,
 .ut-header-fixed-left {
   left: 0;
-  border-right: 1px solid var(--ut-border-color);
 }
 
 .ut-row-fixed-right,
 .ut-header-fixed-right {
   right: 0;
-  border-left: 1px solid var(--ut-border-color);
 }
 
 .ut-row-fixed-left,
@@ -1184,8 +1188,15 @@ body.ut-resizing-col {
 }
 
 .ut-cell.is-fixed-left-last,
-.ut-header-cell.is-fixed-left-last {
-  border-right: none;
+.ut-header-cell.is-fixed-left-last,
+.ut-header-group-cell.is-left-zone-last {
+  border-right: 1px solid var(--ut-col-border-color);
+}
+
+.ut-cell.is-fixed-right-first,
+.ut-header-cell.is-fixed-right-first,
+.ut-header-group-cell.is-right-zone-first {
+  border-left: 1px solid var(--ut-col-border-color);
 }
 
 .ut-cell.is-fixed-right:last-child,
@@ -1193,18 +1204,33 @@ body.ut-resizing-col {
   border-right: none;
 }
 
+.ut-cell.is-before-fixed-right,
+.ut-header-group-cell.is-zone-last {
+  border-right: none;
+}
+
 .ut-root.is-scrolled-left .ut-row-fixed-left,
 .ut-root.is-scrolled-left .ut-header-fixed-left {
-  box-shadow:
-    4px 0 12px -2px rgba(24, 29, 31, 0.08),
-    1px 0 3px rgba(24, 29, 31, 0.04);
+  box-shadow: 6px 0 10px -4px rgba(24, 29, 31, 0.08);
 }
 
 .ut-root.is-scrolled-right .ut-row-fixed-right,
 .ut-root.is-scrolled-right .ut-header-fixed-right {
-  box-shadow:
-    -4px 0 12px -2px rgba(24, 29, 31, 0.08),
-    -1px 0 3px rgba(24, 29, 31, 0.04);
+  box-shadow: -6px 0 10px -4px rgba(24, 29, 31, 0.08);
+}
+
+.ut-root.is-scrolled-left .ut-cell.is-fixed-left-last,
+.ut-root.is-scrolled-left .ut-header-cell.is-fixed-left-last,
+.ut-root.is-scrolled-left .ut-header-group-cell.is-left-zone-last,
+.ut-root.is-scrolled-left .ut-span-cell.is-fixed-left-last {
+  border-right-color: var(--ut-border-color);
+}
+
+.ut-root.is-scrolled-right .ut-cell.is-fixed-right-first,
+.ut-root.is-scrolled-right .ut-header-cell.is-fixed-right-first,
+.ut-root.is-scrolled-right .ut-header-group-cell.is-right-zone-first,
+.ut-root.is-scrolled-right .ut-span-cell.is-fixed-right-first {
+  border-left-color: var(--ut-border-color);
 }
 
 /* ==================== 第二批新增特性：窄列展宽 / 原生拖拽 / 分组吸顶 / 三区合并 / 整页吸顶 ==================== */
@@ -1352,7 +1378,7 @@ body.ut-resizing-row {
   flex: 0 0 auto;
   position: relative;
   z-index: 13;
-  border-bottom: 1px solid var(--ut-border-color);
+  border-bottom: 1px solid var(--ut-row-border-color);
   background: #f1f5f9;
 }
 
@@ -1468,8 +1494,56 @@ body.ut-resizing-row {
   background-color: var(--ut-bg);
   border-right: 1px solid var(--ut-col-border-color);
   border-bottom: 1px solid var(--ut-row-border-color);
-  box-shadow: inset 0 0 0 1px rgba(33, 150, 243, 0.08);
   z-index: 1;
+}
+
+.ut-span-cell.is-fixed-left-last {
+  border-right: 1px solid var(--ut-col-border-color);
+}
+
+.ut-span-cell.is-fixed-right-first {
+  border-left: 1px solid var(--ut-col-border-color);
+}
+
+.ut-span-cell.is-fixed-right-last,
+.ut-span-cell.is-before-fixed-right {
+  border-right: none;
+}
+
+.ut-root.ut-border-outer .ut-span-cell,
+.ut-root.ut-border-none .ut-span-cell {
+  border-right: none;
+  border-bottom: none;
+  border-left: none;
+}
+
+.ut-root.ut-border-outer .ut-cell.is-fixed-left-last,
+.ut-root.ut-border-none .ut-cell.is-fixed-left-last,
+.ut-root.ut-border-outer .ut-header-cell.is-fixed-left-last,
+.ut-root.ut-border-none .ut-header-cell.is-fixed-left-last,
+.ut-root.ut-border-outer .ut-header-group-cell.is-left-zone-last,
+.ut-root.ut-border-none .ut-header-group-cell.is-left-zone-last,
+.ut-root.ut-border-outer .ut-header-group-cell,
+.ut-root.ut-border-none .ut-header-group-cell {
+  border-right: none;
+}
+
+.ut-root.ut-border-outer .ut-cell.is-fixed-right-first,
+.ut-root.ut-border-none .ut-cell.is-fixed-right-first,
+.ut-root.ut-border-outer .ut-header-cell.is-fixed-right-first,
+.ut-root.ut-border-none .ut-header-cell.is-fixed-right-first,
+.ut-root.ut-border-outer .ut-header-group-cell.is-right-zone-first,
+.ut-root.ut-border-none .ut-header-group-cell.is-right-zone-first {
+  border-left: none;
+}
+
+.ut-root.ut-border-none .ut-pinned-top,
+.ut-root.ut-border-none .ut-sticky-group-bar {
+  border-bottom: none;
+}
+
+.ut-root.ut-border-none .ut-pinned-bottom {
+  border-top: none;
 }
 
 /* ============================================================================
@@ -1979,8 +2053,8 @@ body.ut-resizing-row {
   --ut-row-selected-hover-bg: #1c364b;
   --ut-row-current-bg: #162736;
   --ut-border-color: rgba(148, 163, 184, 0.24);
-  --ut-row-border-color: rgba(148, 163, 184, 0.13);
-  --ut-col-border-color: rgba(148, 163, 184, 0.1);
+  --ut-row-border-color: rgba(148, 163, 184, 0.14);
+  --ut-col-border-color: rgba(148, 163, 184, 0.12);
   --ut-header-border-color: rgba(148, 163, 184, 0.24);
   --ut-header-sep-color: rgba(148, 163, 184, 0.2);
   --ut-text-color: #e2e8f0;

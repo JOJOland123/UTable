@@ -104,6 +104,12 @@ export interface CellRenderBridge<Row> {
   getSearchMatchState?: (rowKey: RowKey, colId: string) => 0 | 1 | 2;
   getCrosshairColId?: () => string | null;
   getCellRangeFlags: (rowIndex: number, colId: string) => CellRangeFlags | null;
+  getSpanRangeFlags?: (
+    rowStart: number,
+    rowEnd: number,
+    colStart: number,
+    colEnd: number,
+  ) => CellRangeFlags | null;
   setValue: (
     row: Row,
     rowKey: RowKey,
@@ -425,6 +431,7 @@ export class CellPool<Row = Record<string, unknown>> {
     isFirstRightFixed: boolean,
     forceUpdate: boolean,
     dataIndex = rowIndex,
+    isBeforeFixedRight = false,
   ): void {
     const el = slot.el;
 
@@ -494,6 +501,8 @@ export class CellPool<Row = Record<string, unknown>> {
       className += isLastLeftFixed ? " is-fixed-left is-fixed-left-last" : " is-fixed-left";
     } else if (col.fixed === "right") {
       className += isFirstRightFixed ? " is-fixed-right is-fixed-right-first" : " is-fixed-right";
+    } else if (isBeforeFixedRight) {
+      className += " is-before-fixed-right";
     }
     const useBlockEllipsis = supportsBlockAlignContent();
     const overflowSpec: OverflowSpec = bridge.getCellOverflowSpec
@@ -1102,6 +1111,7 @@ export class CellPool<Row = Record<string, unknown>> {
       this.lastLeftSpacerWidth = leftSpacerWidth;
     }
 
+    const hasRight = rightCols.length > 0;
     const centerCount = endCol >= startCol ? endCol - startCol + 1 : 0;
     const sameCenterSlice =
       this.lastCenterColsRef === centerCols &&
@@ -1123,6 +1133,7 @@ export class CellPool<Row = Record<string, unknown>> {
           false,
           forceUpdate,
           dataIndex,
+          hasRight && startCol + i === centerCols.length - 1,
         );
       }
     } else {
@@ -1165,7 +1176,19 @@ export class CellPool<Row = Record<string, unknown>> {
           this.centerByColId.set(col.colId, slot);
         }
         this.orderedCenterSlots[i] = slot;
-        this.bindSlot(slot, col, row, rowKey, rowIndex, bridge, false, false, forceUpdate, dataIndex);
+        this.bindSlot(
+          slot,
+          col,
+          row,
+          rowKey,
+          rowIndex,
+          bridge,
+          false,
+          false,
+          forceUpdate,
+          dataIndex,
+          hasRight && startCol + i === centerCols.length - 1,
+        );
       }
 
       let anchor: Node = this.rightSpacer;
@@ -1189,7 +1212,6 @@ export class CellPool<Row = Record<string, unknown>> {
       this.lastRightSpacerWidth = rightSpacerWidth;
     }
 
-    const hasRight = rightCols.length > 0;
     if (this.lastRightFixedVisible !== hasRight) {
       this.rightFixedEl.style.display = hasRight ? "" : "none";
       this.lastRightFixedVisible = hasRight;

@@ -18,6 +18,7 @@ export interface GridClipboardOptions<Row> {
   bodyEl: HTMLElement;
   columnModel: ColumnModel<Row>;
   rowPool: RowPool<Row>;
+  getSpanCellElement?: (rowKey: RowKey, colId: string) => HTMLElement | null;
   historyModel: HistoryModel;
   getClipboardConfig: () => ClipboardConfig<Row>;
   getNormalizedRangeBounds: () => {
@@ -99,7 +100,9 @@ export class GridClipboard<Row> {
       for (let c = 0; c < selectedCols.length; c++) {
         const col = selectedCols[c]!;
         const rawVal = col.def.field ? getValueByPath(row, col.def.field) : undefined;
-        const cellEl = this.opts.rowPool.getCellElement(rowKey, col.colId);
+        const cellEl =
+          this.opts.getSpanCellElement?.(rowKey, col.colId) ??
+          this.opts.rowPool.getCellElement(rowKey, col.colId);
         const mode: ClipboardCopyMode =
           copyOptions?.copyMode ?? col.def.copyMode ?? clipboardCfg.copyMode ?? "auto";
 

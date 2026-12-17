@@ -806,6 +806,160 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     editorInput.remove();
   });
 
+  it("applies seamless border boundary classes for fixed columns, span cells, and grouped headers", () => {
+    const container = createContainer();
+    const rows = [
+      { id: 1, name: "张三", dept: "架构组", city: "杭州", salary: 18000 },
+      { id: 2, name: "李四", dept: "架构组", city: "杭州", salary: 20000 },
+    ];
+    const grid = createGrid<(typeof rows)[number]>(container, {
+      columns: [
+        {
+          title: "基础信息",
+          children: [{ field: "id", title: "ID", width: 70, fixed: "left" }],
+        },
+        {
+          title: "核心指标",
+          children: [
+            { field: "name", title: "姓名", width: 100 },
+            { field: "dept", title: "部门", width: 120 },
+          ],
+        },
+        {
+          title: "薪资操作",
+          children: [
+            { field: "city", title: "城市", width: 90, fixed: "right" },
+            { field: "salary", title: "薪资", width: 100, fixed: "right" },
+          ],
+        },
+      ],
+      data: rows,
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      spanMethod: ({ rowIndex, colId }) => {
+        if (rowIndex === 0 && (colId === "id" || colId === "dept" || colId === "city")) {
+          return { rowspan: 2, colspan: 1 };
+        }
+        if (rowIndex === 1 && (colId === "id" || colId === "dept" || colId === "city")) {
+          return { rowspan: 0, colspan: 0 };
+        }
+        return undefined;
+      },
+    });
+    activeGrids.push(grid);
+
+    // 1. 普通行中间最末列紧邻右固定区：带 is-before-fixed-right
+    const centerLastCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='dept']",
+    )!;
+    expect(centerLastCell.classList.contains("is-before-fixed-right")).toBe(true);
+
+    // 2. 合并单元格在左固定末列、中间末列、右固定首列分别带上无缝边界类
+    const leftSpanCell = container.querySelector<HTMLElement>(
+      ".ut-span-zone--left .ut-span-cell[data-col-id='id']",
+    )!;
+    expect(leftSpanCell.classList.contains("is-fixed-left-last")).toBe(true);
+
+    const centerSpanCell = container.querySelector<HTMLElement>(
+      ".ut-span-zone--center .ut-span-cell[data-col-id='dept']",
+    )!;
+    expect(centerSpanCell.classList.contains("is-before-fixed-right")).toBe(true);
+
+    const rightSpanCell = container.querySelector<HTMLElement>(
+      ".ut-span-zone--right .ut-span-cell[data-col-id='city']",
+    )!;
+    expect(rightSpanCell.classList.contains("is-fixed-right-first")).toBe(true);
+    expect(rightSpanCell.classList.contains("is-fixed-right-last")).toBe(false);
+
+    // 3. 分组表头固定区分界类：左末组 is-left-zone-last、中末组 is-zone-last、右首组 is-right-zone-first 且末组 is-zone-last
+    expect(
+      container
+        .querySelector(".ut-header-fixed-left .ut-header-group-cell")
+        ?.classList.contains("is-left-zone-last"),
+    ).toBe(true);
+    expect(
+      container
+        .querySelector(".ut-header-center .ut-header-group-cell")
+        ?.classList.contains("is-zone-last"),
+    ).toBe(true);
+    const rightGroupEl = container.querySelector(".ut-header-fixed-right .ut-header-group-cell");
+    expect(rightGroupEl?.classList.contains("is-right-zone-first")).toBe(true);
+    expect(rightGroupEl?.classList.contains("is-zone-last")).toBe(true);
+  });
+
+  it("supports range selection and copy on merged (.ut-span-cell) cells", async () => {
+    const container = createContainer();
+    const rows = [
+      { id: 1, name: "张三", dept: "研发中心 - 基础架构组", city: "杭州", salary: 18000 },
+      { id: 2, name: "李四", dept: "研发中心 - 基础架构组", city: "杭州", salary: 20000 },
+    ];
+    let copiedText = "";
+    const grid = createGrid<(typeof rows)[number]>(container, {
+      columns: [
+        { field: "name", title: "姓名", width: 100 },
+        { field: "dept", title: "部门", width: 160 },
+        { field: "city", title: "城市", width: 100 },
+        { field: "salary", title: "薪资", width: 100, fixed: "right" },
+      ],
+      data: rows,
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      spanMethod: ({ rowIndex, colId }) => {
+        if (rowIndex === 0 && colId === "dept") return { rowspan: 2, colspan: 2 };
+        if ((rowIndex === 0 || rowIndex === 1) && (colId === "dept" || colId === "city")) {
+          return { rowspan: 0, colspan: 0 };
+        }
+        return undefined;
+      },
+    });
+    grid.on("copy", ({ text }) => {
+      copiedText = text;
+    });
+    activeGrids.push(grid);
+
+    const mergedCell = container.querySelector<HTMLElement>(
+      ".ut-span-zone--center .ut-span-cell[data-col-id='dept']",
+    )!;
+    // 1. 左键点击合并单元格即可选中并点亮四边蓝框
+    mergedCell.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0 }));
+
+    expect(mergedCell.classList.contains("is-in-range")).toBe(true);
+    expect(mergedCell.classList.contains("is-range-focus")).toBe(true);
+    expect(mergedCell.classList.contains("is-range-top")).toBe(true);
+    expect(mergedCell.classList.contains("is-range-right")).toBe(true);
+    expect(mergedCell.classList.contains("is-range-bottom")).toBe(true);
+    expect(mergedCell.classList.contains("is-range-left")).toBe(true);
+    expect(grid.getSelectedRange()).toEqual({
+      startRow: 0,
+      endRow: 0,
+      startColId: "dept",
+      endColId: "dept",
+    });
+
+    // 2. 复制选中合并单元格
+    const tsv = await grid.copySelection();
+    expect(tsv).toBe("研发中心 - 基础架构组");
+    expect(copiedText).toBe("研发中心 - 基础架构组");
+    expect(mergedCell.classList.contains("is-copied-flash")).toBe(true);
+
+    // 3. 从普通列拖选跨越合并单元格至右侧列，普通格与合并格同步高亮
+    const nameCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='name']",
+    )!;
+    const salaryCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='1'] .ut-cell[data-col-id='salary']",
+    )!;
+    nameCell.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    salaryCell.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 32));
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0 }));
+
+    expect(nameCell.classList.contains("is-in-range")).toBe(true);
+    expect(mergedCell.classList.contains("is-in-range")).toBe(true);
+    expect(salaryCell.classList.contains("is-in-range")).toBe(true);
+  });
+
   it("short-circuits canDescendantScrollY without reading layout on normal cells and skips redundant idle re-render in fixed rowHeight mode", async () => {
     const vp = document.createElement("div");
     const row = document.createElement("div");
