@@ -5,6 +5,7 @@ import { SHOWCASE_CATEGORIES, SHOWCASE_DEMOS } from "./showcaseDemos";
 import type { DemoHandle, ShowcaseDemo } from "./showcaseDemos";
 
 const versionEl = document.getElementById("gal-version");
+const brandSubEl = document.getElementById("gal-brand-sub");
 const navEl = document.getElementById("demo-nav");
 const searchInput = document.getElementById("demo-search-input") as HTMLInputElement | null;
 const titleEl = document.getElementById("demo-title");
@@ -27,6 +28,9 @@ const mDomEl = document.getElementById("m-dom");
 
 if (versionEl) {
   versionEl.textContent = `v${UTABLE_VERSION}`;
+}
+if (brandSubEl) {
+  brandSubEl.textContent = `${SHOWCASE_DEMOS.length} 个独立功能演示（纯 DOM 内核 · 零框架依赖）`;
 }
 
 const DEMO_BY_ID = new Map<string, ShowcaseDemo>(SHOWCASE_DEMOS.map((d) => [d.id, d]));

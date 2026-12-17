@@ -1270,4 +1270,68 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(clampedOneCell.classList.contains("ut-cell--clamp")).toBe(true);
     expect(clampedOneCell.style.getPropertyValue("--ut-line-clamp")).toBe("2");
   });
+
+  it("applies disabled state and .ut-selector-hit.is-disabled to uncheckable checkbox and radio rows", () => {
+    const container = createContainer();
+    const grid = createGrid<{ id: number; name: string; locked?: boolean }>(container, {
+      columns: [
+        { type: "checkbox", title: "", width: 44 },
+        { type: "radio", title: "单选", width: 52 },
+        { field: "name", title: "姓名", width: 120 },
+      ],
+      data: [
+        { id: 1, name: "可选行" },
+        { id: 2, name: "禁用未选" , locked: true },
+        { id: 3, name: "锁定已选", locked: true },
+      ],
+      rowKey: "id",
+      selection: {
+        checkable: (row) => !row.locked,
+        defaultSelectedRowKeys: [1, 3],
+        defaultRadioRowKey: 3,
+      },
+      height: 220,
+    });
+    activeGrids.push(grid);
+
+    const checkRow = (rowIdx: number) => {
+      const row = container.querySelector<HTMLElement>(`.ut-row[data-row-index="${rowIdx}"]`)!;
+      const cbHit = row.querySelector<HTMLElement>('.ut-cell[data-col-id="checkbox"] .ut-selector-hit')!;
+      const cbInput = cbHit.querySelector<HTMLInputElement>(".ut-checkbox-input")!;
+      const rdHit = row.querySelector<HTMLElement>('.ut-cell[data-col-id="radio"] .ut-selector-hit')!;
+      const rdInput = rdHit.querySelector<HTMLInputElement>(".ut-radio-input")!;
+      return { cbHit, cbInput, rdHit, rdInput };
+    };
+
+    const r0 = checkRow(0);
+    expect(r0.cbInput.disabled).toBe(false);
+    expect(r0.cbInput.checked).toBe(true);
+    expect(r0.cbHit.classList.contains("is-disabled")).toBe(false);
+    expect(r0.rdInput.disabled).toBe(false);
+    expect(r0.rdHit.classList.contains("is-disabled")).toBe(false);
+
+    const r1 = checkRow(1);
+    expect(r1.cbInput.disabled).toBe(true);
+    expect(r1.cbInput.checked).toBe(false);
+    expect(r1.cbHit.classList.contains("is-disabled")).toBe(true);
+    expect(r1.rdInput.disabled).toBe(true);
+    expect(r1.rdInput.checked).toBe(false);
+    expect(r1.rdHit.classList.contains("is-disabled")).toBe(true);
+
+    // checkable=false 的行多选态会被 syncRows 自动过滤，单选则保留禁用+选中样式
+    const r2 = checkRow(2);
+    expect(r2.cbInput.disabled).toBe(true);
+    expect(r2.cbInput.checked).toBe(false);
+    expect(r2.cbHit.classList.contains("is-disabled")).toBe(true);
+    expect(r2.rdInput.disabled).toBe(true);
+    expect(r2.rdInput.checked).toBe(true);
+    expect(r2.rdHit.classList.contains("is-disabled")).toBe(true);
+
+    // 尝试点击禁用复选框/单选框或通过 API 切换禁用行，状态不可改变
+    r1.cbInput.click();
+    r1.rdInput.click();
+    grid.toggleRowSelection(2, true);
+    expect(grid.getSelectionState().selectedKeys).toEqual([1]);
+    expect(grid.getRadioRowKey()).toBe(3);
+  });
 });

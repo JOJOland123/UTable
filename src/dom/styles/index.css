@@ -680,6 +680,10 @@ body.ut-resizing-col {
   cursor: pointer;
 }
 
+.ut-selector-hit.is-disabled {
+  cursor: not-allowed;
+}
+
 /* Quartz 定制 SVG Mask 复选框 & 单选框：跨端零差异、带柔和过渡与无障碍焦点环 */
 .ut-checkbox-input,
 .ut-radio-input {
@@ -758,10 +762,10 @@ body.ut-resizing-col {
   transform: scale(1);
 }
 
-.ut-selector-hit:hover .ut-checkbox-input,
-.ut-selector-hit:hover .ut-radio-input,
-.ut-checkbox-input:hover,
-.ut-radio-input:hover {
+.ut-selector-hit:not(.is-disabled):hover .ut-checkbox-input:not(:disabled),
+.ut-selector-hit:not(.is-disabled):hover .ut-radio-input:not(:disabled),
+.ut-checkbox-input:not(:disabled):hover,
+.ut-radio-input:not(:disabled):hover {
   border-color: var(--ut-primary-color);
   box-shadow: 0 0 0 2px rgba(33, 150, 243, 0.12);
 }
@@ -775,8 +779,30 @@ body.ut-resizing-col {
 .ut-checkbox-input:disabled,
 .ut-radio-input:disabled {
   cursor: not-allowed;
-  opacity: 0.45;
+  background-color: #f1f5f9;
+  border-color: rgba(148, 163, 184, 0.55);
   box-shadow: none;
+  opacity: 1;
+}
+
+.ut-checkbox-input:disabled:checked,
+.ut-checkbox-input:disabled:indeterminate {
+  background-color: #e2e8f0;
+  border-color: #cbd5e1;
+}
+
+.ut-checkbox-input:disabled:checked::before,
+.ut-checkbox-input:disabled:indeterminate::before {
+  background-color: #94a3b8;
+}
+
+.ut-radio-input:disabled:checked {
+  background-color: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.ut-radio-input:disabled:checked::before {
+  background-color: #94a3b8;
 }
 
 .ut-x-spacer {
@@ -2020,6 +2046,32 @@ body.ut-resizing-row {
 .ut-root[data-theme="dark"] .ut-radio-input:checked {
   border-color: var(--ut-primary-color);
   background-color: #16202c;
+}
+
+.ut-root[data-theme="dark"] .ut-checkbox-input:disabled,
+.ut-root[data-theme="dark"] .ut-radio-input:disabled {
+  background-color: rgba(30, 41, 59, 0.55);
+  border-color: rgba(100, 116, 139, 0.35);
+}
+
+.ut-root[data-theme="dark"] .ut-checkbox-input:disabled:checked,
+.ut-root[data-theme="dark"] .ut-checkbox-input:disabled:indeterminate {
+  background-color: #334155;
+  border-color: #475569;
+}
+
+.ut-root[data-theme="dark"] .ut-checkbox-input:disabled:checked::before,
+.ut-root[data-theme="dark"] .ut-checkbox-input:disabled:indeterminate::before {
+  background-color: #94a3b8;
+}
+
+.ut-root[data-theme="dark"] .ut-radio-input:disabled:checked {
+  background-color: #1e293b;
+  border-color: #475569;
+}
+
+.ut-root[data-theme="dark"] .ut-radio-input:disabled:checked::before {
+  background-color: #94a3b8;
 }
 
 .ut-root[data-theme="dark"] .ut-row--pinned {

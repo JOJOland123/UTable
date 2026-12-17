@@ -1,14 +1,10 @@
 import { createGrid } from "../src";
-import { EN_US_LOCALE, isString, ZH_CN_LOCALE } from "../src/core";
+import { isString } from "../src/core";
 import type {
   ClipboardCopyMode,
   ColumnDef,
-  ColumnStateSnapshot,
-  GridDensity,
   GridInstance,
   GridPlugin,
-  GridTheme,
-  GridThemeTokens,
   OverflowMode,
   RowKey,
 } from "../src";
@@ -19,23 +15,36 @@ import {
   createStatusBarPlugin,
 } from "../src/plugins";
 import {
-  buildOrgTreeRows,
+  addButton,
+  addCheckbox,
+  addSelect,
+  type DemoCategory,
+  type DemoCategoryMeta,
+  type DemoHandle,
+  type DemoMountContext,
+  type ShowcaseDemo,
+} from "./demoUiHelpers";
+import {
   buildPersonRows,
   createManualPersonRow,
   MEMBER_STATUS_META,
   salaryFormatter,
   WIDE_EXTRA_FIELDS,
 } from "./mockData";
-import type { MemberStatus, OrgTreeRow, PersonProfileRow } from "./mockData";
+import type { MemberStatus, PersonProfileRow } from "./mockData";
+import {
+  NATIVE_CORE_SPLIT_DEMOS,
+  NATIVE_ECOSYSTEM_SPLIT_DEMOS,
+  NATIVE_INTERACTION_SPLIT_DEMOS,
+  NATIVE_STRUCTURE_SPLIT_DEMOS,
+} from "./nativeFeatureDemos";
 import {
   archiveWorkModeRenderer,
   bonusSummaryRenderer,
   contactRenderer,
   createActionRenderer,
   createPersonExpandRenderer,
-  createRowAfterRenderer,
   createStackedHeaderRenderer,
-  createTreeSelectorSlotRenderer,
   experiencesRenderer,
   inlineCompensationRenderer,
   inlineIdentityRenderer,
@@ -50,118 +59,20 @@ import {
 } from "./renderers";
 import type { FormRenderMode } from "./renderers";
 
-export type DemoCategory = "core" | "structure" | "interaction" | "ecosystem";
-
-export interface DemoCategoryMeta {
-  id: DemoCategory;
-  label: string;
-}
-
-export interface DemoMountContext {
-  stageEl: HTMLElement;
-  toolbarEl: HTMLElement;
-  theme: GridTheme;
-  log: (msg: string) => void;
-  updateMetrics: (metrics: { rows?: number; cols?: number; initMs?: number }) => void;
-}
-
-export interface DemoHandle {
-  setTheme: (theme: GridTheme) => void;
-  getGrid: () => GridInstance<PersonProfileRow> | GridInstance<OrgTreeRow> | null;
-  destroy: () => void;
-}
-
-export interface ShowcaseDemo {
-  id: string;
-  category: DemoCategory;
-  title: string;
-  badge: string;
-  summary: string;
-  tips: readonly string[];
-  code: string;
-  mount: (ctx: DemoMountContext) => DemoHandle;
-}
-
-export const SHOWCASE_CATEGORIES: readonly DemoCategoryMeta[] = [
-  { id: "core", label: "性能与基础列" },
-  { id: "structure", label: "溢出与数据结构" },
-  { id: "interaction", label: "编辑 · 框选 · 筛选 · 交互" },
-  { id: "ecosystem", label: "主题 · 弹框 · 组件库 · 插件" },
-];
-
-const TOKEN_PRESETS: Record<string, GridThemeTokens | null> = {
-  default: null,
-  emerald: { primaryColor: "#0d9488", primaryHover: "#0f766e", radius: 10 },
-  violet: { primaryColor: "#7c3aed", primaryHover: "#6d28d9", radius: 8 },
-  amber: { primaryColor: "#d97706", primaryHover: "#b45309", radius: 6 },
+export type {
+  DemoCategory,
+  DemoCategoryMeta,
+  DemoHandle,
+  DemoMountContext,
+  ShowcaseDemo,
 };
 
-function addButton(
-  parent: HTMLElement,
-  text: string,
-  onClick: () => void,
-  opts?: { id?: string; primary?: boolean; active?: boolean },
-): HTMLButtonElement {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "gal-btn";
-  if (opts?.id) btn.id = opts.id;
-  if (opts?.primary) btn.classList.add("is-primary");
-  if (opts?.active) btn.classList.add("is-active");
-  btn.textContent = text;
-  btn.addEventListener("click", onClick);
-  parent.appendChild(btn);
-  return btn;
-}
-
-function addSelect(
-  parent: HTMLElement,
-  label: string,
-  options: readonly { label: string; value: string }[],
-  initialValue: string,
-  onChange: (value: string) => void,
-  id?: string,
-): HTMLSelectElement {
-  const wrap = document.createElement("label");
-  wrap.className = "gal-ctrl-pair";
-  const span = document.createElement("span");
-  span.textContent = label;
-  const sel = document.createElement("select");
-  sel.className = "gal-select";
-  if (id) sel.id = id;
-  for (const item of options) {
-    const opt = document.createElement("option");
-    opt.value = item.value;
-    opt.textContent = item.label;
-    if (item.value === initialValue) opt.selected = true;
-    sel.appendChild(opt);
-  }
-  sel.addEventListener("change", () => onChange(sel.value));
-  wrap.append(span, sel);
-  parent.appendChild(wrap);
-  return sel;
-}
-
-function addCheckbox(
-  parent: HTMLElement,
-  label: string,
-  checked: boolean,
-  onChange: (checked: boolean) => void,
-  id?: string,
-): HTMLInputElement {
-  const wrap = document.createElement("label");
-  wrap.className = "gal-check";
-  const input = document.createElement("input");
-  input.type = "checkbox";
-  input.checked = checked;
-  if (id) input.id = id;
-  input.addEventListener("change", () => onChange(input.checked));
-  const text = document.createElement("span");
-  text.textContent = label;
-  wrap.append(input, text);
-  parent.appendChild(wrap);
-  return input;
-}
+export const SHOWCASE_CATEGORIES: readonly DemoCategoryMeta[] = [
+  { id: "core", label: "性能 · 选择列 · 表头与列能力" },
+  { id: "structure", label: "溢出 · 固定行 · 树形 · 合并" },
+  { id: "interaction", label: "编辑 · 历史 · 检索 · 吸顶" },
+  { id: "ecosystem", label: "主题 · 国际化 · 弹框 · 插件" },
+];
 
 function countLeafColumns<Row>(cols: readonly ColumnDef<Row>[]): number {
   let count = 0;
@@ -359,7 +270,7 @@ function buildPersonBenchmarkColumns(
   return [...leftFixedCols, ...coreCenterCols, ...extraCols, ...rightFixedCols];
 }
 
-export const SHOWCASE_DEMOS: readonly ShowcaseDemo[] = [
+const BASE_SHOWCASE_DEMOS: readonly ShowcaseDemo[] = [
   // =========================================================================
   // 1. 性能与基础列
   // =========================================================================
@@ -502,247 +413,6 @@ grid.scrollToCell(25000, "ext_250");`,
     },
   },
 
-  {
-    id: "utility-cols",
-    category: "core",
-    title: "内置功能列：序号(seq) · 多选 · 单选 · 展开",
-    badge: "基础列",
-    summary: "开箱支持 `seq` 序号列（可配分页起始值 `seqStartIndex`）、5 万行秒级全选（支持自定义禁用行 `checkable` 与插槽）、`radio` 单选与 `expand` 展开行。",
-    tips: ["切换 `seqStartIndex` 体验跨页连号", "第 3 行被 `checkable` 锁定禁用", "按住 Shift 连选两行多选框"],
-    code: `const columns = [
-  { type: "checkbox", title: "", fixed: "left",
-    cellRenderer: { mount: (el, { row }) => { el.textContent = row.tag; } }
-  },
-  { type: "radio", title: "单选", fixed: "left" },
-  { type: "seq", title: "#", seqStartIndex: 21, fixed: "left" },
-  { type: "expand", title: "详情", fixed: "left" },
-  { field: "fullName", title: "姓名", width: 120 },
-];`,
-    mount(ctx) {
-      let seqStart = 1;
-      let selectOnRowClick = false;
-      let theme = ctx.theme;
-      const rows = buildPersonRows(40);
-      let grid: GridInstance<PersonProfileRow> | null = null;
-
-      const buildCols = (): ColumnDef<PersonProfileRow>[] => [
-        {
-          type: "checkbox",
-          title: "",
-          width: 96,
-          fixed: "left",
-          cellRenderer: {
-            mount(el, { row, disabled }) {
-              el.innerHTML = `<span class="ut-slot-badge ${disabled ? "is-item" : "is-group"}">${disabled ? "锁定" : row.seniorityBand}</span>`;
-            },
-          },
-        },
-        { type: "radio", title: "单选", fixed: "left" },
-        { type: "seq", title: "#", seqStartIndex: seqStart, fixed: "left" },
-        { type: "expand", title: "详情", fixed: "left" },
-        { field: "employeeNo", title: "工号", width: 120 },
-        { field: "fullName", title: "姓名", width: 100 },
-        { field: "department", title: "所属部门", width: 210 },
-        { field: "city", title: "常驻城市", width: 100 },
-        { field: "bio", title: "工作简介", minWidth: 220, flex: 1 },
-      ];
-
-      const mountGrid = (): void => {
-        grid?.destroy();
-        ctx.stageEl.innerHTML = "";
-        const t0 = performance.now();
-        grid = createGrid<PersonProfileRow>(ctx.stageEl, {
-          columns: buildCols(),
-          data: rows,
-          rowKey: "id",
-          rowHeight: 44,
-          theme,
-          stripe: true,
-          expandable: { height: "auto", renderer: createPersonExpandRenderer() },
-          selection: {
-            selectOnRowClick,
-            checkable: (_row, idx) => idx !== 2 && idx !== 7,
-            defaultSelectedRowKeys: [rows[0]!.id],
-            defaultRadioRowKey: rows[1]!.id,
-          },
-        });
-        grid.on("selection-change", ({ state }) => {
-          ctx.log(`多选变更：已选 ${state.selectedCount} 行（headerState=${state.headerState}）`);
-        });
-        grid.on("radio-change", ({ rowKey, row }) => {
-          ctx.log(`单选变更：#${String(rowKey)} ${row?.fullName ?? ""}`);
-        });
-        ctx.updateMetrics({ rows: rows.length, cols: 9, initMs: Math.round((performance.now() - t0) * 10) / 10 });
-      };
-
-      addSelect(
-        ctx.toolbarEl,
-        "seq 起始号",
-        [
-          { label: "第 1 页 (seqStartIndex=1)", value: "1" },
-          { label: "第 2 页 (seqStartIndex=21)", value: "21" },
-          { label: "第 6 页 (seqStartIndex=101)", value: "101" },
-        ],
-        "1",
-        (v) => {
-          seqStart = Number(v);
-          grid?.setColumns(buildCols());
-          ctx.log(`seqStartIndex -> ${seqStart}`);
-        },
-      );
-      addButton(ctx.toolbarEl, "秒级全选", () => grid?.toggleAllSelection(true));
-      addButton(ctx.toolbarEl, "清空勾选", () => grid?.clearSelection());
-      addCheckbox(ctx.toolbarEl, "点击整行联动勾选", false, (checked) => {
-        selectOnRowClick = checked;
-        mountGrid();
-      });
-
-      mountGrid();
-      return {
-        setTheme: (next) => {
-          theme = next;
-          grid?.setTheme(next);
-        },
-        getGrid: () => grid,
-        destroy: () => grid?.destroy(),
-      };
-    },
-  },
-
-  {
-    id: "headers-columns",
-    category: "core",
-    title: "多级分组表头 · 固定列 · 拖拽调宽/调序 · 快照",
-    badge: "列能力",
-    summary: "任意深度 `children` 合并表头、左右 `sticky` 固定列、列右边界虚线调宽、表头拖放换序与 `getColumnState` 状态持久化。",
-    tips: ["拖住表头右边缘调宽（仅展示虚线，松手生效）", "按住业务列标题拖放换序", "试着保存快照 -> 拖乱列 -> 恢复快照"],
-    code: `const columns = [
-  { title: "核心身份", fixed: "left", children: [
-    { type: "seq", title: "#" },
-    { field: "employeeNo", title: "工号", width: 120 },
-  ]},
-  { title: "组织归属", children: [
-    { field: "department", title: "部门", width: 190 },
-    { field: "city", title: "城市", width: 100 },
-  ]},
-];
-// columnDraggable: true + getColumnState() / applyColumnState()`,
-    mount(ctx) {
-      let theme = ctx.theme;
-      let borderMode: "full" | "inner" | "outer" | "none" = "full";
-      let scrollbarPos: "bottom" | "top" = "bottom";
-      let savedSnapshot: ColumnStateSnapshot[] | null = null;
-      const rows = buildPersonRows(60);
-      let grid: GridInstance<PersonProfileRow> | null = null;
-
-      const buildCols = (): ColumnDef<PersonProfileRow>[] => [
-        {
-          title: "核心身份（左固定）",
-          fixed: "left",
-          align: "center",
-          children: [
-            { type: "seq", title: "#" },
-            { field: "employeeNo", title: "工号", width: 118 },
-            { field: "fullName", title: "姓名", width: 96 },
-          ],
-        },
-        {
-          title: "组织与岗位（中间可拖拽换序）",
-          align: "center",
-          children: [
-            { field: "department", title: "所属部门", width: 210 },
-            { field: "jobTitle", title: "岗位名称", width: 160 },
-            { field: "workMode", title: "办公模式", width: 130 },
-            { field: "city", title: "常驻地", width: 100 },
-          ],
-        },
-        {
-          title: "薪酬与司龄",
-          align: "center",
-          children: [
-            { field: "monthlySalary", title: "月薪", width: 120, align: "right" },
-            { field: "baseSalary", title: "基本薪资", width: 120, align: "right" },
-            { field: "tenureText", title: "司龄", width: 110 },
-          ],
-        },
-        { field: "email", title: "企业邮箱", width: 210 },
-        { field: "bio", title: "个人简介", width: 260 },
-        { field: "levelCode", title: "职级（右固定）", width: 110, fixed: "right", align: "center" },
-      ];
-
-      const t0 = performance.now();
-      grid = createGrid<PersonProfileRow>(ctx.stageEl, {
-        columns: buildCols(),
-        data: rows,
-        rowKey: "id",
-        rowHeight: 44,
-        theme,
-        border: borderMode,
-        scrollbarXPosition: scrollbarPos,
-        stripe: true,
-        columnDraggable: true,
-      });
-      grid.on("column-reorder", ({ sourceColId, targetColId, position }) => {
-        ctx.log(`column-reorder -> ${sourceColId} 移至 ${targetColId} (${position})`);
-      });
-      ctx.updateMetrics({ rows: rows.length, cols: 13, initMs: Math.round((performance.now() - t0) * 10) / 10 });
-
-      addButton(ctx.toolbarEl, "保存列快照", () => {
-        savedSnapshot = grid?.getColumnState() ?? null;
-        ctx.log(`getColumnState() -> 已记录 ${savedSnapshot?.length ?? 0} 列状态`);
-      });
-      addButton(ctx.toolbarEl, "恢复列快照", () => {
-        if (!savedSnapshot) {
-          ctx.log("请先修改列宽/顺序并点击「保存列快照」");
-          return;
-        }
-        grid?.applyColumnState(savedSnapshot);
-        ctx.log("applyColumnState() -> 已恢复列快照");
-      });
-      addButton(ctx.toolbarEl, "重置默认列", () => {
-        grid?.setColumns(buildCols());
-        ctx.log("已重置为初始列布局");
-      });
-      addSelect(
-        ctx.toolbarEl,
-        "边框",
-        [
-          { label: "full 全边框", value: "full" },
-          { label: "inner 内边框", value: "inner" },
-          { label: "outer 外边框", value: "outer" },
-          { label: "none 无边框", value: "none" },
-        ],
-        borderMode,
-        (v) => {
-          borderMode = v as typeof borderMode;
-          grid?.setBorder(borderMode);
-        },
-      );
-      addSelect(
-        ctx.toolbarEl,
-        "横滚条",
-        [
-          { label: "bottom 底部", value: "bottom" },
-          { label: "top 表头下", value: "top" },
-        ],
-        scrollbarPos,
-        (v) => {
-          scrollbarPos = v === "top" ? "top" : "bottom";
-          grid?.setScrollbarXPosition(scrollbarPos);
-        },
-      );
-
-      return {
-        setTheme: (next) => {
-          theme = next;
-          grid?.setTheme(next);
-        },
-        getGrid: () => grid,
-        destroy: () => grid?.destroy(),
-      };
-    },
-  },
-
   // =========================================================================
   // 2. 溢出与数据结构
   // =========================================================================
@@ -874,92 +544,6 @@ grid.scrollToCell(25000, "ext_250");`,
         },
         getGrid: () => grid,
         destroy: () => grid?.destroy(),
-      };
-    },
-  },
-
-  {
-    id: "tree-drag",
-    category: "structure",
-    title: "树形结构 · 父子级联勾选 · 跨级节点拖拽",
-    badge: "树形结构",
-    summary: "嵌套 `children` 自动展平虚拟滚动，支持 `checkbox` 父子半选/全选级联、锁行 `checkable` 与拖拽手柄跨级移入 (`before`/`after`/`inside`)。",
-    tips: ["勾选顶级节点自动级联子孙", "拖拽左侧手柄图标把成员跨部门塞进另一节点内部", "用筛选项过滤时自动保留完整父级祖先链路"],
-    code: `createGrid(el, {
-  columns: [
-    { type: "drag", title: "", fixed: "left" },
-    { type: "checkbox", title: "", width: 112, fixed: "left",
-      cellRenderer: createTreeSelectorSlotRenderer() },
-    { field: "name", title: "组织名称", width: 240 },
-  ],
-  tree: { childrenField: "children", treeColId: "name", cascadeSelection: true },
-  rowDrag: { enabled: true, allowTreeDrop: true },
-});`,
-    mount(ctx) {
-      let theme = ctx.theme;
-      const treeRows = buildOrgTreeRows();
-      const t0 = performance.now();
-      const cols: ColumnDef<OrgTreeRow>[] = [
-        { type: "drag", title: "", fixed: "left" },
-        {
-          type: "checkbox",
-          title: "",
-          width: 112,
-          fixed: "left",
-          cellRenderer: createTreeSelectorSlotRenderer(),
-        },
-        { type: "seq", title: "#", fixed: "left" },
-        { field: "code", title: "编码", width: 112, fixed: "left" },
-        { field: "name", title: "组织 / 部门 / 成员", width: 250, filter: true },
-        { field: "manager", title: "负责人", width: 100 },
-        { field: "headcount", title: "编制人数", width: 100, align: "right", summary: (r) => `${r.length} 项` },
-        { field: "location", title: "办公城市", width: 110 },
-        { field: "remark", title: "职责备注", minWidth: 200, flex: 1 },
-      ];
-
-      const grid = createGrid<OrgTreeRow>(ctx.stageEl, {
-        columns: cols,
-        data: treeRows,
-        rowKey: "id",
-        rowHeight: 42,
-        theme,
-        stripe: true,
-        showSummary: true,
-        summaryLabel: "树节点合计",
-        selection: { checkable: (r) => !r.locked },
-        rowDrag: { enabled: true, allowTreeDrop: true },
-        tree: {
-          childrenField: "children",
-          treeColId: "name",
-          indentSize: 20,
-          defaultExpandAll: true,
-          cascadeSelection: true,
-        },
-      });
-      grid.on("row-drag-end", ({ sourceKey, targetKey, position }) => {
-        ctx.log(`树节点拖拽完成：${String(sourceKey)} -> ${String(targetKey)} (${position})`);
-      });
-      grid.on("selection-change", ({ state }) => {
-        ctx.log(`树形级联勾选：已选 ${state.selectedCount} 个节点`);
-      });
-      ctx.updateMetrics({ rows: treeRows.length, cols: cols.length, initMs: Math.round((performance.now() - t0) * 10) / 10 });
-
-      addButton(ctx.toolbarEl, "全部展开", () => {
-        grid.expandAllTreeNodes();
-        ctx.log("expandAllTreeNodes()");
-      });
-      addButton(ctx.toolbarEl, "全部收起", () => {
-        grid.collapseAllTreeNodes();
-        ctx.log("collapseAllTreeNodes()");
-      });
-
-      return {
-        setTheme: (next) => {
-          theme = next;
-          grid.setTheme(next);
-        },
-        getGrid: () => grid,
-        destroy: () => grid.destroy(),
       };
     },
   },
@@ -1129,126 +713,6 @@ grid.scrollToCell(25000, "ext_250");`,
         },
         getGrid: () => grid,
         destroy: () => grid.destroy(),
-      };
-    },
-  },
-
-  {
-    id: "pinned-expand-attached",
-    category: "structure",
-    title: "展开行 · 置顶/置底/汇总行 · 前后附属行 · 行距",
-    badge: "附属与固定行",
-    summary: "一屏联调全部垂直结构能力：`pinnedTopRows`、`pinnedBottomRows`、`showSummary`、`getRowBefore`、`getRowAfter`、`expandable` 与 `rowGap`。",
-    tips: ["勾选各项实时开关，观察表头下方置顶与表体下方汇总层叠", "点击展开箭头或点「展开前 5 行」原地平滑撑开详情"],
-    code: `createGrid(el, {
-  pinnedTopRows: [{ id: -1, employeeNo: "PIN-TOP", ... }],
-  pinnedBottomRows: [{ id: -2, employeeNo: "PIN-BTM", ... }],
-  showSummary: true,
-  summaryLabel: "全表汇总",
-  rowGap: 6,
-  expandable: { height: "auto", renderer: ... },
-  getRowBefore: (row, i) => (i % 3 === 0 ? { height: 24, renderer: ... } : null),
-  getRowAfter: (row, i) => (i % 2 === 0 ? { height: 26, renderer: ... } : null),
-});`,
-    mount(ctx) {
-      let theme = ctx.theme;
-      let pinTop = true;
-      let pinBottom = true;
-      let showBefore = true;
-      let showAfter = true;
-      let gapEnabled = true;
-      const rows = buildPersonRows(40);
-      let grid: GridInstance<PersonProfileRow> | null = null;
-
-      const cols: ColumnDef<PersonProfileRow>[] = [
-        { type: "expand", title: "详情", fixed: "left" },
-        { type: "seq", title: "#", fixed: "left", summary: (r) => `${r.length} 人` },
-        { field: "employeeNo", title: "工号", width: 120, fixed: "left" },
-        { field: "fullName", title: "姓名", width: 100 },
-        { field: "department", title: "部门", width: 200 },
-        {
-          field: "monthlySalary",
-          title: "月薪",
-          width: 130,
-          align: "right",
-          summary: (all) => `¥${salaryFormatter.format(all.reduce((s, r) => s + r.monthlySalary, 0))}`,
-        },
-        { field: "bio", title: "工作简介", minWidth: 220, flex: 1 },
-      ];
-
-      const makeTopRows = (): PersonProfileRow[] =>
-        pinTop ? [{ ...rows[0]!, id: -1, employeeNo: "PIN-TOP", fullName: "置顶公告", bio: "置顶公告行：始终悬停在表头正下方" }] : [];
-      const makeBottomRows = (): PersonProfileRow[] =>
-        pinBottom ? [{ ...rows[0]!, id: -2, employeeNo: "PIN-BTM", fullName: "置底基线", bio: "置底固定行：位于汇总行正上方" }] : [];
-
-      const mountGrid = (): void => {
-        grid?.destroy();
-        ctx.stageEl.innerHTML = "";
-        const t0 = performance.now();
-        grid = createGrid<PersonProfileRow>(ctx.stageEl, {
-          columns: cols,
-          data: rows,
-          rowKey: "id",
-          rowHeight: 44,
-          rowGap: gapEnabled ? 6 : 0,
-          theme,
-          stripe: true,
-          pinnedTopRows: makeTopRows(),
-          pinnedBottomRows: makeBottomRows(),
-          showSummary: true,
-          summaryLabel: "全表汇总",
-          expandable: { height: "auto", renderer: createPersonExpandRenderer() },
-          getRowBefore: showBefore
-            ? (row, idx) =>
-                idx % 4 === 0
-                  ? {
-                      height: 24,
-                      renderer: {
-                        mount(el) {
-                          el.innerHTML = `<div class="ut-row-after-strip">前置提醒 (getRowBefore)：${row.employeeNo} 合同即将续签</div>`;
-                        },
-                      },
-                    }
-                  : null
-            : undefined,
-          getRowAfter: showAfter
-            ? (row, idx) => (idx % 3 === 0 ? { height: 26, renderer: createRowAfterRenderer() } : null)
-            : undefined,
-        });
-        ctx.updateMetrics({ rows: rows.length, cols: cols.length, initMs: Math.round((performance.now() - t0) * 10) / 10 });
-      };
-
-      addCheckbox(ctx.toolbarEl, "置顶行 (pinnedTop)", true, (v) => {
-        pinTop = v;
-        grid?.setPinnedTopRows(makeTopRows());
-      });
-      addCheckbox(ctx.toolbarEl, "置底行 (pinnedBottom)", true, (v) => {
-        pinBottom = v;
-        grid?.setPinnedBottomRows(makeBottomRows());
-      });
-      addCheckbox(ctx.toolbarEl, "行前附属条", true, (v) => {
-        showBefore = v;
-        mountGrid();
-      });
-      addCheckbox(ctx.toolbarEl, "行后附属条", true, (v) => {
-        showAfter = v;
-        mountGrid();
-      });
-      addCheckbox(ctx.toolbarEl, "卡片行距 (rowGap=6)", true, (v) => {
-        gapEnabled = v;
-        mountGrid();
-      });
-      addButton(ctx.toolbarEl, "全部展开", () => grid?.expandAllRows());
-      addButton(ctx.toolbarEl, "全部收起", () => grid?.collapseAllRows());
-
-      mountGrid();
-      return {
-        setTheme: (next) => {
-          theme = next;
-          grid?.setTheme(next);
-        },
-        getGrid: () => grid,
-        destroy: () => grid?.destroy(),
       };
     },
   },
@@ -1863,92 +1327,6 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
   },
 
   {
-    id: "undo-flash-menu",
-    category: "interaction",
-    title: "撤销重做 (Ctrl+Z/Y) · 变更闪烁 · 右键菜单",
-    badge: "历史与菜单",
-    summary: "每次修改自动记录精确反向补丁并亮起右上角脏角标；支持快捷键撤销至初值自动熄灭角标、单元格变更闪烁及可定制右键菜单。",
-    tips: ["点击「修改前两行触发闪烁」观察蓝色闪烁与脏角标", "用 Ctrl+Z/Y 或工具栏按钮撤销/重做", "在任意单元格点击鼠标右键弹出含自定义项的上下文菜单"],
-    code: `createGrid(el, {
-  undoRedo: { enabled: true, maxHistory: 100, showDirtyIndicator: true },
-  flashChanges: { enabled: true, durationMs: 550 },
-  contextMenu: {
-    items: (ctx, defaultItems) => [
-      ...defaultItems,
-      { type: "separator" },
-      { label: "⭐ 标为重点人才", action: (c) => updateRow(c.rowKey, ...) },
-    ],
-  },
-});`,
-    mount(ctx) {
-      let theme = ctx.theme;
-      const rows = buildPersonRows(20);
-      const t0 = performance.now();
-      const grid = createGrid<PersonProfileRow>(ctx.stageEl, {
-        columns: [
-          { type: "seq", title: "#", fixed: "left" },
-          { field: "employeeNo", title: "工号", width: 112, fixed: "left" },
-          { field: "fullName", title: "姓名", width: 110 },
-          { field: "department", title: "所属部门", width: 200 },
-          { field: "monthlySalary", title: "月薪", width: 120, align: "right" },
-          { field: "bio", title: "个人简介（右键可唤出菜单）", minWidth: 220, flex: 1 },
-        ],
-        data: rows,
-        rowKey: "id",
-        rowHeight: 44,
-        theme,
-        stripe: true,
-        undoRedo: { enabled: true, showDirtyIndicator: true },
-        flashChanges: true,
-        contextMenu: {
-          items: (_c, defaults) => [
-            ...defaults,
-            { type: "separator" },
-            {
-              id: "demo-star",
-              label: "⭐ 月薪加薪 ¥1,000 (自定义菜单项)",
-              action: (menuCtx) => {
-                if (menuCtx.rowKey !== null && menuCtx.row) {
-                  grid.updateRow(menuCtx.rowKey, { monthlySalary: menuCtx.row.monthlySalary + 1000 });
-                  ctx.log(`右键自定义菜单 -> ${menuCtx.row.employeeNo} 月薪 +1,000`);
-                }
-              },
-            },
-          ],
-        },
-      });
-      ctx.updateMetrics({ rows: rows.length, cols: 6, initMs: Math.round((performance.now() - t0) * 10) / 10 });
-
-      const undoBtn = addButton(ctx.toolbarEl, "撤销 (0)", () => grid.undo());
-      const redoBtn = addButton(ctx.toolbarEl, "重做 (0)", () => grid.redo());
-      grid.on("history-change", (snap) => {
-        undoBtn.textContent = `撤销 (${snap.undoCount})`;
-        redoBtn.textContent = `重做 (${snap.redoCount})`;
-      });
-      addButton(ctx.toolbarEl, "修改第 1~2 行触发闪烁", () => {
-        const r0 = grid.getData()[0];
-        const r1 = grid.getData()[1];
-        if (r0) grid.updateRow(r0.id, { fullName: `${r0.fullName}*`, monthlySalary: r0.monthlySalary + 888 });
-        if (r1) grid.updateRow(r1.id, { monthlySalary: r1.monthlySalary + 666 });
-        ctx.log("已改值并入撤销栈（观察右上角脏角标与闪烁动画）");
-      });
-      addButton(ctx.toolbarEl, "手动闪烁前两格", () => {
-        const r0 = grid.getData()[0];
-        if (r0) grid.flashCells([{ rowKey: r0.id, colId: "employeeNo" }, { rowKey: r0.id, colId: "monthlySalary" }]);
-      });
-
-      return {
-        setTheme: (next) => {
-          theme = next;
-          grid.setTheme(next);
-        },
-        getGrid: () => grid,
-        destroy: () => grid.destroy(),
-      };
-    },
-  },
-
-  {
     id: "range-clipboard",
     category: "interaction",
     title: "Excel 区域框选 · 自定义复制粘贴 · 状态栏",
@@ -2067,311 +1445,9 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
     },
   },
 
-  {
-    id: "sort-filter-search",
-    category: "interaction",
-    title: "图标排序 · 4 种列头筛选 · 不卡顿查找替换 (Ctrl+F)",
-    badge: "检索与过滤",
-    summary: "只有点击右侧排序或漏斗图标时才触发排序和筛选（点标题文字不误触）；支持文本、多选、数字区间和自定义规则筛选，以及 5 万行分片查找替换。",
-    tips: ["点击表头右侧 ↕ 排序图标（按 Shift 可多列排序）", "点击漏斗图标体验文本/枚举多选/数值范围筛选", "按 Ctrl+F 或点「打开查找条」对 5,000 行异步检索与批量替换"],
-    code: `columns: [
-  { field: "fullName", title: "文本筛选", filter: true, sortable: true },
-  { field: "department", title: "枚举多选", filter: { type: "select" } },
-  { field: "monthlySalary", title: "数值区间", filter: { type: "number" }, sortable: true },
-  { field: "city", title: "自定义谓词", filter: { type: "text", predicate: ... } },
-];`,
-    mount(ctx) {
-      let theme = ctx.theme;
-      const rows = buildPersonRows(5000);
-      const t0 = performance.now();
-
-      const grid = createGrid<PersonProfileRow>(ctx.stageEl, {
-        columns: [
-          { type: "seq", title: "#", fixed: "left" },
-          { field: "employeeNo", title: "工号 (文本筛选)", width: 140, fixed: "left", filter: true, sortable: true },
-          { field: "fullName", title: "姓名 (文本筛选)", width: 130, filter: { type: "text" }, sortable: true },
-          { field: "department", title: "部门 (自动采集多选)", width: 200, filter: { type: "select" }, sortable: true },
-          {
-            field: "monthlySalary",
-            title: "月薪 (数值区间)",
-            width: 150,
-            align: "right",
-            filter: { type: "number" },
-            sortable: true,
-          },
-          {
-            field: "city",
-            title: "城市 (自定义谓词)",
-            width: 140,
-            filter: {
-              type: "text",
-              placeholder: "只匹配包含关键字城市",
-              predicate: (row, val) => !val.text || row.city.includes(val.text.trim()),
-            },
-          },
-          { field: "bio", title: "工作摘要（可 Ctrl+F 替换）", minWidth: 220, flex: 1 },
-        ],
-        data: rows,
-        rowKey: "id",
-        rowHeight: 42,
-        theme,
-        stripe: true,
-        search: true,
-        undoRedo: true,
-        showSummary: true,
-      });
-      grid.on("sort-change", ({ sorts }) => {
-        ctx.log(`sort-change -> ${sorts.map((s) => `${s.colId}:${s.order}`).join(", ") || "无排序"}`);
-      });
-      grid.on("filter-change", ({ filters }) => {
-        ctx.log(`filter-change -> 生效列数 ${Object.keys(filters).length}`);
-      });
-      ctx.updateMetrics({ rows: rows.length, cols: 7, initMs: Math.round((performance.now() - t0) * 10) / 10 });
-
-      addButton(ctx.toolbarEl, "打开查找替换 (Ctrl+F)", () => grid.openSearch("张伟"));
-      addButton(ctx.toolbarEl, "快捷筛选月薪 ≥ 25000", () => {
-        grid.setFilter("monthlySalary", { type: "number", min: 25000 });
-        ctx.log("setFilter(monthlySalary >= 25000)");
-      });
-      addButton(ctx.toolbarEl, "清空全部筛选", () => {
-        grid.clearFilters();
-        ctx.log("clearFilters()");
-      });
-
-      return {
-        setTheme: (next) => {
-          theme = next;
-          grid.setTheme(next);
-        },
-        getGrid: () => grid,
-        destroy: () => grid.destroy(),
-      };
-    },
-  },
-
-  {
-    id: "focus-expand-sticky",
-    category: "interaction",
-    title: "自适应高整页吸顶 (stickyHeader) · 隐藏表头 · 窄列放大",
-    badge: "吸顶与无表头",
-    summary: "表格不设固定高度 (`height: 'auto'`)，随行数/换行/行高拖拽自动撑大，外层容器滚动时表头与横滚条自动粘性贴边；同时支持 `showHeader: false` 动态隐藏表头与点击窄列原地放大。",
-    tips: [
-      "不设置固定像素高度（height: 'auto'），追加行或行高自适应时表格整体自然撑高、无内层竖滚条",
-      "向下滚动外层虚线容器验证表头自动吸顶且横向滚动条吸底停靠",
-      "支持一键切换隐藏/显示表头（grid.setShowHeader）及切换定高模式对比",
-    ],
-    code: `createGrid(mountEl, {
-  height: "auto", // 不指定固定高度，随数据/动态行高自动撑大
-  showHeader: true, // 可传 false 或 grid.setShowHeader(false) 隐藏表头
-  focusExpand: { minWidth: 320 },
-  rowResizable: true,
-  stickyHeader: { scrollContainer: outerScrollEl, rememberScrollKey: "demo-sticky" },
-});`,
-    mount(ctx) {
-      let theme = ctx.theme;
-      let showHeader = true;
-      let autoHeight = true;
-      let rows = buildPersonRows(24);
-
-      const outerHost = document.createElement("div");
-      outerHost.className = "gal-sticky-host";
-      const hint = document.createElement("div");
-      hint.className = "gal-sticky-banner";
-      hint.textContent = "外层滚动容器（height: 'auto' + stickyHeader）：表格高度随内容自动撑大，滚动外层即可见表头吸顶与横滚条吸底。";
-      const gridMount = document.createElement("div");
-      outerHost.append(hint, gridMount);
-      ctx.stageEl.appendChild(outerHost);
-
-      const t0 = performance.now();
-      const grid = createGrid<PersonProfileRow>(gridMount, {
-        columns: [
-          { type: "seq", title: "#", fixed: "left" },
-          { field: "employeeNo", title: "工号", width: 110, fixed: "left" },
-          {
-            field: "fullName",
-            fields: ["fullName", "seniorityBand", "city"],
-            title: "窄列可编辑 (点击输入框放大)",
-            width: 140,
-            cellRenderer: inlineIdentityRenderer,
-          },
-          { field: "bio", title: "只读长简介 (点击原地放大查看与复制)", width: 160, focusExpand: { minWidth: 340 } },
-          { field: "department", title: "所属部门", width: 180 },
-          { field: "email", title: "邮箱", width: 200 },
-          { field: "city", title: "常驻地", width: 120 },
-          { field: "workMode", title: "办公模式", width: 140 },
-          { field: "monthlySalary", title: "月薪", width: 130, fixed: "right" },
-        ],
-        data: rows,
-        rowKey: "id",
-        height: "auto",
-        showHeader,
-        rowHeight: 64,
-        theme,
-        stripe: true,
-        focusExpand: { minWidth: 300 },
-        rowResizable: true,
-        stickyHeader: {
-          offsetTop: 0,
-          offsetBottom: 0,
-          scrollContainer: outerHost,
-          rememberScrollKey: "gal-sticky-demo",
-        },
-      });
-      grid.on("row-resize", ({ rowKey, height }) => {
-        ctx.log(`row-resize -> #${String(rowKey)} 行高调整为 ${height}px（容器同步自适应撑大）`);
-      });
-      ctx.updateMetrics({ rows: rows.length, cols: 9, initMs: Math.round((performance.now() - t0) * 10) / 10 });
-
-      addButton(ctx.toolbarEl, "外层滚动至中部 (验证吸顶)", () => {
-        outerHost.scrollTo({ top: 320, behavior: "smooth" });
-        ctx.log("外层容器滚动至 320px -> 表头与吸底滚动条已锁定可视区边界");
-      }, { primary: true });
-      addButton(ctx.toolbarEl, "隐藏 / 显示表头", () => {
-        showHeader = !showHeader;
-        grid.setShowHeader(showHeader);
-        ctx.log(`showHeader 已切换为：${showHeader}`);
-      });
-      addButton(ctx.toolbarEl, "切换 height: auto / 420px", () => {
-        autoHeight = !autoHeight;
-        grid.setHeight(autoHeight ? "auto" : 420);
-        ctx.log(`height 已切换为：${autoHeight ? '"auto"（随内容撑大）' : "420px（定高内滚）"}`);
-      });
-      addButton(ctx.toolbarEl, "+ 追加 15 行 (自动撑高)", () => {
-        const extra = buildPersonRows(15).map((r, i) => ({
-          ...r,
-          id: 9000 + rows.length + i,
-          employeeNo: `EMP${9000 + rows.length + i}`,
-        }));
-        rows = [...rows, ...extra];
-        grid.applyTransaction({ add: extra });
-        ctx.updateMetrics({ rows: rows.length });
-        ctx.log(`已追加 15 行（共 ${rows.length} 行），外层滚动高度自动增长`);
-      });
-      addButton(ctx.toolbarEl, "回到顶部", () => {
-        outerHost.scrollTo({ top: 0, behavior: "smooth" });
-      });
-
-      return {
-        setTheme: (next) => {
-          theme = next;
-          grid.setTheme(next);
-        },
-        getGrid: () => grid,
-        destroy: () => grid.destroy(),
-      };
-    },
-  },
-
   // =========================================================================
   // 4. 主题 · 弹框 · 组件库 · 插件
   // =========================================================================
-  {
-    id: "theme-density-i18n",
-    category: "ecosystem",
-    title: "主题 Token · 密度 · 国际化 · 空态 & Loading",
-    badge: "外观与国际化",
-    summary: "展示明暗主题、三档布局密度（`compact`/`default`/`comfortable`）、CSS 变量 `themeTokens`、中英 `locale` 切换、内置 `loading` 遮罩与自定义 `emptyRenderer`。",
-    tips: ["切换主题 Token 颜色与圆角即时生效", "切为 English 后打开任意列筛选弹窗查看全套英文国际化文案", "点击「切换空态」体验自定义 emptyRenderer 与筛选空态区分"],
-    code: `grid.setDensity("compact");
-grid.setThemeTokens({ primaryColor: "#0d9488", radius: 10 });
-grid.setLocale(EN_US_LOCALE);
-grid.setLoading(true);`,
-    mount(ctx) {
-      let theme = ctx.theme;
-      let isEmpty = false;
-      const rows = buildPersonRows(20);
-      const t0 = performance.now();
-
-      const grid = createGrid<PersonProfileRow>(ctx.stageEl, {
-        columns: [
-          { type: "seq", title: "#", fixed: "left" },
-          { field: "employeeNo", title: "工号", width: 120, fixed: "left", filter: true, sortable: true },
-          { field: "fullName", title: "姓名", width: 110, filter: true },
-          { field: "department", title: "所属部门", width: 200, filter: { type: "select" } },
-          { field: "monthlySalary", title: "月薪", width: 130, align: "right", filter: { type: "number" } },
-          { field: "bio", title: "简介", minWidth: 200, flex: 1 },
-        ],
-        data: rows,
-        rowKey: "id",
-        rowHeight: 42,
-        theme,
-        stripe: true,
-        statusBar: true,
-        emptyRenderer: {
-          mount(el, { filtered }) {
-            el.innerHTML = `<div style="text-align:center;line-height:1.7;"><strong>${
-              filtered ? "自定义筛选空状态 (filtered=true)" : "自定义 emptyRenderer：暂无人员记录"
-            }</strong><div style="font-size:12px;opacity:.75;">支持任意自定义插图、操作按钮或重置引导</div></div>`;
-          },
-        },
-      });
-      ctx.updateMetrics({ rows: rows.length, cols: 6, initMs: Math.round((performance.now() - t0) * 10) / 10 });
-
-      addSelect(
-        ctx.toolbarEl,
-        "密度",
-        [
-          { label: "default (标准)", value: "default" },
-          { label: "compact (紧凑)", value: "compact" },
-          { label: "comfortable (舒适)", value: "comfortable" },
-        ],
-        "default",
-        (v) => {
-          grid.setDensity(v as GridDensity);
-          ctx.log(`setDensity("${v}")`);
-        },
-      );
-      addSelect(
-        ctx.toolbarEl,
-        "Theme Token",
-        [
-          { label: "默认蓝", value: "default" },
-          { label: "翡翠绿 #0d9488", value: "emerald" },
-          { label: "商务紫 #7c3aed", value: "violet" },
-          { label: "暖阳橙 #d97706", value: "amber" },
-        ],
-        "default",
-        (v) => {
-          grid.setThemeTokens(TOKEN_PRESETS[v] ?? null);
-          ctx.log(`setThemeTokens(${v})`);
-        },
-      );
-      addSelect(
-        ctx.toolbarEl,
-        "语言包",
-        [
-          { label: "简体中文", value: "zh" },
-          { label: "English (EN_US)", value: "en" },
-        ],
-        "zh",
-        (v) => {
-          grid.setLocale(v === "en" ? EN_US_LOCALE : ZH_CN_LOCALE);
-          ctx.log(`setLocale(${v === "en" ? "EN_US_LOCALE" : "ZH_CN_LOCALE"})`);
-        },
-      );
-      addButton(ctx.toolbarEl, "Loading 遮罩", () => {
-        grid.setLoading(true);
-        ctx.log("setLoading(true)");
-        window.setTimeout(() => grid.setLoading(false), 800);
-      });
-      const emptyBtn = addButton(ctx.toolbarEl, "切换空态", () => {
-        isEmpty = !isEmpty;
-        grid.setData(isEmpty ? [] : rows);
-        emptyBtn.textContent = isEmpty ? "恢复数据" : "切换空态";
-        ctx.log(isEmpty ? "setData([]) -> 展示自定义 emptyRenderer" : "恢复示例数据");
-      });
-
-      return {
-        setTheme: (next) => {
-          theme = next;
-          grid.setTheme(next);
-        },
-        getGrid: () => grid,
-        destroy: () => grid.destroy(),
-      };
-    },
-  },
-
   {
     id: "modal-interop",
     category: "ecosystem",
@@ -2666,4 +1742,22 @@ grid
       };
     },
   },
+];
+
+const BASE_DEMO_BY_ID = new Map<string, ShowcaseDemo>(BASE_SHOWCASE_DEMOS.map((d) => [d.id, d]));
+
+export const SHOWCASE_DEMOS: readonly ShowcaseDemo[] = [
+  BASE_DEMO_BY_ID.get("perf-50k")!,
+  ...NATIVE_CORE_SPLIT_DEMOS,
+  BASE_DEMO_BY_ID.get("overflow-tooltip")!,
+  ...NATIVE_STRUCTURE_SPLIT_DEMOS,
+  BASE_DEMO_BY_ID.get("grouping")!,
+  BASE_DEMO_BY_ID.get("span-merge")!,
+  BASE_DEMO_BY_ID.get("click-to-edit")!,
+  BASE_DEMO_BY_ID.get("editing-validation")!,
+  BASE_DEMO_BY_ID.get("range-clipboard")!,
+  ...NATIVE_INTERACTION_SPLIT_DEMOS,
+  BASE_DEMO_BY_ID.get("modal-interop")!,
+  BASE_DEMO_BY_ID.get("plugins")!,
+  ...NATIVE_ECOSYSTEM_SPLIT_DEMOS,
 ];

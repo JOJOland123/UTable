@@ -35,6 +35,7 @@ interface PooledCellSlot<Row> {
   lastExpanded: boolean | null;
   lastSpanHidden: boolean;
   lastSelectorType: "checkbox" | "radio" | "expand" | "drag" | null;
+  lastSelectorDisabled: boolean;
   treePrefixEl: HTMLSpanElement | null;
   treeToggleBtn: HTMLButtonElement | null;
   treeSpacerEl: HTMLSpanElement | null;
@@ -201,6 +202,7 @@ export class CellPool<Row = Record<string, unknown>> {
       lastExpanded: null,
       lastSpanHidden: false,
       lastSelectorType: null,
+      lastSelectorDisabled: false,
       treePrefixEl: null,
       treeToggleBtn: null,
       treeSpacerEl: null,
@@ -761,6 +763,7 @@ export class CellPool<Row = Record<string, unknown>> {
         slot.selectorLabel = label;
         slot.selectorInput = input;
         slot.lastSelectorType = selectorType;
+        slot.lastSelectorDisabled = false;
         slot.el.appendChild(label);
       }
 
@@ -770,6 +773,10 @@ export class CellPool<Row = Record<string, unknown>> {
           ? bridge.isRowSelected(rowKey)
           : bridge.getRadioRowKey() === rowKey;
       if (slot.selectorInput.disabled !== disabled) slot.selectorInput.disabled = disabled;
+      if (slot.lastSelectorDisabled !== disabled) {
+        slot.selectorLabel.classList.toggle("is-disabled", disabled);
+        slot.lastSelectorDisabled = disabled;
+      }
       if (slot.selectorInput.checked !== checked) slot.selectorInput.checked = checked;
 
       const renderer = col.def.cellRenderer;
