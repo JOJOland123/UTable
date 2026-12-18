@@ -21,7 +21,10 @@ export class ErrorTooltipController {
   private readonly getPopupLayerOptions?: () => PopupLayerOptions;
   private tooltipEl: HTMLDivElement | null = null;
   private activeAnchor: HTMLElement | null = null;
+  private activeTarget: HTMLElement | null = null;
   private activeMsg = "";
+  private pinnedByApi = false;
+  private outsideListenerAttached = false;
   private destroyed = false;
 
   constructor(options: ErrorTooltipControllerOptions) {
@@ -61,18 +64,44 @@ export class ErrorTooltipController {
     return msg ? matched : null;
   }
 
-  private showFor(target: HTMLElement): void {
-    const msg = target.dataset.errorMsg ?? "";
+  private attachOutsideListener(): void {
+    if (this.outsideListenerAttached) return;
+    document.addEventListener("pointerdown", this.handleDocumentPointerDown, true);
+    this.outsideListenerAttached = true;
+  }
+
+  private detachOutsideListener(): void {
+    if (!this.outsideListenerAttached) return;
+    document.removeEventListener("pointerdown", this.handleDocumentPointerDown, true);
+    this.outsideListenerAttached = false;
+  }
+
+  private readonly handleDocumentPointerDown = (event: PointerEvent): void => {
+    if (!this.pinnedByApi || !this.activeAnchor) return;
+    const raw = event.target;
+    if (raw instanceof Node && this.activeAnchor.contains(raw)) return;
+    this.hide();
+  };
+
+  private showFor(target: HTMLElement, explicitMsg?: string): void {
+    const msg = explicitMsg ?? target.dataset.errorMsg ?? "";
     if (!msg) {
       this.hide();
       return;
     }
 
     const anchor = target.closest<HTMLElement>(".ut-cell, .ut-span-cell") ?? target;
-    if (anchor === this.activeAnchor && msg === this.activeMsg && this.tooltipEl && !this.tooltipEl.hidden) {
+    if (
+      this.activeTarget === target &&
+      anchor === this.activeAnchor &&
+      msg === this.activeMsg &&
+      this.tooltipEl &&
+      !this.tooltipEl.hidden
+    ) {
       return;
     }
 
+    this.activeTarget = target;
     this.activeAnchor = anchor;
     this.activeMsg = msg;
     const tip = this.ensureMounted();
@@ -108,6 +137,8 @@ export class ErrorTooltipController {
       if (this.activeAnchor) this.hide();
       return;
     }
+    this.pinnedByApi = false;
+    this.detachOutsideListener();
     this.showFor(target);
   };
 
@@ -115,6 +146,8 @@ export class ErrorTooltipController {
     if (!this.activeAnchor) return;
     const nextTarget = this.findErrorTarget(event.relatedTarget);
     if (nextTarget) {
+      this.pinnedByApi = false;
+      this.detachOutsideListener();
       this.showFor(nextTarget);
       return;
     }
@@ -124,7 +157,11 @@ export class ErrorTooltipController {
   private readonly handleFocusIn = (event: FocusEvent): void => {
     if (this.destroyed) return;
     const target = this.findErrorTarget(event.target);
-    if (target) this.showFor(target);
+    if (target) {
+      this.pinnedByApi = false;
+      this.detachOutsideListener();
+      this.showFor(target);
+    }
   };
 
   private readonly handleFocusOut = (event: FocusEvent): void => {
@@ -133,8 +170,42 @@ export class ErrorTooltipController {
     if (!next) this.hide();
   };
 
+  /** 编程式为指定错误节点弹出提示气泡（点击错误格之外区域、滚动、清错或修改消红后自动关闭） */
+  showForElement(target: HTMLElement, fallbackMsg?: string): void {
+    if (this.destroyed || !this.bodyEl.contains(target)) return;
+    const msg = target.dataset.errorMsg || fallbackMsg || "";
+    if (!msg) {
+      this.hide();
+      return;
+    }
+    this.showFor(target, msg);
+    this.pinnedByApi = true;
+    this.attachOutsideListener();
+  }
+
+  /** 渲染刷新后校验当前激活锚点是否仍有效，若报错已清除则立即收起气泡 */
+  syncActiveAnchor(): void {
+    if (!this.activeAnchor || !this.activeTarget) return;
+    if (!this.bodyEl.contains(this.activeAnchor)) {
+      this.hide();
+      return;
+    }
+    const msg = this.activeTarget.dataset.errorMsg || this.activeAnchor.dataset.errorMsg || "";
+    if (!msg) {
+      this.hide();
+      return;
+    }
+    if (this.tooltipEl && !this.tooltipEl.hidden && msg !== this.activeMsg) {
+      this.activeMsg = msg;
+      this.tooltipEl.textContent = msg;
+    }
+  }
+
   /** 主动隐藏错误气泡（滚动或数据变更时调用） */
   hide(): void {
+    this.pinnedByApi = false;
+    this.detachOutsideListener();
+    this.activeTarget = null;
     this.activeAnchor = null;
     this.activeMsg = "";
     if (this.tooltipEl) {
@@ -146,12 +217,15 @@ export class ErrorTooltipController {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.pinnedByApi = false;
+    this.detachOutsideListener();
     this.bodyEl.removeEventListener("pointerover", this.handlePointerOver);
     this.bodyEl.removeEventListener("pointerout", this.handlePointerOut);
     this.bodyEl.removeEventListener("focusin", this.handleFocusIn);
     this.bodyEl.removeEventListener("focusout", this.handleFocusOut);
     this.tooltipEl?.remove();
     this.tooltipEl = null;
+    this.activeTarget = null;
     this.activeAnchor = null;
     this.activeMsg = "";
   }

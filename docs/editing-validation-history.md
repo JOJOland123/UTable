@@ -58,7 +58,7 @@ grid.revertData();
 
 ## 3. 全表字段级校验与自动清除报错 (`rowSchema`)
 
-支持同步/异步校验函数与 Zod 风格 `{ safeParseAsync }` 校验器：哪怕错误行远在可视区域外（比如第 49,000 行），调用 `validate()` 也能全部检出并自动滚动定位到首个报错单元格；修改该字段后会自动清除红框提示，错误原因通过轻量化 `.ut-error-tooltip` 气泡即时展示。
+支持同步/异步校验函数与 Zod 风格 `{ safeParseAsync }` 校验器：哪怕错误行远在可视区域外（比如第 49,000 行），调用 `validate()` 也能全部检出并自动滚动定位到首个报错单元格；开启 `showErrorTooltip: true`（或传 `validate(undefined, { scrollToError: true, showTooltip: true })`）时还会直接在首个报错单元格弹出红底错误提示气泡；修改该字段、滚动或点击报错格外部后气泡自动收起，错误原因也可随时悬停 `.ut-error-tooltip` 查看。
 
 ```ts
 // 方式 A：函数式同步/异步校验
@@ -85,8 +85,11 @@ const grid = createGrid(container, {
 
 ```ts
 const handleSave = async () => {
-  const errors = await tableApi.validate(undefined, { scrollToError: true });
-  if (errors) return; // 已自动滚动至首个报错格并展示高亮
+  const errors = await tableApi.validate(undefined, {
+    scrollToError: true,
+    showTooltip: true, // 或在 useTable 配置 showErrorTooltip: true
+  });
+  if (errors) return; // 已自动滚动至首个报错格并弹出首个错误气泡
 
   const { insertRecords, updateRecords, removeRecords } = tableApi.getRecordset();
   await submitOrderChanges({ insertRecords, updateRecords, removeRecords });

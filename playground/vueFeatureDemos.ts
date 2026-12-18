@@ -1040,7 +1040,7 @@ const VueFocusExpandScene = defineComponent({
       columns: [
         { type: "seq", title: "#", fixed: "left" },
         { field: "employeeNo", title: "工号", width: 110, fixed: "left" },
-        { field: "fullName", title: "窄列可编辑 (聚焦放大)", width: 130, slots: { default: "nameEdit" } },
+        { field: "fullName", title: "窄列可编辑 (聚焦放大)", width: 130, editIcon: true, slots: { default: "nameEdit" } },
         { field: "bio", title: "窄列只读文本 (点击放大)", width: 160, focusExpand: { minWidth: 380 } },
         { field: "department", title: "所属部门", width: 190 },
         { field: "email", title: "邮箱", width: 200 },

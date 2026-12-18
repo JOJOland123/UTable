@@ -336,7 +336,7 @@ export class UTableApi<Row = Record<string, unknown>> {
   /** 触发全表或指定行字段校验 */
   async validate(
     rowKeys?: RowKey[],
-    options?: { scrollToError?: boolean },
+    options?: { scrollToError?: boolean; showTooltip?: boolean },
   ): Promise<ValidationErrorMap | null> {
     if (!this.grid) return null;
     return this.grid.validate(rowKeys, options);
@@ -345,6 +345,12 @@ export class UTableApi<Row = Record<string, unknown>> {
   /** 清除校验错误 */
   clearValidation(rowKeys?: RowKey[]): void {
     this.grid?.clearValidation(rowKeys);
+  }
+
+  /** 动态开关校验失败后自动弹出首个错误提示气泡 */
+  setShowErrorTooltip(show: boolean): void {
+    this.setState({ showErrorTooltip: show });
+    this.grid?.setShowErrorTooltip(show);
   }
 
   /** 读取当前校验错误映射 */

@@ -601,4 +601,46 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
       host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="seq"]')?.classList.contains("is-fixed-left"),
     ).toBe(false);
   });
+
+  it("supports showErrorTooltip prop and tableApi.setShowErrorTooltip in Vue useTable", async () => {
+    const showErrorTooltipRef = ref(true);
+    const [Table, tableApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      columns: [
+        { field: "name", title: "姓名", width: 120 },
+        { field: "role", title: "角色", width: 120 },
+      ],
+      data: [{ id: 1, name: "", role: "研发" }],
+      rowSchema: (row) => (row.name.trim() ? null : { name: "请输入姓名" }),
+    });
+
+    mountVue(() =>
+      createApp({
+        render: () =>
+          h(Table, {
+            showErrorTooltip: showErrorTooltipRef.value,
+          }),
+      }),
+    );
+    await nextTick();
+    await nextTick();
+
+    await tableApi.validate();
+    const tipEl = document.querySelector<HTMLElement>(".ut-error-tooltip");
+    expect(tipEl?.hidden).toBe(false);
+    expect(tipEl?.textContent).toBe("请输入姓名");
+
+    // 响应式 prop 关闭时自动隐藏，并阻止后续 validate 弹窗
+    showErrorTooltipRef.value = false;
+    await nextTick();
+    expect(tipEl?.hidden).toBe(true);
+    await tableApi.validate();
+    expect(tipEl?.hidden).toBe(true);
+
+    // 通过 tableApi.setShowErrorTooltip 重新启用
+    tableApi.setShowErrorTooltip(true);
+    await tableApi.validate();
+    expect(tipEl?.hidden).toBe(false);
+    expect(tipEl?.textContent).toBe("请输入姓名");
+  });
 });

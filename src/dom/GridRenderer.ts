@@ -176,6 +176,7 @@ export function createGrid<Row = Record<string, unknown>>(
   let currentShowOverflow: OverflowMode | undefined = options.showOverflow;
   let currentShowHeaderOverflow: OverflowMode | undefined = options.showHeaderOverflow;
   let showHeaderEnabled = options.showHeader !== false;
+  let showErrorTooltipEnabled = Boolean(options.showErrorTooltip);
   let loadingEnabled = Boolean(options.loading);
   let stripeEnabled = Boolean(options.stripe);
   let borderMode: "full" | "inner" | "outer" | "none" = options.border ?? "full";
@@ -766,6 +767,39 @@ export function createGrid<Row = Record<string, unknown>>(
     selectionVersion += 1;
   };
 
+  const findCellErrorElement = (
+    rowKey: RowKey,
+    colId: string | null,
+    field: string,
+  ): HTMLElement | null => {
+    const renderIdx = rowIndexMap.get(rowKey);
+    if (renderIdx === undefined) return null;
+    let cellEl: HTMLElement | null = colId
+      ? (spanLayerRenderer?.getCellElement(renderIdx, colId) ?? null)
+      : null;
+    if (!cellEl) {
+      const rowEl = bodyEl.querySelector<HTMLElement>(`.ut-row[data-row-index="${renderIdx}"]`);
+      if (!rowEl) return null;
+      const cells = rowEl.querySelectorAll<HTMLElement>(".ut-cell");
+      for (let i = 0; i < cells.length; i++) {
+        const candidate = cells[i]!;
+        if (colId ? candidate.dataset.colId === colId : candidate.classList.contains("is-invalid")) {
+          cellEl = candidate;
+          break;
+        }
+      }
+    }
+    if (!cellEl) return null;
+    if (field) {
+      const fieldEls = cellEl.querySelectorAll<HTMLElement>("[data-field]");
+      for (let i = 0; i < fieldEls.length; i++) {
+        const fe = fieldEls[i]!;
+        if (fe.dataset.field === field && fe.dataset.errorMsg) return fe;
+      }
+    }
+    return cellEl;
+  };
+
   const emitValidationChange = (): void => {
     emit("validation-change", {
       errors: validationModel.getErrorMap(),
@@ -923,6 +957,7 @@ export function createGrid<Row = Record<string, unknown>>(
     setThemeTokens: (tokens) => instance.setThemeTokens(tokens),
     setHeight: (height) => instance.setHeight(height),
     setShowHeader: (show) => instance.setShowHeader(show),
+    setShowErrorTooltip: (show) => instance.setShowErrorTooltip(show),
     setEditIcon: (editIcon) => instance.setEditIcon(editIcon),
     setColumnDefaults: (defaults) => instance.setColumnDefaults(defaults),
     setShowOverflow: (mode) => instance.setShowOverflow(mode),
@@ -1773,6 +1808,7 @@ export function createGrid<Row = Record<string, unknown>>(
     });
 
     syncEmptyState(getRenderCount() === 0);
+    errorTooltipController.syncActiveAnchor();
 
     if (
       virtualEngine.isDynamicHeight &&
@@ -2800,7 +2836,7 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     async validate(
       rowKeys?: RowKey[],
-      validateOpts?: { scrollToError?: boolean },
+      validateOpts?: { scrollToError?: boolean; showTooltip?: boolean },
     ): Promise<ValidationErrorMap | null> {
       const result = await validationModel.validateRows(
         displayRows,
@@ -2822,14 +2858,30 @@ export function createGrid<Row = Record<string, unknown>>(
         emitValidationChange();
       }
 
-      if (validateOpts?.scrollToError && result.errors) {
+      if (!result.errors) {
+        errorTooltipController.hide();
+        return null;
+      }
+
+      const shouldScroll = Boolean(validateOpts?.scrollToError);
+      const shouldShowTooltip = validateOpts?.showTooltip ?? showErrorTooltipEnabled;
+      if (shouldScroll || shouldShowTooltip) {
         const loc = validationModel.findFirstError(
           displayRows,
           getRowKey,
           columnModel.getDisplayColumns(),
+          rowKeys,
         );
         if (loc) {
-          instance.scrollToCell(loc.rowKey, loc.colId ?? undefined);
+          if (shouldScroll) {
+            instance.scrollToCell(loc.rowKey, loc.colId ?? undefined);
+          }
+          if (shouldShowTooltip) {
+            const targetEl = findCellErrorElement(loc.rowKey, loc.colId, loc.field);
+            if (targetEl) {
+              errorTooltipController.showForElement(targetEl, loc.message);
+            }
+          }
         }
       }
 
@@ -2848,6 +2900,10 @@ export function createGrid<Row = Record<string, unknown>>(
       forceRender = true;
       renderSync();
       emitValidationChange();
+    },
+    setShowErrorTooltip(show: boolean): void {
+      showErrorTooltipEnabled = show;
+      if (!show) errorTooltipController.hide();
     },
     getValidationErrors(): ValidationErrorMap {
       return validationModel.getErrorMap();

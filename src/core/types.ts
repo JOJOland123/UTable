@@ -1099,6 +1099,8 @@ export interface GridOptions<Row = Record<string, unknown>> {
   tree?: TreeConfig<Row>;
   /** 全表字段级校验（兼容 Zod / 自定义验证函数） */
   rowSchema?: RowValidator<Row>;
+  /** 校验失败后是否自动在首个报错单元格上弹出错误提示气泡（默认 false；可被 validate() 的 showTooltip 覆盖） */
+  showErrorTooltip?: boolean;
   /** 底部聚合状态栏配置 */
   statusBar?: boolean | StatusBarConfig;
   /** 撤销重做栈与脏单元格标记配置 */
@@ -1240,18 +1242,20 @@ export interface GridInstance<Row = Record<string, unknown>> {
   /**
    * 对全表或指定行执行字段级校验。
    * @param rowKeys 需要校验的行主键列表，不传则校验全量数据
-   * @param options 校验附加行为（如是否自动滚动定位首个报错格）
+   * @param options 校验附加行为（如是否自动滚动定位首个报错格、是否自动弹出首个错误提示气泡）
    * @returns 校验失败时返回错误映射，全部通过返回 null
    */
   validate(
     rowKeys?: RowKey[],
-    options?: { scrollToError?: boolean },
+    options?: { scrollToError?: boolean; showTooltip?: boolean },
   ): Promise<ValidationErrorMap | null>;
   /**
    * 清除指定行或全部行的校验错误状态。
    * @param rowKeys 需要清理的行主键列表，不传则清空整表
    */
   clearValidation(rowKeys?: RowKey[]): void;
+  /** 动态控制校验失败后是否自动弹出首个错误提示气泡 */
+  setShowErrorTooltip(show: boolean): void;
   /** 获取当前字段级校验错误映射 */
   getValidationErrors(): ValidationErrorMap;
   /**

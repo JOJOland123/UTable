@@ -1858,4 +1858,77 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     // 单列显式设置仍不受影响
     expect(salaryHeader.classList.contains("is-align-right")).toBe(true);
   });
+
+  it("auto-shows first validation error tooltip after validate() when showErrorTooltip or validate showTooltip is enabled", async () => {
+    const container = createContainer();
+    const grid = createGrid<Employee>(container, {
+      columns: [
+        { field: "name", title: "姓名", width: 120 },
+        { field: "salary", title: "月薪", width: 120 },
+      ],
+      data: [
+        { id: 1, name: "张伟", dept: "研发", salary: 8000 },
+        { id: 2, name: "", dept: "研发", salary: 2000 },
+      ],
+      rowKey: "id",
+      showErrorTooltip: true,
+      rowSchema: (row) => {
+        const errs: Record<string, string> = {};
+        if (!row.name.trim()) errs.name = "姓名不能为空";
+        if (row.salary < 5000) errs.salary = "月薪不能低于 5000";
+        return Object.keys(errs).length > 0 ? errs : null;
+      },
+      height: 220,
+    });
+    activeGrids.push(grid);
+
+    // 1. validate() 失败时自动在首个报错格弹出气泡
+    await grid.validate();
+    const tipEl = document.querySelector<HTMLElement>(".ut-error-tooltip");
+    expect(tipEl).not.toBeNull();
+    expect(tipEl?.hidden).toBe(false);
+    expect(tipEl?.textContent).toBe("姓名不能为空");
+
+    // 2. 点击网格外部自动关闭气泡
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(tipEl?.hidden).toBe(true);
+
+    // 3. 单次传入 showTooltip: false 可覆盖全局开关
+    await grid.validate(undefined, { showTooltip: false });
+    expect(tipEl?.hidden).toBe(true);
+
+    // 4. 关闭全局开关但单次传入 showTooltip: true 仍会弹出，并在 clearValidation 后收起
+    grid.setShowErrorTooltip(false);
+    await grid.validate(undefined, { showTooltip: true });
+    expect(tipEl?.hidden).toBe(false);
+    expect(tipEl?.textContent).toBe("姓名不能为空");
+
+    grid.clearValidation([2]);
+    expect(tipEl?.hidden).toBe(true);
+
+    // 5. setShowErrorTooltip(false) 会立即收起已显示的气泡；修复数据重新校验通过也不会弹出
+    grid.setShowErrorTooltip(true);
+    await grid.validate();
+    expect(tipEl?.hidden).toBe(false);
+    grid.setShowErrorTooltip(false);
+    expect(tipEl?.hidden).toBe(true);
+
+    grid.updateRow(2, { name: "李娜", salary: 6000 });
+    grid.setShowErrorTooltip(true);
+    const passed = await grid.validate();
+    expect(passed).toBeNull();
+    expect(tipEl?.hidden).toBe(true);
+
+    // 6. 指定 rowKeys 单行校验时，仅聚焦并弹出目标行错误，不跳到其他已有报错行
+    grid.updateRow(1, { name: "", salary: 8000 });
+    grid.updateRow(2, { name: "李娜", salary: 3000 });
+    await grid.validate([2]);
+    expect(tipEl?.hidden).toBe(false);
+    expect(tipEl?.textContent).toBe("月薪不能低于 5000");
+
+    // 仅修正第 2 行并重新单行校验后，气泡应直接收起而不跳到第 1 行
+    grid.updateRow(2, { name: "李娜", salary: 7000 });
+    await grid.validate([2]);
+    expect(tipEl?.hidden).toBe(true);
+  });
 });

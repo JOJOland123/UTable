@@ -340,6 +340,8 @@ export const UTable = defineComponent({
     },
     /** 浮层基础层级 z-index 覆盖值 */
     popupZIndex: { type: Number, default: undefined },
+    /** 校验失败后是否自动在首个报错单元格上弹出错误提示气泡 */
+    showErrorTooltip: { type: Boolean, default: undefined },
     /** 顶部固定（置顶）行数据 */
     pinnedTopRows: {
       type: Array as PropType<Record<string, unknown>[]>,
@@ -423,6 +425,7 @@ export const UTable = defineComponent({
       if (props.tooltip !== undefined) merged.tooltip = props.tooltip;
       if (props.popupContainer !== undefined) merged.popupContainer = props.popupContainer;
       if (props.popupZIndex !== undefined) merged.popupZIndex = props.popupZIndex;
+      if (props.showErrorTooltip !== undefined) merged.showErrorTooltip = props.showErrorTooltip;
       if (props.pinnedTopRows !== undefined) merged.pinnedTopRows = props.pinnedTopRows;
       if (props.pinnedBottomRows !== undefined) merged.pinnedBottomRows = props.pinnedBottomRows;
       return merged;
@@ -653,6 +656,9 @@ export const UTable = defineComponent({
           if (patch.showHeader !== undefined) {
             grid.setShowHeader(patch.showHeader);
           }
+          if (patch.showErrorTooltip !== undefined) {
+            grid.setShowErrorTooltip(patch.showErrorTooltip);
+          }
           const colDefaultsPatch: Partial<ColumnDefaults<Record<string, unknown>>> = {};
           let hasColDefaultsPatch = false;
           for (let i = 0; i < COLUMN_DEFAULT_KEYS.length; i++) {
@@ -757,6 +763,7 @@ export const UTable = defineComponent({
           props.sortable,
           props.minWidth,
           props.filter,
+          props.showErrorTooltip,
         ] as const,
       (next, prev) => {
         if (!grid) return;
@@ -782,6 +789,7 @@ export const UTable = defineComponent({
           sortable,
           minWidth,
           filter,
+          showErrorTooltip,
         ] = next;
         if (theme !== prev[0] && theme) grid.setTheme(theme);
         if (density !== prev[1] && density) grid.setDensity(density);
@@ -834,6 +842,9 @@ export const UTable = defineComponent({
         }
         if (hasColDefaultsChange) {
           grid.setColumnDefaults(colDefaultsPatch);
+        }
+        if (showErrorTooltip !== prev[21] && showErrorTooltip !== undefined) {
+          grid.setShowErrorTooltip(showErrorTooltip);
         }
       },
     );

@@ -663,6 +663,11 @@ export const inlineIdentityRenderer: CustomMountAdapter<CellRenderParams<PersonP
       };
       identityFormMap.set(container, refs);
 
+      const commitIdentity = (field: "fullName" | "seniorityBand" | "city", val: string) => {
+        refs.params.setValue(field, val);
+        void refs.params.grid.validate([refs.params.rowKey]);
+      };
+
       const openName = () => {
         activateTextEditor(
           nameSlot,
@@ -672,8 +677,8 @@ export const inlineIdentityRenderer: CustomMountAdapter<CellRenderParams<PersonP
           "fullName",
           refs.params.row.fullName,
           () => refs.params.row.fullName,
-          (v) => refs.params.setValue("fullName", v.trim()),
-          false,
+          (v) => commitIdentity("fullName", v),
+          true,
         );
       };
       const openBand = (fromClick: boolean) => {
@@ -684,7 +689,7 @@ export const inlineIdentityRenderer: CustomMountAdapter<CellRenderParams<PersonP
           SENIORITY_OPTIONS,
           refs.params.row.seniorityBand,
           (v) => SENIORITY_LABEL[v as SeniorityBand] ?? v,
-          (v) => refs.params.setValue("seniorityBand", v as SeniorityBand),
+          (v) => commitIdentity("seniorityBand", v),
           fromClick,
         );
       };
@@ -697,8 +702,8 @@ export const inlineIdentityRenderer: CustomMountAdapter<CellRenderParams<PersonP
           "city",
           refs.params.row.city,
           () => refs.params.row.city,
-          (v) => refs.params.setValue("city", v.trim()),
-          false,
+          (v) => commitIdentity("city", v),
+          true,
         );
       };
 
@@ -751,14 +756,17 @@ export const inlineIdentityRenderer: CustomMountAdapter<CellRenderParams<PersonP
     };
     identityFormMap.set(container, refs);
 
-    nameInput.addEventListener("change", () => {
-      refs.params.setValue("fullName", nameInput.value.trim());
+    nameInput.addEventListener("input", () => {
+      refs.params.setValue("fullName", nameInput.value);
+      void refs.params.grid.validate([refs.params.rowKey]);
     });
     bandSelect.addEventListener("change", () => {
       refs.params.setValue("seniorityBand", bandSelect.value as SeniorityBand);
+      void refs.params.grid.validate([refs.params.rowKey]);
     });
-    cityInput.addEventListener("change", () => {
-      refs.params.setValue("city", cityInput.value.trim());
+    cityInput.addEventListener("input", () => {
+      refs.params.setValue("city", cityInput.value);
+      void refs.params.grid.validate([refs.params.rowKey]);
     });
 
     syncIdentityRefs(refs, params);
@@ -864,6 +872,14 @@ export const inlineCompensationRenderer: CustomMountAdapter<CellRenderParams<Per
       };
       compFormMap.set(container, refs);
 
+      const commitComp = (
+        field: "monthlySalary" | "currency" | "baseSalary",
+        val: number | CurrencyCode,
+      ) => {
+        refs.params.setValue(field, val);
+        void refs.params.grid.validate([refs.params.rowKey]);
+      };
+
       const openSalary = () => {
         activateTextEditor(
           salarySlot,
@@ -876,7 +892,7 @@ export const inlineCompensationRenderer: CustomMountAdapter<CellRenderParams<Per
           (v) => {
             if (v.trim() === "") return;
             const parsed = Number(v);
-            if (Number.isFinite(parsed)) refs.params.setValue("monthlySalary", parsed);
+            if (Number.isFinite(parsed)) commitComp("monthlySalary", parsed);
           },
           true,
         );
@@ -889,7 +905,7 @@ export const inlineCompensationRenderer: CustomMountAdapter<CellRenderParams<Per
           CURRENCY_OPTIONS,
           refs.params.row.currency,
           (v) => v,
-          (v) => refs.params.setValue("currency", v as CurrencyCode),
+          (v) => commitComp("currency", v as CurrencyCode),
           fromClick,
         );
       };
@@ -905,7 +921,7 @@ export const inlineCompensationRenderer: CustomMountAdapter<CellRenderParams<Per
           (v) => {
             if (v.trim() === "") return;
             const parsed = Number(v);
-            if (Number.isFinite(parsed)) refs.params.setValue("baseSalary", parsed);
+            if (Number.isFinite(parsed)) commitComp("baseSalary", parsed);
           },
           true,
         );
@@ -962,23 +978,20 @@ export const inlineCompensationRenderer: CustomMountAdapter<CellRenderParams<Per
     };
     compFormMap.set(container, refs);
 
-    salaryInput.addEventListener("input", () => {
-      if (salaryInput.value.trim() === "") return;
-      const parsed = Number(salaryInput.value);
+    const syncNumericField = (field: "monthlySalary" | "baseSalary", el: HTMLInputElement) => {
+      const raw = el.value.trim();
+      const parsed = raw === "" ? 0 : Number(raw);
       if (Number.isFinite(parsed)) {
-        refs.params.setValue("monthlySalary", parsed);
+        refs.params.setValue(field, parsed);
+        void refs.params.grid.validate([refs.params.rowKey]);
       }
-    });
+    };
+    salaryInput.addEventListener("input", () => syncNumericField("monthlySalary", salaryInput));
     currencySelect.addEventListener("change", () => {
       refs.params.setValue("currency", currencySelect.value as CurrencyCode);
+      void refs.params.grid.validate([refs.params.rowKey]);
     });
-    baseInput.addEventListener("input", () => {
-      if (baseInput.value.trim() === "") return;
-      const parsed = Number(baseInput.value);
-      if (Number.isFinite(parsed)) {
-        refs.params.setValue("baseSalary", parsed);
-      }
-    });
+    baseInput.addEventListener("input", () => syncNumericField("baseSalary", baseInput));
 
     syncCompRefs(refs, params);
   },

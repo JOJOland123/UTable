@@ -364,6 +364,7 @@ const VueClickEditScene = defineComponent({
       border: "full",
       stripe: true,
       editIcon: true,
+      showErrorTooltip: true,
       rowSchema: validatePersonProfile,
     });
 
@@ -443,6 +444,7 @@ const VueClickEditScene = defineComponent({
       }
       if (nextVal !== prevVal) {
         setValue(colId as keyof PersonProfileRow, nextVal);
+        void tableApi.validate([rowKey]);
         emit("log", `Vue 提交编辑：${empNo} ${colId} → ${String(nextVal)}`);
       } else {
         tableApi.refreshRows();
@@ -466,6 +468,7 @@ const VueClickEditScene = defineComponent({
         row: PersonProfileRow;
         rowKey: RowKey;
         value: unknown;
+        errors?: Record<string, string>;
         setValue: (field: keyof PersonProfileRow, val: unknown) => void;
       },
       colId: string,
@@ -482,7 +485,8 @@ const VueClickEditScene = defineComponent({
       const parseVal = (raw: string) => (type === "number" ? Number(raw) : raw.trim());
       return h("input", {
         type,
-        class: "vue-slot-input",
+        class: ["vue-slot-input", p.errors?.[colId] ? "is-field-invalid" : ""],
+        "data-field": colId,
         "data-vue-edit": `${String(p.rowKey)}:${colId}`,
         value: String(p.value ?? ""),
         onClick: (e: MouseEvent) => e.stopPropagation(),
@@ -509,10 +513,12 @@ const VueClickEditScene = defineComponent({
             );
           }
         },
-        onChange: (e: Event) => {
+        onInput: (e: Event) => {
           if (triggerMode.value === "row") {
             const el = e.currentTarget as HTMLInputElement;
-            p.setValue(colId as keyof PersonProfileRow, parseVal(el.value));
+            const nextVal = type === "number" ? Number(el.value) : el.value;
+            p.setValue(colId as keyof PersonProfileRow, nextVal);
+            void tableApi.validate([p.rowKey]);
           }
         },
         onBlur: (e: FocusEvent) => {
@@ -661,6 +667,7 @@ const VueClickEditScene = defineComponent({
                 row: PersonProfileRow;
                 rowKey: RowKey;
                 value: unknown;
+                errors?: Record<string, string>;
                 setValue: (field: keyof PersonProfileRow, val: unknown) => void;
               }) => renderInputSlot(p, "fullName", "text"),
               department: (p: {
@@ -678,12 +685,14 @@ const VueClickEditScene = defineComponent({
                 row: PersonProfileRow;
                 rowKey: RowKey;
                 value: unknown;
+                errors?: Record<string, string>;
                 setValue: (field: keyof PersonProfileRow, val: unknown) => void;
               }) => renderInputSlot(p, "monthlySalary", "number"),
               joinDate: (p: {
                 row: PersonProfileRow;
                 rowKey: RowKey;
                 value: unknown;
+                errors?: Record<string, string>;
                 setValue: (field: keyof PersonProfileRow, val: unknown) => void;
               }) => renderInputSlot(p, "joinDate", "date"),
               memberStatus: (p: {
@@ -765,6 +774,7 @@ const VueInlineValidationScene = defineComponent({
   setup(props, { emit }) {
     const t0 = performance.now();
     const rows = buildPersonRows(50);
+    const showErrorTooltip = ref(true);
     const cols: VueColumnDef<PersonProfileRow>[] = [
       { type: "seq", title: "#", width: 50, align: "center" },
       { title: "工号", field: "employeeNo", width: 108 },
@@ -780,6 +790,7 @@ const VueInlineValidationScene = defineComponent({
       columns: cols,
       rowHeight: 40,
       border: "full",
+      showErrorTooltip: true,
       rowSchema: (row) => {
         const errs: Record<string, string> = {};
         if (String(row.fullName ?? "").trim().length < 2) errs.fullName = "姓名至少 2 个字符";
@@ -823,6 +834,17 @@ const VueInlineValidationScene = defineComponent({
             );
           }),
           vBtn("清空校验", () => tableApi.clearValidation()),
+          vBtn("自动弹首个错误", () => {
+            showErrorTooltip.value = !showErrorTooltip.value;
+            tableApi.setShowErrorTooltip(showErrorTooltip.value);
+            emit(
+              "log",
+              showErrorTooltip.value ? "开启校验后自动弹出首个错误气泡" : "关闭校验后自动弹出首个错误气泡",
+            );
+          }, {
+            id: "btn-vue-toggle-error-tooltip",
+            active: showErrorTooltip.value,
+          }),
           vBtn("全表还原", () => {
             tableApi.revertData();
             tableApi.clearValidation();
@@ -834,25 +856,35 @@ const VueInlineValidationScene = defineComponent({
             { theme: props.theme },
             {
               fullName: (p: {
+                rowKey: RowKey;
                 value: unknown;
+                errors: Record<string, string>;
                 setValue: (f: keyof PersonProfileRow, v: unknown) => void;
               }) =>
                 h("input", {
-                  class: "vue-slot-input",
+                  class: ["vue-slot-input", p.errors.fullName ? "is-field-invalid" : ""],
+                  "data-field": "fullName",
                   value: String(p.value ?? ""),
-                  onChange: (e: Event) =>
-                    p.setValue("fullName", (e.currentTarget as HTMLInputElement).value),
+                  onInput: (e: Event) => {
+                    p.setValue("fullName", (e.currentTarget as HTMLInputElement).value);
+                    void tableApi.validate([p.rowKey]);
+                  },
                 }),
               monthlySalary: (p: {
+                rowKey: RowKey;
                 value: unknown;
+                errors: Record<string, string>;
                 setValue: (f: keyof PersonProfileRow, v: unknown) => void;
               }) =>
                 h("input", {
                   type: "number",
-                  class: "vue-slot-input",
+                  class: ["vue-slot-input", p.errors.monthlySalary ? "is-field-invalid" : ""],
+                  "data-field": "monthlySalary",
                   value: String(p.value ?? 0),
-                  onChange: (e: Event) =>
-                    p.setValue("monthlySalary", Number((e.currentTarget as HTMLInputElement).value)),
+                  onInput: (e: Event) => {
+                    p.setValue("monthlySalary", Number((e.currentTarget as HTMLInputElement).value));
+                    void tableApi.validate([p.rowKey]);
+                  },
                 }),
               ops: ({ rowKey }: { rowKey: RowKey }) =>
                 vBtn("删除", () => tableApi.remove(rowKey)),
@@ -986,7 +1018,7 @@ const ModalInnerTable = defineComponent({
     const modalCols: VueColumnDef<PersonProfileRow>[] = [
       { title: "工号", field: "employeeNo", width: 104 },
       { title: "姓名", field: "fullName", width: 100 },
-      { title: "部门 (Teleport 下拉)", field: "department", width: 185 },
+      { title: "部门 (Teleport 下拉)", field: "department", width: 185, editIcon: true },
       {
         title: "状态",
         field: "memberStatus",
@@ -1333,11 +1365,17 @@ const [Table, tableApi] = useTable({ rowKey: "id", data, columns, rowSchema });
     { title: "姓名", field: "fullName" },
     { title: "月薪", field: "monthlySalary" },
   ],
+  showErrorTooltip: true,
   rowSchema: (row) => ({
     ...(row.fullName ? {} : { fullName: "必填" }),
     ...(row.monthlySalary >= 6000 ? {} : { monthlySalary: "≥6000" }),
   }),
 });
+// 单元格 @input 实时提交并主动触发当前行校验，即时更新错误高亮与首个错误气泡
+const onFieldInput = (rowKey, field, val, setValue) => {
+  setValue(field, val);
+  tableApi.validate([rowKey]);
+};
 const errs = await tableApi.validate(undefined, { scrollToError: true });`,
     component: VueInlineValidationScene,
   },

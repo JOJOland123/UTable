@@ -228,17 +228,21 @@ export class ValidationModel<Row = Record<string, unknown>> {
    * @param rows 当前数据行列表
    * @param getRowKey 行主键提取函数
    * @param columns 当前列定义列表或已解析列对象列表
+   * @param targetKeys 可选目标主键列表；传入时仅在指定行范围内查找首个报错
    */
   findFirstError(
     rows: readonly Row[],
     getRowKey: (row: Row, index: number) => RowKey,
     columns: readonly (ColumnDef<Row> | { colId: string; def: ColumnDef<Row> })[],
+    targetKeys?: readonly RowKey[],
   ): ValidationErrorLocation | null {
     if (this.errorMap.size === 0) return null;
+    const targetSet = targetKeys && targetKeys.length > 0 ? new Set<RowKey>(targetKeys) : null;
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]!;
       const rowKey = getRowKey(row, i);
+      if (targetSet && !targetSet.has(rowKey)) continue;
       const rowErrs = this.errorMap.get(rowKey);
       if (!rowErrs) continue;
 

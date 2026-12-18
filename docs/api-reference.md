@@ -135,6 +135,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | 参数               | 类型                  | 必填 | 默认值    | 说明                                                                                    |
 | :----------------- | :-------------------- | :--- | :-------- | :-------------------------------------------------------------------------------------- |
 | `rowSchema`      | `RowValidator<Row>` | 否   | —        | 行校验：Zod 风格 `safeParseAsync` 对象，或返回 `{ 字段: 错误信息 }` 的同步/异步函数 |
+| `showErrorTooltip` | `boolean`         | 否   | `false`  | 校验失败后是否自动在首个报错单元格上弹出错误气泡（可被 `validate` 的 `showTooltip` 覆盖） |
 | `remoteFilter`   | `boolean`           | 否   | `false` | `true` 时只派发 `filter-change`，不在本地过滤                                       |
 | `defaultFilters` | `ColumnFilterMap`   | 否   | —        | 初始生效的筛选条件                                                                      |
 
@@ -552,8 +553,9 @@ createGrid(el, { columns, data, rowKey: "id" });
 
 | 方法                                                      | 说明                                                  |
 | :-------------------------------------------------------- | :---------------------------------------------------- |
-| `validate(rowKeys?, { scrollToError? })`                | 校验全表或指定行，失败返回错误映射，通过返回 `null` |
+| `validate(rowKeys?, { scrollToError?, showTooltip? })`  | 校验全表或指定行，失败返回错误映射，通过返回 `null` |
 | `clearValidation(rowKeys?)` / `getValidationErrors()` | 清除 / 读取校验错误                                   |
+| `setShowErrorTooltip(show)`                           | 动态开启或关闭校验失败后自动弹出首个错误提示气泡      |
 | `undo()` / `redo()`                                   | 撤销 / 重做                                           |
 | `getHistoryState()` / `clearHistory()`                | 撤销栈快照 / 清空历史与脏标                           |
 

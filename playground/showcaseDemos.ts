@@ -740,10 +740,11 @@ const editingRowKeys = new Set<RowKey>();
 const grid = createGrid(stageEl, {
   rowKey: "id",
   data: rows,
+  editIcon: true,
+  showErrorTooltip: true,
   rowSchema: (row) => (String(row.fullName ?? "").trim() ? null : { fullName: "姓名不能为空" }),
   columns: [
     {
-      id: "fullName",
       title: "姓名 (点击编辑)",
       field: "fullName",
       cellRenderer: {
@@ -921,6 +922,7 @@ const grid = createGrid(stageEl, {
             input.step = "500";
           }
           input.className = "ut-biz-input";
+          input.dataset.field = colId;
           input.dataset.editKey = `${String(p.rowKey)}:${colId}`;
           input.value = String(p.value ?? "");
           let cancelled = false;
@@ -933,6 +935,7 @@ const grid = createGrid(stageEl, {
             const prevCompare = inputType === "number" ? Number(p.value) : String(p.value ?? "");
             if (nextVal !== prevCompare) {
               p.setValue(colId, nextVal);
+              void grid.validate([p.rowKey]);
               log(`提交编辑：${p.row.employeeNo} ${colId} → ${String(nextVal)}`);
             } else {
               grid.refreshRows();
@@ -954,9 +957,11 @@ const grid = createGrid(stageEl, {
               commit(findNextCell(p.rowKey, colId, e.shiftKey));
             }
           });
-          input.addEventListener("change", () => {
+          input.addEventListener("input", () => {
             if (triggerMode === "row") {
-              p.setValue(colId, parseVal());
+              const nextVal = inputType === "number" ? Number(input.value) : input.value;
+              p.setValue(colId, nextVal);
+              void grid.validate([p.rowKey]);
             }
           });
           input.addEventListener("blur", () => {
@@ -998,6 +1003,7 @@ const grid = createGrid(stageEl, {
           select.addEventListener("change", () => {
             if (triggerMode !== "row") editingCell = null;
             p.setValue(colId, select.value);
+            void grid.validate([p.rowKey]);
             log(`提交编辑：${p.row.employeeNo} ${colId} → ${select.value}`);
           });
           select.addEventListener("keydown", (e) => {
@@ -1009,6 +1015,7 @@ const grid = createGrid(stageEl, {
               const nextTarget = findNextCell(p.rowKey, colId, e.shiftKey);
               editingCell = nextTarget;
               p.setValue(colId, select.value);
+              void grid.validate([p.rowKey]);
               if (nextTarget) focusEditKey(nextTarget.rowKey, nextTarget.colId);
             }
           });
@@ -1027,7 +1034,7 @@ const grid = createGrid(stageEl, {
 
       const columns: ColumnDef<PersonProfileRow>[] = [
         { type: "seq", title: "#", width: 54, align: "center", fixed: "left" },
-        { title: "工号", field: "employeeNo", width: 112, fixed: "left" },
+        { title: "工号", field: "employeeNo", width: 112, fixed: "left", editIcon: false },
         {
           title: "姓名 (文本)",
           field: "fullName",
@@ -1149,6 +1156,8 @@ const grid = createGrid(stageEl, {
         border: "full",
         stripe: true,
         rowHeight: 40,
+        editIcon: true,
+        showErrorTooltip: true,
         rowSchema: (row) => {
           const errs: Record<string, string> = {};
           if (!String(row.fullName ?? "").trim()) errs.fullName = "姓名不能为空";
@@ -1229,6 +1238,7 @@ const grid = createGrid(stageEl, {
   if (row.monthlySalary < row.baseSalary) errs.monthlySalary = "月薪不可低于基本薪资";
   return errs;
 };
+const grid = createGrid(el, { columns, data, showErrorTooltip: true, rowSchema });
 const errors = await grid.validate(undefined, { scrollToError: true });
 const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
     mount(ctx) {
@@ -1249,6 +1259,7 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
             fields: ["fullName", "seniorityBand", "city"],
             title: "姓名 / 定位 / 城市（点击编辑）",
             width: 210,
+            editIcon: true,
             cellRenderer: inlineIdentityRenderer,
           },
           {
@@ -1256,6 +1267,7 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
             fields: ["monthlySalary", "currency", "baseSalary"],
             title: "月薪 / 币种 / 基本薪资（联动消红）",
             width: 200,
+            editIcon: true,
             cellRenderer: inlineCompensationRenderer,
           },
           { field: "department", title: "所属部门", minWidth: 180, flex: 1 },
@@ -1273,6 +1285,7 @@ const { insertRecords, updateRecords, removeRecords } = grid.getRecordset();`,
         stripe: true,
         undoRedo: true,
         flashChanges: true,
+        showErrorTooltip: true,
         rowSchema: (row) => {
           const errs: Record<string, string> = {};
           if (!row.fullName.trim()) errs.fullName = "成员姓名不能为空";
