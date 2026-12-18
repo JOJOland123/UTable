@@ -1286,6 +1286,95 @@ const VuePluginsScene = defineComponent({
   },
 });
 
+// ---------------------------------------------------------------------------
+// 24. vue-density-border
+// ---------------------------------------------------------------------------
+const VueDensityBorderScene = defineComponent({
+  name: "VueDensityBorderScene",
+  props: { theme: { type: String as PropType<GridTheme>, default: "light" } },
+  emits: ["log", "metrics"],
+  setup(props, { emit }) {
+    const t0 = performance.now();
+    const rows = buildPersonRows(24);
+    const density = ref<"compact" | "default" | "comfortable">("default");
+    const border = ref<"full" | "inner" | "outer" | "none">("full");
+    const stripe = ref(false);
+    const crosshair = ref(true);
+
+    const [Table, tableApi] = useTable<PersonProfileRow>({
+      rowKey: "id",
+      rowHeight: 44,
+      rowResizable: true,
+      highlightCrosshair: true,
+      data: rows,
+      columns: [
+        { type: "seq", title: "#", fixed: "left" },
+        { field: "employeeNo", title: "工号", width: 120, fixed: "left" },
+        { field: "fullName", title: "姓名", width: 110 },
+        { field: "department", title: "部门", width: 190 },
+        { field: "role", title: "岗位", width: 160 },
+        { field: "city", title: "城市", width: 100 },
+        {
+          field: "monthlySalary",
+          title: "月薪",
+          width: 130,
+          align: "right",
+          formatter: ({ value }) => salaryFormatter.format(Number(value)),
+        },
+        { field: "bio", title: "工作简介（拖拽行底边可调高）", minWidth: 220, flex: 1 },
+      ],
+    });
+
+    useMountedMetrics(emit, () => rows.length, () => 8, t0);
+
+    return () =>
+      h("div", { class: "vue-scene-stack" }, [
+        h("div", { class: "gal-toolbar" }, [
+          vBtn(
+            `密度：${density.value}`,
+            () => {
+              density.value =
+                density.value === "default"
+                  ? "compact"
+                  : density.value === "compact"
+                    ? "comfortable"
+                    : "default";
+              tableApi.setDensity(density.value);
+              emit("log", `密度已切换为：${density.value}`);
+            },
+            { primary: true },
+          ),
+          vBtn(`边框：${border.value}`, () => {
+            const nextOrder = ["full", "inner", "outer", "none"] as const;
+            const next = nextOrder[(nextOrder.indexOf(border.value) + 1) % nextOrder.length]!;
+            border.value = next;
+            tableApi.setBorder(next);
+            emit("log", `边框模式已切换为：${next}`);
+          }),
+          vBtn(
+            stripe.value ? "关闭斑马纹" : "开启斑马纹",
+            () => {
+              stripe.value = !stripe.value;
+              tableApi.setStripe(stripe.value);
+              emit("log", `斑马纹已${stripe.value ? "开启" : "关闭"}`);
+            },
+            { active: stripe.value },
+          ),
+          vBtn(
+            crosshair.value ? "关闭十字高亮" : "开启十字高亮",
+            () => {
+              crosshair.value = !crosshair.value;
+              tableApi.setHighlightCrosshair(crosshair.value);
+              emit("log", `十字准星高亮已${crosshair.value ? "开启" : "关闭"}`);
+            },
+            { active: crosshair.value },
+          ),
+        ]),
+        h("div", { class: "vue-table-host" }, [h(Table, { theme: props.theme })]),
+      ]);
+  },
+});
+
 export const VUE_SPLIT_FEATURE_DEMOS: readonly VueShowcaseDemoMeta[] = [
   {
     id: "vue-checkbox-selection",
@@ -1518,6 +1607,18 @@ flashChanges: { enabled: true }`,
     tips: ["切到英文后点列头筛选图标可看到全套英文弹窗文案"],
     code: `tableApi.setThemeTokens({ primaryColor: "#059669", radius: 10 })`,
     component: VueThemeTokensScene,
+  },
+  {
+    id: "vue-density-border",
+    category: "vue-theme",
+    badge: "外观排版",
+    title: "密度 · 边框 · 斑马纹 · 十字高亮与调高",
+    description: "一键切换 compact / default / comfortable 三档密度与 4 种边框模式，配合斑马纹、十字高亮与拖拽行高。",
+    tips: ["hover 单元格即可查看十字行/列交叉高亮，拖动行底边可手动调整行高"],
+    code: `tableApi.setDensity("compact");
+tableApi.setBorder("inner");
+tableApi.setHighlightCrosshair(true);`,
+    component: VueDensityBorderScene,
   },
   {
     id: "vue-plugins",

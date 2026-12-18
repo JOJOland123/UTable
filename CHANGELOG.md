@@ -2,6 +2,18 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.2.0 (2026-12-18)
+
+### Features & Enhancements
+- **Vue Utility Column Shortcuts (`showCheckbox` / `showRadio` / `showSeq` / `showExpand` / `showDrag`)**: Added declarative Vue props supporting boolean, partial column override, fixed ordering, smart auto left-pinning, and reactive toggling with automatic deduplication against explicit utility columns.
+- **Global + Per-Column Default Inheritance (`editIcon` / `align` / `resizable` / `sortable` / `minWidth` / `filter`)**: Unified 6 grid-level defaults inherited across data columns (exempting utility/group columns cleanly) with per-column overrides and runtime updaters (`setEditIcon`, `setColumnDefaults`).
+- **Unified Selection Events & Radio State APIs**: Standardized multi-select event to `checkbox-change` with rich `{ state, checked?, row?, rowKey?, isAll? }` payload, renamed `getSelectedRowKeys` / `getSelectedRows`, and added reactive `radioRowKey` / `radioRow` mirrors plus `clearRadio()`.
+- **Validation First-Error Auto Tooltip (`showErrorTooltip`) & Live Input Demos**: Added grid/validate `showErrorTooltip` / `showTooltip` option and `setShowErrorTooltip()` to automatically position the error tooltip over the first invalid cell; updated editable demos to use real-time `input` event validation.
+- **Unified Docs & Interactive Demo Portal (`playground/site/`)**: Rebuilt the site inspired by AG Grid and VXE-Table with 9 semantic navigation groups, per-feature inline live Vue 3 / Native TS demos + scoped API quick reference, sticky `Ctrl+K` global search, collapsible child config trees, lightweight zero-dependency syntax highlighting, Apple-style rounded font stacks, and lazy-loaded chunk splitting.
+
+### Bug Fixes
+- **Vue Loading Overlay**: Removed the redundant `.ut-vue-loading` layer so `loading` uses a single built-in grid overlay without overlap.
+
 ## v0.1.0 (2026-12-16)
 
 ### Core & Capabilities
