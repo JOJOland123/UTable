@@ -38,6 +38,12 @@ const columns: VueColumnDef<PersonRow>[] = [
 ];
 ```
 
+### 行内编辑注意事项（IME 与异步回写）
+
+- **避免直接原地修改 `row`（或 `v-model="row.xxx"`）**：请统一通过受控绑定 + `setValue` / `setValues` 写入，以确保脏角标、实时校验消红、撤销栈、`row-change` 事件与 `getRecordset()` 差量集正常工作。
+- **原生 `<input>` 中文输入法（IME）处理**：无需逐字联动时优先使用 `@change`；需要实时响应 `@input` 时请判断 `!(e as InputEvent).isComposing` 并监听 `@compositionend` 补写一次（`<el-input>` / `<a-input>` 等组件库已内置 IME 处理，无需额外判断）。
+- **弹窗 / 异步回调禁止延迟持有 `setValue`**：因虚拟滚动会复用单元格 DOM 槽位，跨异步或弹窗确认回写时请在触发瞬间捕获 `rowKey`，回调完成后调用 `tableApi.updateRow(targetRowKey, patch, "user")`（或 `grid.updateRow(...)`）按主键更新，避免滚动导致写串行。
+
 ## 2. 增量增删改与记录获取 (`getRecordset` / `revertData`)
 
 ```ts
