@@ -46,7 +46,8 @@ describe("vue glue layer (useTable / UseTable / UTableApi / portalPool)", () => 
     expect(rows[0]!.name).toBe("员工-rnd");
     expect(rows[1]!.name).toBe("员工-dev");
     expect(tableApi.loading.value).toBe(false);
-    expect(tableApi.getDataSource()).toHaveLength(2);
+    expect(tableApi.getData()).toHaveLength(2);
+    expect(tableApi.getDisplayData()).toHaveLength(2);
 
     // 覆盖 fetchField 自动路径提取与 setProps / loadData / reloadData / setLoading / 未挂载兜底
     const [FieldTable, fieldApi] = UseTable<DemoRow>({
@@ -70,9 +71,10 @@ describe("vue glue layer (useTable / UseTable / UTableApi / portalPool)", () => 
     expect(fieldApi.loading.value).toBe(false);
 
     fieldApi.setData([{ id: 11, name: "载入", amount: 110 }]);
-    expect(fieldApi.getDataSource()).toEqual([{ id: 11, name: "载入", amount: 110 }]);
+    expect(fieldApi.getData()).toEqual([{ id: 11, name: "载入", amount: 110 }]);
+    expect(fieldApi.getDisplayData()).toEqual([{ id: 11, name: "载入", amount: 110 }]);
     fieldApi.setData([{ id: 12, name: "重载", amount: 120 }]);
-    expect(fieldApi.getDataSource()).toEqual([{ id: 12, name: "重载", amount: 120 }]);
+    expect(fieldApi.getData()).toEqual([{ id: 12, name: "重载", amount: 120 }]);
     fieldApi.setPinnedTopRows([{ id: 0, name: "置顶", amount: 0 }]);
     fieldApi.setPinnedBottomRows([{ id: 99, name: "置底", amount: 999 }]);
     expect(fieldApi.state.value.pinnedTopRows).toHaveLength(1);

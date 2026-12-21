@@ -2,6 +2,18 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.3.0 (2026-12-21)
+
+### Breaking Changes
+- **Data Retrieval API Separation (`getData()` & `getDisplayData()`)**:
+  - Removed `tableApi.getDataSource()` in favor of `tableApi.getData()` (paired symmetrically with `setData()`).
+  - `grid.getData()` / `tableApi.getData()` now strictly returns the **full dataset** (`sourceRows`, including filtered-out rows and all unsaved edits) so full-form submission never silently drops filtered rows.
+  - Added `grid.getDisplayData()` / `tableApi.getDisplayData()` to explicitly return the **filtered & sorted view rows** (`displayRows`).
+
+### Features & Enhancements
+- **Row-Level Copy-on-Write (CoW) Immutability**: All internal row mutations (`setValue`, `setValues`, `updateRow`, `applyTransaction`, clipboard paste, search-and-replace, `undo`/`redo`) now clone only the modified row along the updated field path (`setValueByPathImmutable`), keeping external caller `data` objects untouched while preserving 50,000-row zero-copy initialization performance. `updateRow()` and `revertData()` also now support rows currently hidden by active filters, and `revertData()` restores original untouched row references directly.
+- **Inline Editing Docs & Danger Callout Styling**: Added `> [!CAUTION]` red bold callout rendering (light & dark themes) in the docs portal and highlighted inline-editing best practices (controlled `setValue`/`setValues`, native `<input>` IME `isComposing`/`compositionend`, and capturing `rowKey` for async/dialog `updateRow`).
+
 ## v0.2.0 (2026-12-18)
 
 ### Features & Enhancements

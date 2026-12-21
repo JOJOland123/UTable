@@ -138,7 +138,8 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
 
     // 3. registerRowTransform("filter") filters rendered rows live
     grid.use(createRowFilterPlugin("test:arch-only", (row) => row.dept === "架构组"));
-    expect(grid.getData().every((r) => r.dept === "架构组")).toBe(true);
+    expect(grid.getDisplayData().every((r) => r.dept === "架构组")).toBe(true);
+    expect(grid.getData()).toHaveLength(5);
     expect(getVisibleRows(container)).toHaveLength(3);
 
     // 4. registerRowTransform("flatten") injects full-width banner row
@@ -1092,7 +1093,8 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     scoreHeader.focus();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(scoreHeader.getAttribute("aria-sort")).toBe("ascending");
-    expect(grid.getData().map((r) => r.id)).toEqual([1, 3, 2]);
+    expect(grid.getDisplayData().map((r) => r.id)).toEqual([1, 3, 2]);
+    expect(grid.getData().map((r) => r.id)).toEqual([1, 2, 3]);
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
     expect(scoreHeader.getAttribute("aria-sort")).toBe("descending");
@@ -1930,5 +1932,72 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     grid.updateRow(2, { name: "李娜", salary: 7000 });
     await grid.validate([2]);
     expect(tipEl?.hidden).toBe(true);
+  });
+
+  it("行级写时复制（CoW）不污染外部原对象，且 getData 与 getDisplayData 语义分离", () => {
+    interface NestedRow {
+      id: number;
+      dept: string;
+      salary: number;
+      profile: { city: string };
+    }
+    const rawRows: NestedRow[] = [
+      { id: 1, dept: "架构组", salary: 30000, profile: { city: "深圳" } },
+      { id: 2, dept: "平台组", salary: 20000, profile: { city: "上海" } },
+      { id: 3, dept: "架构组", salary: 10000, profile: { city: "北京" } },
+    ];
+    const origRow0 = rawRows[0]!;
+    const origProfile0 = origRow0.profile;
+    const container = createContainer();
+
+    const grid = createGrid<NestedRow>(container, {
+      rowKey: "id",
+      rowHeight: 40,
+      undoRedo: true,
+      columns: [
+        { field: "dept", title: "部门", width: 120, filter: true },
+        { field: "salary", title: "月薪", width: 120, sortable: true },
+        { field: "profile.city", title: "城市", width: 120 },
+      ],
+      data: rawRows,
+    });
+
+    // 1. 筛选 + 排序后，getDisplayData 返回视图数据，getData 仍返回完整全量数据
+    grid.setFilter("dept", { type: "text", text: "架构组" });
+    const salaryHeader = container.querySelector<HTMLElement>(".ut-header-cell[data-col-id='salary']")!;
+    salaryHeader.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(grid.getDisplayData().map((r) => r.id)).toEqual([3, 1]);
+    expect(grid.getData().map((r) => r.id)).toEqual([1, 2, 3]);
+
+    // 2. updateRow 修改顶层字段与嵌套路径，外部原对象与原嵌套对象均保持不可变
+    grid.updateRow(1, { salary: 35000, "profile.city": "杭州" } as unknown as Partial<NestedRow>, "user");
+    expect(origRow0.salary).toBe(30000);
+    expect(origProfile0.city).toBe("深圳");
+    const updatedRow1 = grid.getData().find((r) => r.id === 1)!;
+    expect(updatedRow1).not.toBe(origRow0);
+    expect(updatedRow1.profile).not.toBe(origProfile0);
+    expect(updatedRow1.salary).toBe(35000);
+    expect(updatedRow1.profile.city).toBe("杭州");
+    expect(grid.getDisplayData().find((r) => r.id === 1)).toBe(updatedRow1);
+
+    // 3. 被筛选隐藏的行（id=2）也能被 updateRow 更新且不污染外部对象
+    const origRow1 = rawRows[1]!;
+    grid.updateRow(2, { salary: 26000 }, "api");
+    expect(origRow1.salary).toBe(20000);
+    expect(grid.getData().find((r) => r.id === 2)?.salary).toBe(26000);
+
+    // 4. applyTransaction update 同样不修改外部原对象
+    grid.applyTransaction({ update: [{ id: 1, dept: "架构组", salary: 38000, profile: { city: "成都" } }] });
+    expect(origRow0.salary).toBe(30000);
+    expect(grid.getData().find((r) => r.id === 1)?.salary).toBe(38000);
+
+    // 5. revertData 回滚后恢复原始行对象引用，且差量集清空
+    grid.revertData();
+    expect(grid.getData().find((r) => r.id === 1)).toBe(origRow0);
+    expect(grid.getData().find((r) => r.id === 2)).toBe(origRow1);
+    expect(grid.getRecordset().updateRecords).toHaveLength(0);
+
+    grid.destroy();
   });
 });

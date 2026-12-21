@@ -1196,8 +1196,10 @@ export interface GridInstance<Row = Record<string, unknown>> {
    * @returns 用于取消本次订阅的清理函数
    */
   on<K extends keyof GridEventMap<Row>>(event: K, handler: GridEventMap<Row>[K]): () => void;
-  /** 获取当前数据源浅拷贝数组 */
+  /** 获取当前全量行数据浅拷贝数组（含未保存编辑与被筛选隐藏的行） */
   getData(): Row[];
+  /** 获取当前筛选与排序后的视图行数据浅拷贝数组 */
+  getDisplayData(): Row[];
   /**
    * 全量替换表格数据并触发重绘。
    * @param rows 新的行数据数组

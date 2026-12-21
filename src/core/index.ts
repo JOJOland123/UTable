@@ -1,4 +1,4 @@
-export const UTABLE_VERSION = "0.2.0";
+export const UTABLE_VERSION = "0.3.0";
 
 export { ColumnModel } from "./ColumnModel";
 export type {
@@ -35,6 +35,7 @@ export {
   isRowKey,
   isString,
   setValueByPath,
+  setValueByPathImmutable,
 } from "./utils";
 
 export type {

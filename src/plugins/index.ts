@@ -47,7 +47,7 @@ export function createStatusBarPlugin<Row = Record<string, unknown>>(
       }
 
       const syncText = (): void => {
-        const total = ctx.grid.getData().length;
+        const total = ctx.grid.getDisplayData().length;
         const selected = ctx.grid.getSelectionState().selectedCount;
         const range = ctx.grid.getSelectedRange();
         const rangeCells = range

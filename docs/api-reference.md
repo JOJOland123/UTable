@@ -501,7 +501,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `reload(params?)`                                                       | 配置了 `api` 时重新请求（自动带当前排序与筛选），否则刷新可见行 |
 | `setProps(props)` / `setState(patch)`                                 | 更新配置并同步到表格                                              |
 | `setLoading(loading)`                                                   | 设置加载状态                                                      |
-| `getDataSource()` / `setData(rows)`                                   | 读取 / 整体替换数据                                               |
+| `getData()` / `getDisplayData()` / `setData(rows)`                    | 读取全量最新数据 / 筛选排序视图数据 / 整体替换数据                |
 | `insert(records)` / `remove(rowKeys)`                                 | 增量新增 / 按主键删除                                             |
 | `setTableColumns(columns)`                                              | 更新列定义（支持 Vue 插槽配置）                                   |
 | `getSelectedRowKeys()` / `getSelectedRows()`                          | 读取勾选主键 / 行数据                                             |
@@ -513,7 +513,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 
 | 方法                                             | 说明                                                          |
 | :----------------------------------------------- | :------------------------------------------------------------ |
-| `getData()` / `setData(rows)`                | 读取数据浅拷贝 / 整体替换                                     |
+| `getData()` / `getDisplayData()` / `setData(rows)` | 读取全量最新数据 / 当前筛选排序视图数据 / 整体替换            |
 | `updateRow(rowKey, patch, source?)`            | 按主键局部更新字段                                            |
 | `applyTransaction({ add?, update?, remove? })` | 增量新增、更新、删除，不丢失输入焦点                          |
 | `refreshRows(rowKeys?)`                        | 刷新指定行或全部可见行                                        |

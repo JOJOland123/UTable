@@ -81,7 +81,7 @@ const [Table, tableApi] = useTable<EmployeeRow>({
 
 ## 3. 组件直接用法与单向数据流（`<UTable :data="rows" />`）
 
-出于 50,000 行大数据性能考虑，Vue 封装采用**纯单向数据流**（不启用高开销的 `v-model` 深度双向监听）：外部更换列表数组引用时立刻局部刷新视图；表格内行编辑、粘贴或批量修改统一通过事件（`@row-change` / `@paste`）与 `tableApi.getDataSource()` / `tableApi.getRecordset()` 获取增删改明细。
+出于 50,000 行大数据性能与数据隔离考虑，Vue 封装采用**单向数据源下发 + 行级写时复制（CoW）受控写入**（不启用高开销的 `v-model` 深度双向监听，且内部编辑不会修改外部传入的原行对象）：外部仅在初始化或整体刷新时通过 `:data` / `setData()` 下发数据；后续增删改查统一通过表格内置 API（`setValue` / `updateRow` / `insert` / `remove` / `applyTransaction`）操作，读取最新全量数据使用 `tableApi.getData()`，读取筛选排序后的当前视图数据使用 `tableApi.getDisplayData()`，读取差量集使用 `tableApi.getRecordset()`。
 
 > 提示：Vue 封装已刻意隐藏底层原生 DOM 渲染器字段（`cellRenderer`、`headerRenderer`、`tooltipRenderer`、`emptyRenderer` 等），自定义单元格/表头/弹窗/空状态一律直接使用 `#插槽` 或列上的 `slots`。
 
@@ -153,7 +153,7 @@ Vue 层将复选框、单选框、序号、展开行、行拖拽手柄抽离为�
 | :--- | :--- |
 | 响应式状态 | `state`、`loading`、`selectedKeys`、`selectedRows`、`radioRowKey`、`radioRow` |
 | 配置与生命周期 | `setState()`、`setProps()`、`reload(params?)`（自动携带当前 `sorts` / `filters`）、`setLoading(bool)`、`getGrid()` / `getTableInstance()` |
-| 数据与差量 | `getDataSource()`、`setData(rows)`、`insert()`、`remove()`、`updateRow()`、`applyTransaction()`、`getRecordset()`、`revertData()`、`refreshRows()` |
+| 数据与差量 | `getData()`、`getDisplayData()`、`setData(rows)`、`insert()`、`remove()`、`updateRow()`、`applyTransaction()`、`getRecordset()`、`revertData()`、`refreshRows()` |
 | 列配置 | `setTableColumns(cols)`、`getColumnState()`、`applyColumnState()` |
 | 选择态 | `getSelectedRowKeys()`、`getSelectedRows()`、`getSelectionState()`、`setSelectedRowKeys()`、`clearSelectedRowKeys()`、`toggleAllSelection()`、`getRadioRowKey()`、`getRadioRow()`、`setRadioRowKey()`、`clearRadio()` |
 | 筛选 / 校验 / 样式与交互 | `setFilter()`、`setFilters()`、`clearFilters()`、`getFilters()`、`getSorts()`、`validate()`、`clearValidation()`、`getValidationErrors()`、`undo()`、`redo()`、`openSearch()`、`closeSearch()`、`scrollToCell()`、`toggleMaximize()`、`getExportData()`、`toggleRowExpand()`、`expandAllRows()`、`collapseAllRows()`、`toggleTreeNode()`、`expandAllTreeNodes()`、`collapseAllTreeNodes()`、`setPinnedTopRows()`、`setPinnedBottomRows()`、`setTheme()`、`getTheme()`、`setDensity()`、`setThemeTokens()`、`setHeight()`、`setStripe()`、`setBorder()`、`setLocale()`、`setHighlightCrosshair()`、`setScrollbarXPosition()`、`setGrouping()` |

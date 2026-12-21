@@ -90,6 +90,44 @@ export function setValueByPath(target: unknown, path: string, value: unknown): v
 }
 
 /**
+ * 不可变地按点路径写入对象属性（行级写时复制 CoW：沿路径浅拷贝，不修改原对象及其嵌套引用）。
+ * @param target 目标对象
+ * @param path 字段路径
+ * @param value 要写入的值
+ */
+export function setValueByPathImmutable<T>(target: T, path: string, value: unknown): T {
+  if (!path || !isObject(target)) return target;
+  if (!path.includes(".")) {
+    const cloned = isArray(target) ? [...target] : { ...(target as Record<string, unknown>) };
+    (cloned as Record<string, unknown>)[path] = value;
+    return cloned as T;
+  }
+  const segments = path.split(".");
+  const root = (
+    isArray(target) ? [...target] : { ...(target as Record<string, unknown>) }
+  ) as Record<string, unknown>;
+  let current: Record<string, unknown> = root;
+  for (let i = 0; i < segments.length - 1; i++) {
+    const key = segments[i]!;
+    const next = current[key];
+    const clonedNext = (
+      isObject(next)
+        ? isArray(next)
+          ? [...next]
+          : { ...(next as Record<string, unknown>) }
+        : {}
+    ) as Record<string, unknown>;
+    current[key] = clonedNext;
+    current = clonedNext;
+  }
+  const lastKey = segments[segments.length - 1];
+  if (lastKey !== undefined) {
+    current[lastKey] = value;
+  }
+  return root as T;
+}
+
+/**
  * 将数值裁剪到指定闭区间内。
  * @param value 输入数值
  * @param min 最小值

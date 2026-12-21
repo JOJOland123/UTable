@@ -386,7 +386,7 @@ const VueClickEditScene = defineComponent({
 
     const nextEditableCell = (rowKey: RowKey, colId: string, back: boolean) => {
       const ci = editableCols.indexOf(colId);
-      const rows = tableApi.getDataSource();
+      const rows = tableApi.getData();
       const ri = rows.findIndex((r) => r.id === rowKey);
       if (ci < 0 || ri < 0) return null;
       if (!back) {

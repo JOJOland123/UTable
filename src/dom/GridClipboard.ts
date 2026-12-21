@@ -1,4 +1,4 @@
-import { getValueByPath, isNumber, setValueByPath } from "../core";
+import { getValueByPath, isNumber } from "../core";
 import type {
   CellRange,
   ClipboardConfig,
@@ -41,6 +41,11 @@ export interface GridClipboardOptions<Row> {
   isDynamicHeight: () => boolean;
   invalidateRowHeight: (renderIndex: number, rowKey: RowKey) => void;
   recordOriginalField: (rowKey: RowKey, field: string, oldValue: unknown) => void;
+  applyRowFields: (
+    rowKey: RowKey,
+    currentRow: Row,
+    entries: ReadonlyArray<readonly [string, unknown]>,
+  ) => Row;
   markRowUpdated: (rowKey: RowKey, row: Row) => void;
   revalidateRowIfNeeded: (row: Row, dataIndex: number, rowKey: RowKey) => void;
   onUndoRedoHistoryChange: () => void;
@@ -234,6 +239,7 @@ export class GridClipboard<Row> {
       const { row, rowKey, dataIndex } = item;
       const lineCells = matrix[dataOffset++]!;
       const changes: FieldChange[] = [];
+      const fieldUpdates: Array<[string, unknown]> = [];
 
       for (let dc = 0; dc < lineCells.length; dc++) {
         const targetColIdx = bounds.minCol + dc;
@@ -263,7 +269,7 @@ export class GridClipboard<Row> {
 
         if (oldValue !== newValue) {
           this.opts.recordOriginalField(rowKey, field, oldValue);
-          setValueByPath(row, field, newValue);
+          fieldUpdates.push([field, newValue]);
           changes.push({ field, oldValue, newValue, colId: col.colId });
           histBatch.push({ rowKey, colId: col.colId, field, oldValue, newValue });
           flashTargets.push({ rowKey, colId: col.colId });
@@ -271,20 +277,21 @@ export class GridClipboard<Row> {
       }
 
       if (changes.length > 0) {
-        this.opts.markRowUpdated(rowKey, row);
+        const nextRow = this.opts.applyRowFields(rowKey, row, fieldUpdates);
+        this.opts.markRowUpdated(rowKey, nextRow);
         if (this.opts.isDynamicHeight()) {
           this.opts.invalidateRowHeight(renderIdx, rowKey);
         }
         this.opts.rowPool.markRowDirty(rowKey);
         updatedRows++;
         this.opts.emitRowChange({
-          row,
+          row: nextRow,
           rowKey,
           rowIndex: dataIndex,
           changes,
           source: "paste",
         });
-        this.opts.revalidateRowIfNeeded(row, dataIndex, rowKey);
+        this.opts.revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
       }
     }
 

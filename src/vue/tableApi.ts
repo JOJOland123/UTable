@@ -130,7 +130,7 @@ export class UTableApi<Row = Record<string, unknown>> {
     const cfg = this.state.value;
     if (!cfg.api) {
       this.refreshRows();
-      return this.getDataSource();
+      return this.getData();
     }
 
     this.loading.value = true;
@@ -183,9 +183,16 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.selectedRows.value = this.grid.getSelectedRows();
   }
 
-  /** 获取当前全量行数据 */
-  getDataSource(): Row[] {
+  /** 获取当前全量行数据（含未保存编辑与被筛选隐藏的行） */
+  getData(): Row[] {
     if (this.grid) return this.grid.getData();
+    const raw = this.state.value.data ? toValue(this.state.value.data) : undefined;
+    return raw ? raw.slice() : [];
+  }
+
+  /** 获取当前筛选与排序后的视图行数据 */
+  getDisplayData(): Row[] {
+    if (this.grid) return this.grid.getDisplayData();
     const raw = this.state.value.data ? toValue(this.state.value.data) : undefined;
     return raw ? raw.slice() : [];
   }

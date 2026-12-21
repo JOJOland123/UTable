@@ -17,7 +17,7 @@ import {
   isObject,
   isString,
   mergeLocale,
-  setValueByPath,
+  setValueByPathImmutable,
 } from "../core";
 import type {
   CellRange,
@@ -163,8 +163,10 @@ export function createGrid<Row = Record<string, unknown>>(
   let pinnedTopRows: Row[] = [...(options.pinnedTopRows ?? [])];
   let pinnedBottomRows: Row[] = [...(options.pinnedBottomRows ?? [])];
 
+  const sourceIndexMap = new Map<RowKey, number>();
   const insertedKeys = new Set<RowKey>();
   const updatedRowMap = new Map<RowKey, Row>();
+  const originalRowMap = new Map<RowKey, Row>();
   const originalFieldMap = new Map<RowKey, Map<string, unknown>>();
   const removedRows: Row[] = [];
 
@@ -672,6 +674,84 @@ export function createGrid<Row = Record<string, unknown>>(
     }
   };
 
+  const rebuildSourceIndexMap = (): void => {
+    sourceIndexMap.clear();
+    for (let i = 0; i < sourceRows.length; i++) {
+      sourceIndexMap.set(getRowKey(sourceRows[i]!, i), i);
+    }
+  };
+
+  const replaceRowInTree = (
+    nodes: Row[],
+    childrenField: string,
+    prevRow: Row,
+    nextRow: Row,
+  ): boolean => {
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i]!;
+      if (node === prevRow) {
+        nodes[i] = nextRow;
+        return true;
+      }
+      const children = (node as Record<string, unknown>)[childrenField];
+      if (isArray(children) && children.length > 0) {
+        if (replaceRowInTree(children as Row[], childrenField, prevRow, nextRow)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  /** 行级写时复制（CoW）后同步替换内部源数组、树节点、显示数组与渲染项中的行引用 */
+  const replaceRowRef = (rowKey: RowKey, prevRow: Row, nextRow: Row): void => {
+    if (prevRow === nextRow) return;
+    const srcIdx = sourceIndexMap.get(rowKey);
+    if (srcIdx !== undefined && sourceRows[srcIdx] === prevRow) {
+      sourceRows[srcIdx] = nextRow;
+    } else if (treeModel.isActive()) {
+      const childrenField = options.tree?.childrenField ?? "children";
+      replaceRowInTree(sourceRows, childrenField, prevRow, nextRow);
+      const treeIdx = lastTreeAllNodes.indexOf(prevRow);
+      if (treeIdx !== -1) {
+        lastTreeAllNodes[treeIdx] = nextRow;
+      }
+    }
+    const renderIdx = rowIndexMap.get(rowKey);
+    if (renderIdx !== undefined) {
+      if (renderEntries) {
+        const entry = renderEntries[renderIdx];
+        if (entry && entry.kind === "data") {
+          entry.row = nextRow;
+          if (displayRows[entry.dataIndex] === prevRow) {
+            displayRows[entry.dataIndex] = nextRow;
+          }
+        }
+      } else if (displayRows[renderIdx] === prevRow) {
+        displayRows[renderIdx] = nextRow;
+      }
+    }
+  };
+
+  /** 以行级写时复制（CoW）方式写入字段，确保不修改外部传入的原始行对象 */
+  const applyImmutableRowPatch = (
+    rowKey: RowKey,
+    currentRow: Row,
+    entries: ReadonlyArray<readonly [string, unknown]>,
+  ): Row => {
+    if (entries.length === 0) return currentRow;
+    if (!insertedKeys.has(rowKey) && !originalRowMap.has(rowKey)) {
+      originalRowMap.set(rowKey, currentRow);
+    }
+    let nextRow = currentRow;
+    for (let i = 0; i < entries.length; i++) {
+      const [field, newValue] = entries[i]!;
+      nextRow = setValueByPathImmutable(nextRow, field, newValue);
+    }
+    replaceRowRef(rowKey, currentRow, nextRow);
+    return nextRow;
+  };
+
   const ensureVisibleColMap = (): void => {
     if (visibleColMapVersion === layoutVersion) return;
     visibleColMapVersion = layoutVersion;
@@ -719,6 +799,7 @@ export function createGrid<Row = Record<string, unknown>>(
     preserveDefaultHeight = false,
     prevDataRows?: readonly Row[],
   ): void => {
+    rebuildSourceIndexMap();
     const sortComparator = buildSortComparator(sorts, columnModel);
     const hasFilterTransforms = pluginRuntime.hasStageTransforms("filter");
     const hasSortTransforms = pluginRuntime.hasStageTransforms("sort");
@@ -888,6 +969,7 @@ export function createGrid<Row = Record<string, unknown>>(
     use: (p) => instance.use(p),
     on: subscribe,
     getData: () => instance.getData(),
+    getDisplayData: () => instance.getDisplayData(),
     setData: (r) => instance.setData(r),
     updateRow: (k, p, s) => instance.updateRow(k, p, s),
     refreshRows: (k) => instance.refreshRows(k),
@@ -1236,14 +1318,16 @@ export function createGrid<Row = Record<string, unknown>>(
     getSpanRangeFlags: (rowStart, rowEnd, colStart, colEnd): CellRangeFlags | null =>
       rangeController.getSpanFlags(rowStart, rowEnd, colStart, colEnd),
     setValue: (row, rowKey, dataIndex, colId, field, value) => {
-      const oldValue = getValueByPath(row, field);
+      const renderIdx = rowIndexMap.get(rowKey);
+      const latestItem = renderIdx !== undefined ? getDataAtRenderIndex(renderIdx) : null;
+      const currentRow = latestItem?.row ?? row;
+      const oldValue = getValueByPath(currentRow, field);
       if (oldValue === value) return;
       recordOriginalField(rowKey, field, oldValue);
-      setValueByPath(row, field, value);
+      const nextRow = applyImmutableRowPatch(rowKey, currentRow, [[field, value]]);
       if (!insertedKeys.has(rowKey)) {
-        updatedRowMap.set(rowKey, row);
+        updatedRowMap.set(rowKey, nextRow);
       }
-      const renderIdx = rowIndexMap.get(rowKey);
       invalidateMeasuredRow(renderIdx, rowKey);
       historyModel.record([{ rowKey, colId, field, oldValue, newValue: value }]);
       if (undoRedoEnabled) emitHistoryChange();
@@ -1251,36 +1335,40 @@ export function createGrid<Row = Record<string, unknown>>(
       dataVersion += 1;
       forceRender = true;
       emit("row-change", {
-        row,
+        row: nextRow,
         rowKey,
         rowIndex: dataIndex,
         changes: [{ field, oldValue, newValue: value, colId }],
         source: "user",
       });
-      revalidateRowIfNeeded(row, dataIndex, rowKey);
+      revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
       renderSync();
       triggerFlashCells([{ rowKey, colId }]);
       refreshStatusBar();
     },
     setValues: (row, rowKey, dataIndex, colId, patch) => {
+      const renderIdx = rowIndexMap.get(rowKey);
+      const latestItem = renderIdx !== undefined ? getDataAtRenderIndex(renderIdx) : null;
+      const currentRow = latestItem?.row ?? row;
       const changes: FieldChange[] = [];
       const histBatch: HistoryFieldChange[] = [];
+      const fieldUpdates: Array<[string, unknown]> = [];
       const entries = Object.entries(patch as Record<string, unknown>);
       for (let i = 0; i < entries.length; i++) {
         const [field, newValue] = entries[i]!;
-        const oldValue = getValueByPath(row, field);
+        const oldValue = getValueByPath(currentRow, field);
         if (oldValue !== newValue) {
           recordOriginalField(rowKey, field, oldValue);
-          setValueByPath(row, field, newValue);
+          fieldUpdates.push([field, newValue]);
           changes.push({ field, oldValue, newValue, colId });
           histBatch.push({ rowKey, colId, field, oldValue, newValue });
         }
       }
       if (changes.length === 0) return;
+      const nextRow = applyImmutableRowPatch(rowKey, currentRow, fieldUpdates);
       if (!insertedKeys.has(rowKey)) {
-        updatedRowMap.set(rowKey, row);
+        updatedRowMap.set(rowKey, nextRow);
       }
-      const renderIdx = rowIndexMap.get(rowKey);
       invalidateMeasuredRow(renderIdx, rowKey);
       historyModel.record(histBatch);
       if (undoRedoEnabled) emitHistoryChange();
@@ -1288,13 +1376,13 @@ export function createGrid<Row = Record<string, unknown>>(
       dataVersion += 1;
       forceRender = true;
       emit("row-change", {
-        row,
+        row: nextRow,
         rowKey,
         rowIndex: dataIndex,
         changes,
         source: "user",
       });
-      revalidateRowIfNeeded(row, dataIndex, rowKey);
+      revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
       renderSync();
       triggerFlashCells([{ rowKey, colId }]);
       refreshStatusBar();
@@ -2083,6 +2171,7 @@ export function createGrid<Row = Record<string, unknown>>(
       rowPool.clearMinHeights([rowKey]);
     },
     recordOriginalField,
+    applyRowFields: applyImmutableRowPatch,
     markRowUpdated: (rowKey, row) => {
       if (!insertedKeys.has(rowKey)) {
         updatedRowMap.set(rowKey, row);
@@ -2277,15 +2366,17 @@ export function createGrid<Row = Record<string, unknown>>(
 
       const targetVal = direction === "undo" ? item.oldValue : item.newValue;
       const prevVal = getValueByPath(dataEntry.row, item.field);
-      setValueByPath(dataEntry.row, item.field, targetVal);
+      const nextRow = applyImmutableRowPatch(item.rowKey, dataEntry.row, [[item.field, targetVal]]);
       if (!insertedKeys.has(item.rowKey)) {
-        updatedRowMap.set(item.rowKey, dataEntry.row);
+        updatedRowMap.set(item.rowKey, nextRow);
       }
 
       let bucket = grouped.get(item.rowKey);
       if (!bucket) {
-        bucket = { row: dataEntry.row, dataIndex: dataEntry.dataIndex, changes: [] };
+        bucket = { row: nextRow, dataIndex: dataEntry.dataIndex, changes: [] };
         grouped.set(item.rowKey, bucket);
+      } else {
+        bucket.row = nextRow;
       }
       bucket.changes.push({
         field: item.field,
@@ -2592,6 +2683,9 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     on: subscribe,
     getData() {
+      return [...sourceRows];
+    },
+    getDisplayData() {
       return [...displayRows];
     },
     setData(nextRows: Row[]) {
@@ -2600,6 +2694,7 @@ export function createGrid<Row = Record<string, unknown>>(
       sourceRows = [...nextRows];
       insertedKeys.clear();
       updatedRowMap.clear();
+      originalRowMap.clear();
       originalFieldMap.clear();
       removedRows.length = 0;
       validationModel.clear();
@@ -2628,41 +2723,39 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     updateRow(rowKey: RowKey, patch: Partial<Row>, source: RowChangeSource = "api") {
       const renderIdx = rowIndexMap.get(rowKey);
-      if (renderIdx === undefined) return;
-      const item = getDataAtRenderIndex(renderIdx);
-      if (!item) return;
-      const { row, dataIndex } = item;
+      const item = renderIdx !== undefined ? getDataAtRenderIndex(renderIdx) : null;
+      const srcIdx = item ? undefined : sourceIndexMap.get(rowKey);
+      const currentRow = item ? item.row : srcIdx !== undefined ? sourceRows[srcIdx] : undefined;
+      if (!currentRow) return;
+      const dataIndex = item ? item.dataIndex : (srcIdx ?? -1);
 
       const changes: FieldChange[] = [];
+      const fieldUpdates: Array<[string, unknown]> = [];
       const entries = Object.entries(patch as Record<string, unknown>);
-      let origMap = !insertedKeys.has(rowKey) ? originalFieldMap.get(rowKey) : undefined;
       for (let i = 0; i < entries.length; i++) {
         const [field, newValue] = entries[i]!;
-        const oldValue = getValueByPath(row, field);
+        const oldValue = getValueByPath(currentRow, field);
         if (oldValue !== newValue) {
-          if (!insertedKeys.has(rowKey)) {
-            if (!origMap) {
-              origMap = new Map<string, unknown>();
-              originalFieldMap.set(rowKey, origMap);
-            }
-            if (!origMap.has(field)) {
-              origMap.set(field, oldValue);
-            }
-          }
-          setValueByPath(row, field, newValue);
+          recordOriginalField(rowKey, field, oldValue);
+          fieldUpdates.push([field, newValue]);
           changes.push({ field, oldValue, newValue });
         }
       }
       if (changes.length === 0) return;
+      const nextRow = applyImmutableRowPatch(rowKey, currentRow, fieldUpdates);
       if (!insertedKeys.has(rowKey)) {
-        updatedRowMap.set(rowKey, row);
+        updatedRowMap.set(rowKey, nextRow);
       }
-      invalidateMeasuredRow(renderIdx, rowKey);
-      rowPool.markRowDirty(rowKey);
+      if (renderIdx !== undefined) {
+        invalidateMeasuredRow(renderIdx, rowKey);
+        rowPool.markRowDirty(rowKey);
+      }
       dataVersion += 1;
       forceRender = true;
-      emit("row-change", { row, rowKey, rowIndex: dataIndex, changes, source });
-      revalidateRowIfNeeded(row, dataIndex, rowKey);
+      emit("row-change", { row: nextRow, rowKey, rowIndex: dataIndex, changes, source });
+      if (item) {
+        revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
+      }
       scheduleRender();
       refreshStatusBar();
     },
@@ -2707,40 +2800,43 @@ export function createGrid<Row = Record<string, unknown>>(
       }
 
       if (tx.update && tx.update.length > 0) {
-        const keyMap = new Map<RowKey, Row>();
+        const keyIndexMap = new Map<RowKey, number>();
         for (let i = 0; i < sourceRows.length; i++) {
-          keyMap.set(getRowKey(sourceRows[i]!, i), sourceRows[i]!);
+          keyIndexMap.set(getRowKey(sourceRows[i]!, i), i);
         }
         for (let i = 0; i < tx.update.length; i++) {
           const nextRow = tx.update[i]!;
           const key = getRowKey(nextRow, i);
-          const target = keyMap.get(key);
-          if (target) {
+          const srcIdx = keyIndexMap.get(key);
+          const target = srcIdx !== undefined ? sourceRows[srcIdx] : undefined;
+          if (target && srcIdx !== undefined) {
+            const nextEntries = Object.entries(nextRow as Record<string, unknown>);
             if (!insertedKeys.has(key)) {
-              const nextEntries = Object.entries(nextRow as Record<string, unknown>);
-              let origMap = originalFieldMap.get(key);
+              if (!originalRowMap.has(key)) {
+                originalRowMap.set(key, target);
+              }
               for (let j = 0; j < nextEntries.length; j++) {
                 const [field, newValue] = nextEntries[j]!;
                 const oldValue = (target as Record<string, unknown>)[field];
                 if (oldValue !== newValue) {
-                  if (!origMap) {
-                    origMap = new Map<string, unknown>();
-                    originalFieldMap.set(key, origMap);
-                  }
-                  if (!origMap.has(field)) {
-                    origMap.set(field, oldValue);
-                  }
+                  recordOriginalField(key, field, oldValue);
                 }
               }
-              updatedRowMap.set(key, target);
             }
-            Object.assign(target as Record<string, unknown>, nextRow);
+            const mergedRow = {
+              ...(target as Record<string, unknown>),
+              ...(nextRow as Record<string, unknown>),
+            } as Row;
+            sourceRows[srcIdx] = mergedRow;
+            if (!insertedKeys.has(key)) {
+              updatedRowMap.set(key, mergedRow);
+            }
             const displayIdx = rowIndexMap.get(key);
             invalidateMeasuredRow(displayIdx, key);
             rowPool.markRowDirty(key);
             const item = displayIdx !== undefined ? getDataAtRenderIndex(displayIdx) : null;
             if (item) {
-              revalidateRowIfNeeded(item.row, item.dataIndex, key);
+              revalidateRowIfNeeded(mergedRow, item.dataIndex, key);
             }
             changed = true;
           }
@@ -2778,17 +2874,20 @@ export function createGrid<Row = Record<string, unknown>>(
       };
     },
     revertData(rowKeys?: RowKey[]) {
-      const targets = rowKeys && rowKeys.length > 0 ? rowKeys : [...originalFieldMap.keys()];
+      const targets =
+        rowKeys && rowKeys.length > 0
+          ? rowKeys
+          : [...new Set([...originalRowMap.keys(), ...originalFieldMap.keys()])];
       const invalidatedKeys: RowKey[] = [];
       for (let i = 0; i < targets.length; i++) {
         const rowKey = targets[i]!;
-        const origMap = originalFieldMap.get(rowKey);
+        const origRow = originalRowMap.get(rowKey);
         const renderIdx = rowIndexMap.get(rowKey);
         const item = renderIdx !== undefined ? getDataAtRenderIndex(renderIdx) : null;
-        if (origMap && item) {
-          for (const [field, oldVal] of origMap.entries()) {
-            setValueByPath(item.row, field, oldVal);
-          }
+        const srcIdx = item ? undefined : sourceIndexMap.get(rowKey);
+        const currentRow = item ? item.row : srcIdx !== undefined ? sourceRows[srcIdx] : undefined;
+        if (origRow && currentRow) {
+          replaceRowRef(rowKey, currentRow, origRow);
           if (!manualRowHeightKeys.has(rowKey)) {
             measuredHeightByKey.delete(rowKey);
           }
@@ -2796,9 +2895,14 @@ export function createGrid<Row = Record<string, unknown>>(
             virtualEngine.invalidateRow(renderIdx);
             invalidatedKeys.push(rowKey);
           }
-          rowPool.markRowDirty(rowKey);
-          revalidateRowIfNeeded(item.row, item.dataIndex, rowKey);
+          if (renderIdx !== undefined) {
+            rowPool.markRowDirty(rowKey);
+          }
+          if (item) {
+            revalidateRowIfNeeded(origRow, item.dataIndex, rowKey);
+          }
         }
+        originalRowMap.delete(rowKey);
         originalFieldMap.delete(rowKey);
         updatedRowMap.delete(rowKey);
       }
@@ -2807,6 +2911,7 @@ export function createGrid<Row = Record<string, unknown>>(
       }
       if (!rowKeys || rowKeys.length === 0) {
         updatedRowMap.clear();
+        originalRowMap.clear();
         originalFieldMap.clear();
         historyModel.clear();
         if (undoRedoEnabled) emitHistoryChange();
@@ -3371,9 +3476,9 @@ export function createGrid<Row = Record<string, unknown>>(
       if (Object.is(oldValue, newValue)) return false;
 
       recordOriginalField(item.rowKey, match.field, oldValue);
-      setValueByPath(item.row, match.field, newValue);
+      const nextRow = applyImmutableRowPatch(item.rowKey, item.row, [[match.field, newValue]]);
       if (!insertedKeys.has(item.rowKey)) {
-        updatedRowMap.set(item.rowKey, item.row);
+        updatedRowMap.set(item.rowKey, nextRow);
       }
       historyModel.record([
         { rowKey: item.rowKey, colId: match.colId, field: match.field, oldValue, newValue },
@@ -3385,13 +3490,13 @@ export function createGrid<Row = Record<string, unknown>>(
       dataVersion += 1;
       forceRender = true;
       emit("row-change", {
-        row: item.row,
+        row: nextRow,
         rowKey: item.rowKey,
         rowIndex: item.dataIndex,
         changes: [{ field: match.field, oldValue, newValue, colId: match.colId }],
         source: "api",
       });
-      revalidateRowIfNeeded(item.row, item.dataIndex, item.rowKey);
+      revalidateRowIfNeeded(nextRow, item.dataIndex, item.rowKey);
 
       const nextRes = searchModel.search({
         query: snapshot.query,
@@ -3440,9 +3545,9 @@ export function createGrid<Row = Record<string, unknown>>(
         if (Object.is(oldValue, newValue)) continue;
 
         recordOriginalField(item.rowKey, match.field, oldValue);
-        setValueByPath(item.row, match.field, newValue);
+        const nextRow = applyImmutableRowPatch(item.rowKey, item.row, [[match.field, newValue]]);
         if (!insertedKeys.has(item.rowKey)) {
-          updatedRowMap.set(item.rowKey, item.row);
+          updatedRowMap.set(item.rowKey, nextRow);
         }
         histBatch.push({
           rowKey: item.rowKey,
@@ -3454,8 +3559,10 @@ export function createGrid<Row = Record<string, unknown>>(
 
         let bucket = grouped.get(item.rowKey);
         if (!bucket) {
-          bucket = { row: item.row, dataIndex: item.dataIndex, changes: [] };
+          bucket = { row: nextRow, dataIndex: item.dataIndex, changes: [] };
           grouped.set(item.rowKey, bucket);
+        } else {
+          bucket.row = nextRow;
         }
         bucket.changes.push({
           field: match.field,
