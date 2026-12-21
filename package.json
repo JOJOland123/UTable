@@ -23,6 +23,7 @@
   "bugs": {
     "url": "https://github.com/JOJOland123/UTable/issues"
   },
+  "prepublishOnly": "pnpm run build",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
