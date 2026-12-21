@@ -1039,6 +1039,46 @@ body,
   margin: 0;
 }
 
+.doc-article blockquote.doc-callout-danger {
+  border-left: 4px solid #dc2626;
+  background: rgba(220, 38, 38, 0.08);
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.doc-article blockquote.doc-callout-danger .doc-callout-title {
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #dc2626;
+}
+
+.doc-article blockquote.doc-callout-danger strong {
+  color: #dc2626;
+  font-weight: 700;
+}
+
+.doc-article blockquote.doc-callout-danger code {
+  color: #991b1b;
+  background: rgba(220, 38, 38, 0.12);
+}
+
+html[data-theme="dark"] .doc-article blockquote.doc-callout-danger {
+  border-left-color: #f87171;
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+}
+
+html[data-theme="dark"] .doc-article blockquote.doc-callout-danger .doc-callout-title,
+html[data-theme="dark"] .doc-article blockquote.doc-callout-danger strong {
+  color: #f87171;
+}
+
+html[data-theme="dark"] .doc-article blockquote.doc-callout-danger code {
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.22);
+}
+
 .doc-article a {
   color: var(--doc-primary);
   text-decoration: none;

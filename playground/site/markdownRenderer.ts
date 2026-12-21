@@ -180,7 +180,19 @@ export function renderMarkdown(
         quoteLines.push(lines[i]!.trim().replace(/^>\s?/, ""));
         i += 1;
       }
-      out.push(`<blockquote><p>${renderInline(quoteLines.join("<br />"))}</p></blockquote>`);
+      const firstLine = quoteLines[0]?.trim() ?? "";
+      const alertMatch = firstLine.match(/^\[!(CAUTION|WARNING)\]$/i);
+      if (alertMatch) {
+        const bodyLines = quoteLines.slice(1).filter((l, idx, arr) => !(idx === 0 && l === "" && arr.length > 1));
+        const bodyHtml = bodyLines.map((l) => renderInline(l)).join("<br />");
+        const title = alertMatch[1]!.toUpperCase() === "CAUTION" ? "⚠️ 重点提醒" : "⚠️ 注意";
+        out.push(
+          `<blockquote class="doc-callout doc-callout-danger"><div class="doc-callout-title">${title}</div><p>${bodyHtml}</p></blockquote>`,
+        );
+      } else {
+        const bodyHtml = quoteLines.map((l) => renderInline(l)).join("<br />");
+        out.push(`<blockquote><p>${bodyHtml}</p></blockquote>`);
+      }
       continue;
     }
 

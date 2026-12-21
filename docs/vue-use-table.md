@@ -87,34 +87,33 @@ const [Table, tableApi] = useTable<EmployeeRow>({
 
 ### 行内编辑受控写法与注意事项
 
-在可编辑单元格插槽中，请使用受控绑定（如 `:model-value` + `@update:model-value` / `@change`）并调用 `setValue` / `setValues` 写入，不要直接对 `row.xxx` 使用 `v-model`（直接原地修改会绕过脏角标、校验消红、撤销栈与 `getRecordset()` 差量追踪）。实际使用时注意以下两点：
+> [!CAUTION]
+> **1. 禁止直接对 `row.xxx` 使用 `v-model`**：可编辑单元格请统一采用受控绑定（`:model-value` + `@update:model-value` / `@change`）并调用 `setValue` / `setValues` 写入，直接原地修改 `row` 会绕过脏角标、实时校验消红、撤销栈与 `getRecordset()` 差量追踪。
+> **2. 原生 `<input>` 中文输入法（IME）处理**：无需逐字联动时请直接使用 `@change`；若需实时响应 `@input`，必须判断 `!(e as InputEvent).isComposing` 并配合 `@compositionend` 上屏补写一次（`<el-input>` / `<a-input>` 等组件库已内置 IME 处理，可直接使用）。
+> **3. 弹窗 / 异步回调禁止延迟持有 `setValue`**：因虚拟滚动会复用单元格 DOM 槽位（`reuseOnRecycle: true`），跨弹窗选值或异步请求回写时**务必在触发瞬间按值捕获 `rowKey`**，回调完成后调用 `tableApi.updateRow(targetRowKey, patch, "user")` 按主键精准更新，避免滚动后写串行或静默失效。
 
-1. **原生 `<input>` 与中文输入法（IME）**：
-   - 不需要逐字联动时，原生 `<input>` 推荐直接使用 `@change`（失焦或回车提交），既避免打拼音中间态写入，也减少高频重绘与撤销记录碎片。
-   - 若确实需要实时输入响应，请在 `@input` 中过滤组合输入态，并配合 `@compositionend` 上屏后提交一次（`<el-input>` / `<a-input>` 等组件库已内置 IME 处理，直接用 `@update:model-value` 或 `@change` 即可）：
-     ```html
-     <input
-       :value="row.name"
-       @input="(e) => {
-         if (!(e as InputEvent).isComposing) {
-           setValue('name', (e.target as HTMLInputElement).value);
-         }
-       }"
-       @compositionend="(e) => setValue('name', (e.target as HTMLInputElement).value)"
-     />
-     ```
-2. **弹窗选值或异步回调回写请按 `rowKey` 更新**：
-   - 底层开启了虚拟滚动槽位复用（`reuseOnRecycle: true`），插槽传入的 `setValue` 始终绑定该 DOM 槽位**当前**所在的行。若在打开弹窗或发起异步请求后延迟调用 `setValue`，期间发生滚动可能导致写入串行或槽位卸载后静默失效。
-   - 正确做法是在触发交互时按值捕获 `rowKey`，异步完成后通过 `tableApi.updateRow(targetRowKey, patch, "user")` 按主键精准回写：
-     ```ts
-     const openUserPicker = (targetRowKey: RowKey) => {
-       showDialog({
-         onConfirm(pickedUser) {
-           tableApi.updateRow(targetRowKey, { owner: pickedUser.name }, "user");
-         },
-       });
-     };
-     ```
+原生 `<input>` 实时输入防 IME 打断示例：
+```html
+<input
+  :value="row.name"
+  @input="(e) => {
+    if (!(e as InputEvent).isComposing) {
+      setValue('name', (e.target as HTMLInputElement).value);
+    }
+  }"
+  @compositionend="(e) => setValue('name', (e.target as HTMLInputElement).value)"
+/>
+```
+弹窗 / 异步回调按 `rowKey` 安全回写示例：
+```ts
+const openUserPicker = (targetRowKey: RowKey) => {
+  showDialog({
+    onConfirm(pickedUser) {
+      tableApi.updateRow(targetRowKey, { owner: pickedUser.name }, "user");
+    },
+  });
+};
+```
 
 常用动态 Props（`data`、`columns`、`showCheckbox`、`showRadio`、`showSeq`、`showExpand`、`showDrag`、`theme`、`height`、`stripe`、`border`、`locale`、`highlightCrosshair`、`scrollbarXPosition`、`grouping`、`pinnedTopRows`、`pinnedBottomRows`）均支持响应式同步生效：
 
