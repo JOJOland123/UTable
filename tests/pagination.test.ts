@@ -528,18 +528,18 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
       }) as DOMRect;
 
     Object.defineProperty(rootEl, "offsetWidth", { configurable: true, value: 640 });
-    Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: 720 });
+    Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: 722 });
     Object.defineProperty(rootEl, "clientHeight", { configurable: true, value: 720 });
-    Object.defineProperty(rootEl, "clientTop", { configurable: true, value: 0 });
-    // Simulates wrapEl scrolled down by 120px: root starts at 100 - 120 = -20, ends at 700
+    Object.defineProperty(rootEl, "clientTop", { configurable: true, value: 1 });
+    // Simulates wrapEl scrolled down by 120px: root starts at 100 - 120 = -20 (innerTop = -19), ends at 702 (innerBottom = 701)
     rootEl.getBoundingClientRect = () =>
       ({
         top: -20,
-        bottom: 700,
+        bottom: 702,
         left: 0,
         right: 640,
         width: 640,
-        height: 720,
+        height: 722,
         x: 0,
         y: -20,
         toJSON: () => ({}),
@@ -547,12 +547,12 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
 
     wrapEl.dispatchEvent(new Event("scroll"));
 
-    // Header should stick to wrapEl top: 100 - (-20) = 120px
+    // Header should stick flush to wrapEl top without 1px border gap: 100 - (-20 + 1) = 119px
     expect(headerEl.classList.contains("is-page-sticky")).toBe(true);
-    expect(headerEl.style.transform).toBe("translate3d(0, 120px, 0)");
-    // Pagination wrap should stick to wrapEl bottom: 700 - 460 = 240px
+    expect(headerEl.style.transform).toBe("translate3d(0, 119px, 0)");
+    // Pagination wrap should stick to wrapEl bottom: (-20 + 1 + 720) - 460 = 241px
     expect(pgWrapEl.classList.contains("is-sticky")).toBe(true);
-    expect(pgWrapEl.style.transform).toBe("translate3d(0, -240px, 0)");
+    expect(pgWrapEl.style.transform).toBe("translate3d(0, -241px, 0)");
 
     // Toggle stickyMode OFF -> transforms and sticky classes must be cleared
     stickyMode.value = false;

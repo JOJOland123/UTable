@@ -550,16 +550,16 @@ export class ScrollController {
       scaleYForAuto = scaleY;
 
       const headerH = this.getHeaderHeight() + this.getPinnedTopHeight();
-      const rootInnerBottom =
-        rootRect.top + (this.rootEl.clientTop + this.rootEl.clientHeight) * scaleY;
+      const rootInnerTop = rootRect.top + this.rootEl.clientTop * scaleY;
+      const rootInnerBottom = rootInnerTop + this.rootEl.clientHeight * scaleY;
       const maxBottomInset = Math.max(0, this.rootEl.clientHeight - headerH - 24);
 
       if (stickyEnabled) {
         const offsetTop = cfg.offsetTop ?? 0;
         const offsetBottom = cfg.offsetBottom ?? 0;
         const maxTravel = Math.max(0, rootH - headerH - 48);
-        const rawDelta = (clip.hostTop + offsetTop - rootRect.top) / scaleY;
-        nextStickyTop = Math.max(0, Math.min(maxTravel, Math.round(rawDelta)));
+        const rawDelta = (clip.hostTop + offsetTop - rootInnerTop) / scaleY;
+        nextStickyTop = Math.max(0, Math.min(maxTravel, Math.floor(rawDelta)));
 
         if (this.getScrollbarXPosition() === "bottom") {
           const rawBottomOverflow = (rootInnerBottom - (clip.hostBottom - offsetBottom)) / scaleY;
