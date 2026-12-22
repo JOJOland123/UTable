@@ -1998,6 +1998,14 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(grid.getData().find((r) => r.id === 2)).toBe(origRow1);
     expect(grid.getRecordset().updateRecords).toHaveLength(0);
 
+    // 6. 先编辑再删除的行调用 revertData 不会复活或残留原始快照
+    grid.updateRow(1, { salary: 41000 }, "user");
+    grid.applyTransaction({ remove: [1] });
+    expect(grid.getData().find((r) => r.id === 1)).toBeUndefined();
+    grid.revertData();
+    expect(grid.getData().find((r) => r.id === 1)).toBeUndefined();
+    expect(grid.getRecordset().updateRecords).toHaveLength(0);
+
     grid.destroy();
   });
 });

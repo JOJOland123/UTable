@@ -130,13 +130,15 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `showSummary`      | `boolean`                                                              | 否   | `false`  | 根据列 `summary` 生成表尾汇总行          |
 | `summaryLabel`     | `string`                                                               | 否   | `"合计"` | 汇总行首列文案                             |
 
-### 2.5 校验与筛选
+### 2.5 校验、筛选与分页
 
 | 参数               | 类型                  | 必填 | 默认值    | 说明                                                                                    |
 | :----------------- | :-------------------- | :--- | :-------- | :-------------------------------------------------------------------------------------- |
 | `rowSchema`      | `RowValidator<Row>` | 否   | —        | 行校验：Zod 风格 `safeParseAsync` 对象，或返回 `{ 字段: 错误信息 }` 的同步/异步函数 |
 | `showErrorTooltip` | `boolean`         | 否   | `false`  | 校验失败后是否自动在首个报错单元格上弹出错误气泡（可被 `validate` 的 `showTooltip` 覆盖） |
 | `remoteFilter`   | `boolean`           | 否   | `false` | `true` 时只派发 `filter-change`，不在本地过滤                                       |
+| `remoteSort`     | `boolean`           | 否   | `false` | `true` 时只派发 `sort-change`，不在本地重排                                         |
+| `pagination`     | `boolean \| PaginationConfig` | 否 | `false` | 开启分页：`true` 启用默认后端分页（`mode: "server"`），或传配置对象（见 [4.18](#418-paginationconfig-分页配置)） |
 | `defaultFilters` | `ColumnFilterMap`   | 否   | —        | 初始生效的筛选条件                                                                      |
 
 ---
@@ -380,6 +382,25 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `unmount?(container)`        | 出池或销毁时释放                                                                                                            |
 | `reuseOnRecycle?: boolean`   | 默认 `false`，按 `rowKey:colId` 卸载重建以隔离组件状态；纯原生无状态渲染可设为 `true`，滚动时直接 `update` 复用 DOM |
 
+### 4.18 PaginationConfig 分页配置
+
+| 参数 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `mode` | `"server" \| "client"` | `"server"` | 分页模式：后端分页（默认）或前端切片分页 |
+| `currentPage` | `number` | `1` | 当前页码（从 1 开始） |
+| `pageSize` | `number` | `20` | 每页条数 |
+| `total` | `number` | `0` | 总条数（`server` 模式由接口/外部传入；`client` 模式自动取筛选后总行数） |
+| `pageSizes` | `number[]` | `[10, 20, 50, 100]` | 可选每页条数下拉选项 |
+| `layout` | `PaginationLayoutItem[]` | `['total', 'sizes', 'prev', 'pager', 'next', 'jumper']` | 分页条元素布局顺序 |
+| `align` | `"left" \| "center" \| "right"` | `"right"` | 分页条水平对齐方式 |
+| `hideOnSinglePage` | `boolean` | `false` | 仅 1 页时是否自动隐藏分页条 |
+| `disabled` | `boolean` | `false` | 是否禁用分页条全部交互控件 |
+| `sticky` | `boolean \| PaginationStickyConfig` | `false` | 复用 `ScrollController` 吸底置底，支持 `{ offsetBottom?: number }` |
+| `autoScrollTop` | `boolean` | `true` | 翻页或切换 `pageSize` 后是否自动滚回表体顶部 |
+| `autoSeq` | `boolean` | `true` | 序号列是否自动按 `(currentPage - 1) * pageSize + 1` 连续编号 |
+| `resetPage` | `boolean \| PaginationResetConfig` | 默认 `search/filter/pageSize` 为 `true` | 各操作触发时是否自动重置回第 1 页（`search` 仅供外部参考，Vue 不再自动深监听 `searchInfo`） |
+| `hideBuiltin` | `boolean` | `false` | 隐藏内置分页条 UI（Vue 传入 `#pagination` 插槽时自动开启） |
+
 ---
 
 ## 5. Vue 3 专属参数、Props 与插槽
@@ -401,10 +422,11 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `data`        | `MaybeRefOrGetter<Row[]>`                                   | 否   | —        | **单向**数据源（不支持 `v-model`），修改数据请用 `tableApi`                                                        |
 | `api`         | `(params: UTableFetchParams) => Promise<unknown> \| unknown` | 否   | —        | 远程请求函数，配合 `reload()`                                                                                              |
 | `immediate`   | `boolean`                                                   | 否   | `true`  | 配置了 `api` 时挂载后立即请求                                                                                              |
-| `searchInfo`  | `Record<string, unknown>`                                   | 否   | —        | 请求附加参数                                                                                                                 |
+| `searchInfo`  | `Record<string, unknown>`                                   | 否   | —        | 请求附加参数（Vue 不再自动深监听；变更后请调用 `tableApi.reload(undefined, { resetPage: true })` 按需读取最新值）                                                                                                                 |
 | `beforeFetch` | `(params) => params \| Promise<params>`                      | 否   | —        | 请求前处理参数                                                                                                               |
 | `afterFetch`  | `(result) => Row[] \| Promise<Row[]>`                        | 否   | —        | 请求结果转换为行数组                                                                                                         |
 | `fetchField`  | `string`                                                    | 否   | 自动识别  | 从返回对象读取行数组的路径（如 `'data.records'`）；不传时依次尝试 `records` / `list` / `rows` / `items` / `data` |
+| `totalField`  | `string`                                                    | 否   | 自动识别  | 从返回对象读取总条数的路径（如 `'meta.total'`）；不传时依次尝试 `total` / `totalCount` / `count` / `data.total` |
 | `loading`     | `boolean`                                                   | 否   | `false` | 加载状态                                                                                                                     |
 | `tableApi`    | `UTableApi<Row>`                                            | 否   | —        | 由 `useTable` 自动注入                                                                                                     |
 
@@ -442,6 +464,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `#expand` / `#expand-content` | `FullWidthRenderParams` | 展开行内容 |
 | `#row-before` / `#row-after` | `FullWidthRenderParams` | 前置 / 后置附属行内容 |
 | `#tooltip` | `CellTooltipRenderParams` | 全局默认 Tooltip 气泡自定义插槽（可在其中复用单元格同一业务组件） |
+| `#pagination` | `VuePaginationSlotProps` | 自定义分页条插槽（提供后自动隐藏内置分页 UI 并继承吸底容器） |
 | `#列插槽名` | `CellRenderParams` | 列配置 `slots: { default: "插槽名" }` 指定的单元格插槽 |
 | `#表头插槽名` | `HeaderRenderParams` | 列配置 `slots: { header: "插槽名" }` 指定的表头插槽 |
 | `#tooltip插槽名` | `CellTooltipRenderParams` | 列配置 `slots: { tooltip: "插槽名" }` 或 `#colId_tooltip` 指定的列级 Tooltip 插槽 |
@@ -481,6 +504,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `row-resize`             | `{ rowKey, rowIndex, height }`                              | 行高拖拽完成                               |
 | `history-change`         | `HistorySnapshot`                                           | 撤销栈或脏格数变化                         |
 | `search-change`          | `SearchResult`                                              | 查找关键词或当前命中变化                   |
+| `page-change`            | `{ currentPage, pageSize, total, pageCount, reason }`       | 页码、每页条数或自动重置变化               |
 | `destroy`                | —                                                            | 表格销毁                                   |
 
 `row-change` 的 `source` 取值：`"user" | "api" | "paste" | "undo" | "redo"`；`FieldChange`：`{ field, oldValue, newValue, colId? }`。
@@ -496,6 +520,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | 成员                                                                      | 说明                                                              |
 | :------------------------------------------------------------------------ | :---------------------------------------------------------------- |
 | `loading`                                                               | `Ref<boolean>`，加载状态                                        |
+| `pagination`                                                            | `ShallowRef<PaginationState>`，当前分页状态镜像，自动同步         |
 | `selectedKeys` / `selectedRows`                                       | `ShallowRef`，勾选主键 / 行数据镜像，选中变化时自动同步         |
 | `radioRowKey` / `radioRow`                                            | `Ref` / `ShallowRef`，单选选中主键 / 行数据镜像，自动同步         |
 | `reload(params?)`                                                       | 配置了 `api` 时重新请求（自动带当前排序与筛选），否则刷新可见行 |
@@ -595,10 +620,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 
 ### 7.9 分页 (`pagination`)
 
-| 配置 / 方法 / 事件 | 说明 |
-| :------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------- |
-| `pagination?: boolean \| PaginationConfig` | 不传或 `false` 关闭分页；`true` 开启默认后端分页（`mode: "server"`）；传对象可配置 `mode`（`"server" \| "client"`）、`currentPage`、`pageSize`、`total`、`pageSizes`、`layout`、`align`、`hideOnSinglePage`、`disabled`、`sticky`（`boolean \| { offsetBottom?: number }`）、`autoScrollTop`、`autoSeq`、`resetPage` |
-| `remoteSort?: boolean` | 是否将列排序交由服务端处理（`true` 时仅派发 `sort-change` 不在本地重排） |
+| 方法 | 说明 |
+| :--------------------------------- | :-------------------------------------------------------------------------------------------------- |
 | `getPagination()` | 返回当前分页状态快照 `{ enabled, mode, currentPage, pageSize, total, pageCount }` |
 | `setPagination(patch)` | 动态开关或局部更新分页配置（`false` 关闭、`true` 启用或传 `Partial<PaginationConfig>`） |
-| `"page-change"` 事件 | 页码、每页条数或自动重置变化时触发，载荷 `{ currentPage, pageSize, total, pageCount, reason }` |

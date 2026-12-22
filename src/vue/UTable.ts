@@ -1,5 +1,4 @@
 import {
-  computed,
   defineComponent,
   h,
   inject,
@@ -33,7 +32,6 @@ import {
   type GroupConfig,
   type OverflowMode,
   type PaginationConfig,
-  type PaginationResetConfig,
   type RowKey,
 } from "../core";
 import { getValueByPath, isFunction, isObject, isRowKey, isString } from "../core/utils";
@@ -212,17 +210,6 @@ function buildRowKeyGetter<Row>(
   return (_row, index) => index;
 }
 
-function shouldResetPageOnSearch(
-  pagination: boolean | PaginationConfig | undefined,
-): boolean {
-  if (!pagination) return false;
-  if (pagination === true) return true;
-  const rp: boolean | PaginationResetConfig | undefined = pagination.resetPage;
-  if (rp === false) return false;
-  if (rp === true || rp === undefined) return true;
-  return rp.search !== false;
-}
-
 function withHideBuiltinPagination(
   pg: boolean | PaginationConfig | undefined,
   hasCustomSlot: boolean,
@@ -230,6 +217,64 @@ function withHideBuiltinPagination(
   if (!pg || !hasCustomSlot) return pg;
   if (pg === true) return { hideBuiltin: true };
   return { ...pg, hideBuiltin: true };
+}
+
+function arePaginationValuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!Object.is(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (isObject(a) && isObject(b)) {
+    const aKeys = Object.keys(a);
+    const bKeys = Object.keys(b);
+    if (aKeys.length !== bKeys.length) return false;
+    for (let i = 0; i < aKeys.length; i++) {
+      const k = aKeys[i]!;
+      if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
+      if (!Object.is((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+function clonePaginationProp(
+  pg: boolean | PaginationConfig | undefined,
+): boolean | PaginationConfig | undefined {
+  if (!isObject(pg)) return pg;
+  const cloned: PaginationConfig = { ...pg };
+  if (pg.pageSizes) cloned.pageSizes = pg.pageSizes.slice();
+  if (pg.layout) cloned.layout = pg.layout.slice();
+  if (isObject(pg.sticky)) cloned.sticky = { ...pg.sticky };
+  if (isObject(pg.resetPage)) cloned.resetPage = { ...pg.resetPage };
+  return cloned;
+}
+
+function diffPaginationProp(
+  prev: boolean | PaginationConfig | undefined,
+  next: boolean | PaginationConfig | undefined,
+): boolean | Partial<PaginationConfig> | null {
+  if (next === undefined) return null;
+  if (!isObject(prev) || !isObject(next)) {
+    return Object.is(prev, next) ? null : next;
+  }
+  const patch: Record<string, unknown> = {};
+  let hasDiff = false;
+  const prevRec = prev as Record<string, unknown>;
+  const nextRec = next as Record<string, unknown>;
+  for (const key of Object.keys(nextRec)) {
+    if (!arePaginationValuesEqual(prevRec[key], nextRec[key])) {
+      patch[key] = nextRec[key];
+      hasDiff = true;
+    }
+  }
+  return hasDiff ? (patch as Partial<PaginationConfig>) : null;
 }
 
 /**
@@ -466,6 +511,7 @@ export const UTable = defineComponent({
 
     let grid: GridInstance<Record<string, unknown>> | null = null;
     const eventCleanups: Array<() => void> = [];
+    let lastPropPagination = clonePaginationProp(props.pagination);
 
     const getMergedOptions = (): UTableProps<Record<string, unknown>> => {
       const apiState = activeApi.state.value;
@@ -700,24 +746,26 @@ export const UTable = defineComponent({
       bindForwardEvent(instance, "row-change");
       bindForwardEvent(instance, "sort-change", () => {
         activeApi.syncPaginationFromGrid();
-        const curCfg = activeApi.state.value;
-        if (curCfg.api && curCfg.remoteSort) {
+        const curApi = props.api ?? activeApi.state.value.api;
+        const curRemoteSort = props.remoteSort ?? activeApi.state.value.remoteSort;
+        if (curApi && curRemoteSort) {
           void activeApi.reload(undefined, { resetPage: false });
         }
       });
       bindForwardEvent(instance, "filter-change", () => {
         activeApi.syncPaginationFromGrid();
-        const curCfg = activeApi.state.value;
-        if (curCfg.api && curCfg.remoteFilter) {
+        const curApi = props.api ?? activeApi.state.value.api;
+        const curRemoteFilter = props.remoteFilter ?? activeApi.state.value.remoteFilter;
+        if (curApi && curRemoteFilter) {
           void activeApi.reload(undefined, { resetPage: false });
         }
       });
       bindForwardEvent(instance, "page-change", (payload) => {
         activeApi.syncPaginationFromGrid();
-        const curCfg = activeApi.state.value;
+        const curApi = props.api ?? activeApi.state.value.api;
         const pg = activeApi.getPagination();
         if (
-          curCfg.api &&
+          curApi &&
           pg.enabled &&
           pg.mode === "server" &&
           (payload.reason === "page" || payload.reason === "page-size")
@@ -824,9 +872,33 @@ export const UTable = defineComponent({
             );
             activeApi.syncPaginationFromGrid();
           }
+          if (patch.remoteFilter !== undefined || patch.remoteSort !== undefined) {
+            (
+              grid as {
+                setRemoteMode?: (remote: { remoteFilter?: boolean; remoteSort?: boolean }) => void;
+              }
+            ).setRemoteMode?.({
+              remoteFilter: patch.remoteFilter,
+              remoteSort: patch.remoteSort,
+            });
+          }
         },
         setColumns(cols) {
           applyVueColumns(cols);
+        },
+        getFetchOptions() {
+          const s = activeApi.state.value;
+          return {
+            api: props.api ?? s.api,
+            searchInfo: props.searchInfo ?? s.searchInfo,
+            beforeFetch: props.beforeFetch ?? s.beforeFetch,
+            afterFetch: props.afterFetch ?? s.afterFetch,
+            fetchField: props.fetchField ?? s.fetchField,
+            totalField: props.totalField ?? s.totalField,
+          };
+        },
+        syncLoading(internalLoading) {
+          grid?.setLoading(Boolean(props.loading ?? internalLoading));
         },
       });
 
@@ -865,7 +937,7 @@ export const UTable = defineComponent({
       },
     );
 
-    // 收拢 15 项配置 props 为单个批量监听，父组件同时切换多个外观/布局 prop 时在同一微任务内按需局部更新
+    // 收拢全部配置 props 为单个批量浅监听，父组件同时切换多个 prop 时在同一微任务内按需局部更新
     watch(
       () =>
         [
@@ -891,6 +963,10 @@ export const UTable = defineComponent({
           props.minWidth,
           props.filter,
           props.showErrorTooltip,
+          props.remoteFilter,
+          props.remoteSort,
+          props.loading,
+          props.pagination,
         ] as const,
       (next, prev) => {
         if (!grid) return;
@@ -917,6 +993,10 @@ export const UTable = defineComponent({
           minWidth,
           filter,
           showErrorTooltip,
+          remoteFilter,
+          remoteSort,
+          loading,
+          pagination,
         ] = next;
         if (theme !== prev[0] && theme) grid.setTheme(theme);
         if (density !== prev[1] && density) grid.setDensity(density);
@@ -973,37 +1053,54 @@ export const UTable = defineComponent({
         if (showErrorTooltip !== prev[21] && showErrorTooltip !== undefined) {
           grid.setShowErrorTooltip(showErrorTooltip);
         }
-      },
-    );
-
-    watch(
-      () => props.pagination,
-      (nextPg) => {
-        if (!grid || nextPg === undefined) return;
-        activeApi.setState({ pagination: nextPg });
-        if (slots.pagination && !paginationSlotHost.value) {
-          paginationSlotHost.value =
-            (grid as { getPaginationSlotHost?: () => HTMLDivElement }).getPaginationSlotHost?.() ??
-            null;
+        if (remoteFilter !== prev[22] || remoteSort !== prev[23]) {
+          const remotePatch: { remoteFilter?: boolean; remoteSort?: boolean } = {};
+          if (remoteFilter !== prev[22] && remoteFilter !== undefined) {
+            remotePatch.remoteFilter = remoteFilter;
+          }
+          if (remoteSort !== prev[23] && remoteSort !== undefined) {
+            remotePatch.remoteSort = remoteSort;
+          }
+          if (Object.keys(remotePatch).length > 0) {
+            activeApi.setState(remotePatch);
+            (
+              grid as {
+                setRemoteMode?: (remote: { remoteFilter?: boolean; remoteSort?: boolean }) => void;
+              }
+            ).setRemoteMode?.(remotePatch);
+          }
         }
-        grid.setPagination(
-          withHideBuiltinPagination(nextPg, Boolean(slots.pagination)) ?? false,
-        );
-        activeApi.syncPaginationFromGrid();
+        if (loading !== prev[24]) {
+          grid.setLoading(Boolean(loading ?? activeApi.loading.value));
+        }
+        if (pagination !== prev[25] && pagination !== undefined) {
+          const diff = diffPaginationProp(lastPropPagination, pagination);
+          lastPropPagination = clonePaginationProp(pagination);
+          if (diff !== null) {
+            if (typeof diff === "boolean") {
+              activeApi.setState({ pagination: diff });
+            } else {
+              const prevStatePg = activeApi.state.value.pagination;
+              activeApi.setState({
+                pagination: {
+                  ...(isObject(prevStatePg) ? prevStatePg : {}),
+                  ...diff,
+                },
+              });
+            }
+            if (slots.pagination && !paginationSlotHost.value) {
+              paginationSlotHost.value =
+                (
+                  grid as { getPaginationSlotHost?: () => HTMLDivElement }
+                ).getPaginationSlotHost?.() ?? null;
+            }
+            grid.setPagination(
+              withHideBuiltinPagination(diff, Boolean(slots.pagination)) ?? false,
+            );
+            activeApi.syncPaginationFromGrid();
+          }
+        }
       },
-      { deep: true },
-    );
-
-    watch(
-      () => props.searchInfo,
-      (nextSearchInfo) => {
-        if (!grid) return;
-        activeApi.setState({ searchInfo: nextSearchInfo });
-        if (!activeApi.state.value.api) return;
-        const shouldReset = shouldResetPageOnSearch(activeApi.state.value.pagination);
-        void activeApi.reload(undefined, { resetPage: shouldReset });
-      },
-      { deep: true },
     );
 
     const setSlotPage = (nextPage: number): void => {
@@ -1022,7 +1119,7 @@ export const UTable = defineComponent({
         pageCount: after.pageCount,
         reason: "page",
       });
-      if (activeApi.state.value.api && after.mode === "server") {
+      if ((props.api ?? activeApi.state.value.api) && after.mode === "server") {
         void activeApi.reload(undefined, { resetPage: false });
       }
     };
@@ -1049,16 +1146,10 @@ export const UTable = defineComponent({
         pageCount: after.pageCount,
         reason: "page-size",
       });
-      if (activeApi.state.value.api && after.mode === "server") {
+      if ((props.api ?? activeApi.state.value.api) && after.mode === "server") {
         void activeApi.reload(undefined, { resetPage: false });
       }
     };
-
-    const isLoading = computed(() => Boolean(props.loading ?? activeApi.loading.value));
-
-    watch(isLoading, (nextLoading) => {
-      grid?.setLoading(nextLoading);
-    });
 
     onBeforeUnmount(() => {
       for (let i = 0; i < eventCleanups.length; i++) {

@@ -338,6 +338,12 @@ body.ut-resizing-row {
   height: 30px;
 }
 
+.ut-status-bar.is-sticky {
+  position: relative;
+  z-index: 33;
+  will-change: transform;
+}
+
 .ut-status-left,
 .ut-status-right {
   display: inline-flex;

@@ -2,6 +2,25 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.4.0 (2026-12-22)
+
+### Features & Enhancements
+- **Pagination Engine & Sticky Bottom Bar (`pagination`)**: Added unified server (default) and client slicing pagination with cross-page continuous `seq` numbering (`autoSeq`), configurable `resetPage` rules, `remoteSort`, `page-change` event, `getPagination()` / `setPagination()`, and GPU-accelerated `sticky` bottom positioning via `ScrollController`.
+- **Vue 3 Pagination & Remote Props Integration**: Added `pagination`, `api`, `immediate`, `searchInfo`, `beforeFetch`, `afterFetch`, `fetchField`, `totalField`, `remoteFilter`, `remoteSort` props with monotonic `requestSeq` race protection, reactive `tableApi.pagination` mirror, and custom `#pagination` slot inheriting sticky positioning.
+- **Interactive Pagination Demos & Docs**: Added `docs/pagination.md` plus interactive Vue 3 & Native TS pagination demos in the portal.
+- **CI Trusted Publishing**: Upgraded release workflow to Node 24 with npm OIDC trusted publishing (`--provenance`).
+
+### Bug Fixes
+- **Inline `:pagination` Prop Re-render**: Diffed `props.pagination` changes in `UTable` so parent re-renders with identical inline objects do not overwrite user-selected `pageSize` / `currentPage`.
+- **Client Pagination Cross-Page `validate()`**: Automatically switches to the page containing the first invalid row before scrolling and showing the error tooltip.
+- **`statusBar` + Sticky `pagination` Stacking**: Synchronously lifts the bottom status bar and X-scrollbar above the sticky pagination bar without overlap.
+- **`applyTransaction({ remove })` & `prepublishOnly`**: Cleared `originalRowMap` / `originalFieldMap` on row removal and moved `prepublishOnly` under `package.json` `scripts`.
+
+## v0.3.1 (2026-12-21)
+
+### Maintenance
+- Rebuilt `dist/` release artifacts and prepared `prepublishOnly` build hook for npm publishing.
+
 ## v0.3.0 (2026-12-21)
 
 ### Breaking Changes

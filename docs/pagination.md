@@ -33,16 +33,17 @@ createGrid(el, {
 });
 ```
 
-## 2. Vue 3 Props 驱动与 `searchInfo` 自动联动
+## 2. Vue 3 Props 驱动与显式 `reload()` 查询
 
-在 Vue 3 中可直接向 `<UTable />` 传入 `api`、`searchInfo`、`pagination` 与 `totalField`，无需手动调用 `reload()`：
+在 Vue 3 中可直接向 `<UTable />` 传入 `api`、`searchInfo`、`pagination` 与 `totalField`：
 
 - 挂载后自动携带 `{ currentPage, pageSize, sorts, filters, ...searchInfo }` 请求接口，并按 `totalField`（默认自动兼容 `total` / `totalCount` / `count` / `data.total` 等）回填总条数。
-- 当 `searchInfo` 变化时，按 `resetPage.search`（默认 `true`）自动回到第 1 页并重新请求。
+- 为避免深监听开销，组件**不对 `searchInfo` 做自动 `watch`**；变更查询条件后请显式调用 `tableApi.reload(undefined, { resetPage: true })`，`reload()` 会按需读取最新 `searchInfo` / `api` 等 Props 并回到第 1 页请求。
 - 内置单调递增 `requestSeq` 竞态保护，快速翻页或切换条件时较慢的旧请求结果会被自动丢弃。
 
 ```vue
 <UTable
+  ref="tableRef"
   row-key="id"
   show-seq
   :columns="columns"
@@ -51,6 +52,7 @@ createGrid(el, {
   total-field="meta.total"
   :pagination="{ pageSize: 20, sticky: true }"
 />
+<!-- 点击查询时：tableRef.value?.tableApi.reload(undefined, { resetPage: true }) -->
 ```
 
 ## 3. 可配置 `resetPage` 重置策略
@@ -59,7 +61,7 @@ createGrid(el, {
 
 | 触发项 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `search` | `true` | `searchInfo` 变化时自动回第 1 页 |
+| `search` | `true` | 供外部或自定义逻辑参考的查询重置开关（Vue 不再自动深监听 `searchInfo`） |
 | `filter` | `true` | 表头列筛选变化时自动回第 1 页 |
 | `pageSize` | `true` | 切换每页条数时自动回第 1 页 |
 | `sort` | `false` | 排序变化时默认留在当前页 |

@@ -78,7 +78,7 @@ function extractFetchedTotal(res: unknown, totalField?: string): number | null {
   return null;
 }
 
-function resolvePaginationReset(
+function shouldResetPagination(
   pagination: boolean | PaginationConfig | undefined,
   action: keyof PaginationResetConfig,
 ): boolean {
@@ -199,6 +199,15 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.callbacks?.applyProps(props);
   }
 
+  /** 显式同步加载态到底层表格实例（优先尊重外部 loading prop） */
+  private syncLoadingToGrid(next: boolean): void {
+    if (this.callbacks?.syncLoading) {
+      this.callbacks.syncLoading(next);
+    } else if (this.grid && isFunction(this.grid.setLoading)) {
+      this.grid.setLoading(next);
+    }
+  }
+
   /** 设置加载状态 */
   setLoading(loading: boolean): void {
     this.loading.value = loading;
@@ -211,14 +220,14 @@ export class UTableApi<Row = Record<string, unknown>> {
     params?: UTableFetchParams,
     options?: { resetPage?: boolean },
   ): Promise<Row[]> {
-    const cfg = this.state.value;
-    if (!cfg.api) {
+    const fetchCfg = this.callbacks?.getFetchOptions?.() ?? this.state.value;
+    if (!fetchCfg.api) {
       this.refreshRows();
       return this.getData();
     }
 
     const shouldReset =
-      options?.resetPage ?? resolvePaginationReset(cfg.pagination, "reload");
+      options?.resetPage ?? shouldResetPagination(this.state.value.pagination, "reload");
     const curPg = this.getPagination();
     if (curPg.enabled && shouldReset && curPg.currentPage !== 1) {
       this.grid?.setPagination({ currentPage: 1 });
@@ -228,6 +237,7 @@ export class UTableApi<Row = Record<string, unknown>> {
     const activePg = this.getPagination();
     const seq = ++this.requestSeq;
     this.loading.value = true;
+    this.syncLoadingToGrid(true);
     try {
       const pageParams: Partial<UTableFetchParams> =
         activePg.enabled && activePg.mode !== "client"
@@ -237,25 +247,25 @@ export class UTableApi<Row = Record<string, unknown>> {
         ...pageParams,
         sorts: this.grid?.getSorts() ?? [],
         filters: this.grid?.getFilters() ?? {},
-        ...cfg.searchInfo,
+        ...fetchCfg.searchInfo,
         ...params,
       };
-      if (cfg.beforeFetch) {
-        requestParams = await cfg.beforeFetch(requestParams);
+      if (fetchCfg.beforeFetch) {
+        requestParams = await fetchCfg.beforeFetch(requestParams);
       }
-      const rawRes = await cfg.api(requestParams);
+      const rawRes = await fetchCfg.api(requestParams);
       if (seq !== this.requestSeq) {
         return this.getData();
       }
-      const rows = cfg.afterFetch
-        ? await cfg.afterFetch(rawRes)
-        : extractFetchedRows<Row>(rawRes, cfg.fetchField);
+      const rows = fetchCfg.afterFetch
+        ? await fetchCfg.afterFetch(rawRes)
+        : extractFetchedRows<Row>(rawRes, fetchCfg.fetchField);
       if (seq !== this.requestSeq) {
         return this.getData();
       }
       const latestPg = this.getPagination();
       if (latestPg.enabled && latestPg.mode !== "client") {
-        const extractedTotal = extractFetchedTotal(rawRes, cfg.totalField);
+        const extractedTotal = extractFetchedTotal(rawRes, fetchCfg.totalField);
         if (extractedTotal !== null) {
           this.grid?.setPagination({ total: extractedTotal });
         }
@@ -268,6 +278,7 @@ export class UTableApi<Row = Record<string, unknown>> {
     } finally {
       if (seq === this.requestSeq) {
         this.loading.value = false;
+        this.syncLoadingToGrid(false);
       }
     }
   }

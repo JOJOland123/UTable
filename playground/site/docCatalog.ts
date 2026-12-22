@@ -282,7 +282,7 @@ export const DOC_PAGES: readonly DocPageMeta[] = [
     title: "分页与吸底置底",
     subtitle: "Pagination & Sticky Bottom",
     summary:
-      "一套配置覆盖后端分页（默认）与前端切片分页，支持 Vue Props 驱动（api + searchInfo 自动重置与竞态保护）、跨页连续序号、GPU 吸底置底与自定义 #pagination 插槽。",
+      "一套配置覆盖后端分页（默认）与前端切片分页，支持 Vue Props 驱动（reload 按需读取最新 searchInfo、无深监听开销与竞态保护）、跨页连续序号、GPU 吸底置底与自定义 #pagination 插槽。",
     badge: "新",
     vueDemoId: "vue-pagination",
     nativeDemoId: "pagination",

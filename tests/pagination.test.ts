@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
-import { defineComponent, h, nextTick, ref } from "vue";
+import { defineComponent, h, nextTick, ref, shallowRef } from "vue";
 import { createApp } from "vue";
 import { createGrid, type ColumnDef } from "../src";
 import { UTable, useTable, type UTableFetchParams } from "../src/vue";
@@ -188,7 +188,7 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     host.remove();
   });
 
-  it("supports Vue props-driven api + searchInfo watch + totalField + requestSeq race guard + #pagination slot", async () => {
+  it("supports Vue props-driven api + lazy searchInfo read on reload + loading sync + totalField + requestSeq race guard + #pagination slot", async () => {
     const mountHost = createHost(640, 360);
     const receivedParams: UTableFetchParams[] = [];
 
@@ -199,7 +199,7 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
       receivedParams.push({ ...params });
       callIdx += 1;
       const myCall = callIdx;
-      // Call #2 is intentionally slow to test race-condition guard against Call #3
+      // Call #2 is intentionally slow to test loading sync and race-condition guard against Call #3
       if (myCall === 2) {
         return new Promise((resolve) => {
           deferred.resolve = resolve;
@@ -220,7 +220,7 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     });
 
     const searchInfo = ref<{ keyword: string }>({ keyword: "init" });
-    const tableRef = ref<{ tableApi: ReturnType<typeof useTable<ItemRow>>[1] } | null>(null);
+    const tableRef = shallowRef<{ tableApi: ReturnType<typeof useTable<ItemRow>>[1] } | null>(null);
 
     const App = defineComponent({
       setup() {
@@ -270,17 +270,28 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
       "1/30",
     );
     expect(receivedParams[0]).toMatchObject({ currentPage: 1, pageSize: 5, keyword: "init" });
+    expect(tableRef.value?.tableApi.loading.value).toBe(false);
+    expect(tableRef.value?.tableApi.getGrid()?.isLoading()).toBe(false);
 
     // Trigger page 2 via custom slot (call #2 -> slow pending promise)
     mountHost.querySelector<HTMLButtonElement>(".custom-pg-go2")!.click();
     await flush();
     expect(receivedParams[1]).toMatchObject({ currentPage: 2, pageSize: 5, keyword: "init" });
+    expect(tableRef.value?.tableApi.loading.value).toBe(true);
+    expect(tableRef.value?.tableApi.getGrid()?.isLoading()).toBe(true);
 
-    // Immediately change searchInfo -> triggers call #3 with resetPage: true -> currentPage: 1
+    // Mutating searchInfo alone must NOT trigger an automatic request (no deep watch)
     searchInfo.value = { keyword: "fresh" };
     await flush();
+    expect(receivedParams.length).toBe(2);
+
+    // Explicitly call reload({ resetPage: true }) -> lazily reads latest props.searchInfo
+    const reloadPromise = tableRef.value?.tableApi.reload(undefined, { resetPage: true });
+    await reloadPromise;
     expect(receivedParams[2]).toMatchObject({ currentPage: 1, pageSize: 5, keyword: "fresh" });
     expect(tableRef.value?.tableApi.getData()[0]?.name).toBe("P1-fresh-1");
+    expect(tableRef.value?.tableApi.loading.value).toBe(false);
+    expect(tableRef.value?.tableApi.getGrid()?.isLoading()).toBe(false);
 
     // Now resolve the stale call #2 -> must be ignored by requestSeq guard!
     deferred.resolve?.({
@@ -301,5 +312,137 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
 
     app.unmount();
     mountHost.remove();
+  });
+
+  it("preserves user-selected pageSize/currentPage across parent re-renders with inline pagination prop", async () => {
+    const mountHost = createHost(640, 360);
+    const parentTick = ref(0);
+    const pageSizeProp = ref(5);
+    const tableRef = shallowRef<{ tableApi: ReturnType<typeof useTable<ItemRow>>[1] } | null>(null);
+
+    const App = defineComponent({
+      setup() {
+        return () =>
+          h("div", { "data-tick": String(parentTick.value) }, [
+            h(UTable, {
+              ref: tableRef,
+              rowKey: "id",
+              height: 300,
+              data: makeRows(20) as unknown as Record<string, unknown>[],
+              pagination: { mode: "client", pageSize: pageSizeProp.value, sticky: true },
+              columns: [{ field: "name", title: "Name", width: 200 }],
+            }),
+          ]);
+      },
+    });
+
+    const app = createApp(App);
+    app.mount(mountHost);
+    await flush();
+
+    // User switches to pageSize=10 and page=2
+    tableRef.value?.tableApi.setPagination({ pageSize: 10, currentPage: 2 });
+    expect(tableRef.value?.tableApi.getPagination()).toMatchObject({
+      pageSize: 10,
+      currentPage: 2,
+    });
+
+    // Parent re-renders creating a fresh inline pagination object with identical values
+    parentTick.value += 1;
+    await flush();
+    expect(tableRef.value?.tableApi.getPagination()).toMatchObject({
+      pageSize: 10,
+      currentPage: 2,
+    });
+
+    // Parent explicitly changes pageSize prop -> applies only the changed field
+    pageSizeProp.value = 20;
+    await flush();
+    expect(tableRef.value?.tableApi.getPagination().pageSize).toBe(20);
+
+    app.unmount();
+    mountHost.remove();
+  });
+
+  it("auto-switches to the failing page in client pagination mode during validate() and shows error tooltip", async () => {
+    const host = createHost(640, 360);
+    const rows = makeRows(10);
+    rows[7]!.name = "";
+    const pageEvents: number[] = [];
+
+    const grid = createGrid<ItemRow>(host, {
+      rowKey: "id",
+      height: 320,
+      pagination: { mode: "client", pageSize: 5 },
+      rowSchema: (row) => (row.name ? null : { name: "名称必填" }),
+      columns: [{ field: "name", title: "Name", width: 200 }],
+      data: rows,
+    });
+    grid.on("page-change", (p) => pageEvents.push(p.currentPage));
+
+    expect(grid.getPagination().currentPage).toBe(1);
+    const errs = await grid.validate(undefined, { scrollToError: true, showTooltip: true });
+    expect(errs).not.toBeNull();
+    expect(grid.getPagination().currentPage).toBe(2);
+    expect(pageEvents).toContain(2);
+    expect(document.body.querySelector(".ut-error-tooltip")?.textContent).toContain("名称必填");
+
+    grid.destroy();
+    host.remove();
+  });
+
+  it("lifts statusBar and sticky X-scrollbar synchronously above sticky pagination wrap", () => {
+    const host = createHost(400, 500);
+    const grid = createGrid<ItemRow>(host, {
+      rowKey: "id",
+      height: "auto",
+      stickyHeader: true,
+      statusBar: true,
+      pagination: {
+        mode: "client",
+        pageSize: 10,
+        sticky: { offsetBottom: 12 },
+      },
+      columns: [
+        { field: "id", title: "ID", width: 500 },
+        { field: "name", title: "Name", width: 600 },
+      ],
+      data: makeRows(10),
+    });
+
+    const rootEl = host.querySelector<HTMLElement>(".ut-root")!;
+    const wrapEl = host.querySelector<HTMLElement>(".ut-pagination-wrap")!;
+    const statusEl = host.querySelector<HTMLElement>(".ut-status-bar")!;
+    const scrollbarXEl = host.querySelector<HTMLElement>(".ut-scrollbar--x")!;
+
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    Object.defineProperty(rootEl, "offsetWidth", { configurable: true, value: 400 });
+    Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: 700 });
+    Object.defineProperty(rootEl, "clientHeight", { configurable: true, value: 700 });
+    Object.defineProperty(rootEl, "clientTop", { configurable: true, value: 0 });
+    rootEl.getBoundingClientRect = () =>
+      ({
+        top: 100,
+        bottom: 800,
+        left: 0,
+        right: 400,
+        width: 400,
+        height: 700,
+        x: 0,
+        y: 100,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    window.dispatchEvent(new Event("scroll"));
+
+    expect(wrapEl.classList.contains("is-sticky")).toBe(true);
+    expect(statusEl.classList.contains("is-sticky")).toBe(true);
+    expect(wrapEl.style.transform).toBe("translate3d(0, -212px, 0)");
+    expect(statusEl.style.transform).toBe("translate3d(0, -212px, 0)");
+    const xBottomPx = parseFloat(scrollbarXEl.style.bottom || "0");
+    expect(xBottomPx).toBeGreaterThanOrEqual(212 + 44 + 32);
+
+    grid.destroy();
+    host.remove();
   });
 });

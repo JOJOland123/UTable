@@ -914,7 +914,7 @@ export type PaginationLayoutItem = "total" | "sizes" | "prev" | "pager" | "next"
 
 /** 分页在各操作触发时是否自动重置到第 1 页 */
 export interface PaginationResetConfig {
-  /** searchInfo 变化时是否重置到第 1 页（默认 true） */
+  /** 供外部或自定义逻辑参考的查询重置开关（Vue 不再自动深监听 searchInfo，默认 true） */
   search?: boolean;
   /** 表头列筛选变化时是否重置到第 1 页（默认 true） */
   filter?: boolean;

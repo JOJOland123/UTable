@@ -217,6 +217,11 @@ export interface UTableExposed<Row = Record<string, unknown>> {
 export interface UTableApiCallbacks<Row = Record<string, unknown>> {
   applyProps: (patch: Partial<UTableProps<Row>>) => void;
   setColumns: (cols: VueColumnDef<Row>[]) => void;
+  getFetchOptions?: () => Pick<
+    UTableProps<Row>,
+    "api" | "searchInfo" | "beforeFetch" | "afterFetch" | "fetchField" | "totalField"
+  >;
+  syncLoading?: (internalLoading: boolean) => void;
 }
 
 /** 仅供内部组件类型引用的组件构造别名 */

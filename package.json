@@ -23,7 +23,6 @@
   "bugs": {
     "url": "https://github.com/JOJOland123/UTable/issues"
   },
-  "prepublishOnly": "pnpm run build",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -59,6 +58,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && tsc -p tsconfig.build.json --emitDeclarationOnly",
+    "prepublishOnly": "pnpm run build",
     "build:site": "vite build --config vite.site.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest",

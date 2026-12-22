@@ -135,6 +135,7 @@ export function createGrid<Row = Record<string, unknown>>(
   getDiagnostics?: () => GridRenderDiagnostics;
   setRowPositionMode?: (mode: RowPositionMode) => void;
   getPaginationSlotHost?: () => HTMLDivElement;
+  setRemoteMode?: (remote: { remoteFilter?: boolean; remoteSort?: boolean }) => void;
 } {
   type EventHandler = GridEventMap<Row>[keyof GridEventMap<Row>];
 
@@ -165,6 +166,8 @@ export function createGrid<Row = Record<string, unknown>>(
   let sourceRows: Row[] = [...(options.data ?? [])];
   let displayRows: Row[] = [...sourceRows];
   let renderedRows: Row[] = displayRows;
+  let remoteFilterEnabled = Boolean(options.remoteFilter);
+  let remoteSortEnabled = Boolean(options.remoteSort);
 
   const DEFAULT_PAGE_SIZES = [10, 20, 50, 100];
   const DEFAULT_PAGINATION_LAYOUT: PaginationLayoutItem[] = [
@@ -989,10 +992,10 @@ export function createGrid<Row = Record<string, unknown>>(
     prevDataRows?: readonly Row[],
   ): void => {
     rebuildSourceIndexMap();
-    const sortComparator = options.remoteSort ? undefined : buildSortComparator(sorts, columnModel);
+    const sortComparator = remoteSortEnabled ? undefined : buildSortComparator(sorts, columnModel);
     const hasFilterTransforms = pluginRuntime.hasStageTransforms("filter");
     const hasSortTransforms = pluginRuntime.hasStageTransforms("sort");
-    const useFilter = filterModel.hasActiveFilters() && !options.remoteFilter;
+    const useFilter = filterModel.hasActiveFilters() && !remoteFilterEnabled;
 
     if (treeModel.isActive()) {
       let treeInput = useFilter
@@ -1154,6 +1157,7 @@ export function createGrid<Row = Record<string, unknown>>(
     getDiagnostics?: () => GridRenderDiagnostics;
     setRowPositionMode?: (mode: RowPositionMode) => void;
     getPaginationSlotHost?: () => HTMLDivElement;
+    setRemoteMode?: (remote: { remoteFilter?: boolean; remoteSort?: boolean }) => void;
   };
 
   const gridProxy: GridInstance<Row> = {
@@ -1624,8 +1628,9 @@ export function createGrid<Row = Record<string, unknown>>(
     paginationBar.setStickyOffset(paginationBottomInset);
     const bottomBarsH = statusBarH + paginationH;
     const isPaginationStickyActive = paginationH > 0 && paginationBottomInset > 0;
+    statusBarRenderer.setStickyOffset(isPaginationStickyActive ? paginationBottomInset : 0);
     const xBottomBase = isPaginationStickyActive
-      ? paginationBottomInset + paginationH
+      ? paginationBottomInset + bottomBarsH
       : bottomBarsH;
     const isBottomSticky =
       scrollbarXPosition === "bottom" &&
@@ -3009,6 +3014,8 @@ export function createGrid<Row = Record<string, unknown>>(
             if (!insertedKeys.has(key)) removedRows.push(row);
             insertedKeys.delete(key);
             updatedRowMap.delete(key);
+            originalRowMap.delete(key);
+            originalFieldMap.delete(key);
             removedKeys.push(key);
             changed = true;
             return false;
@@ -3205,6 +3212,34 @@ export function createGrid<Row = Record<string, unknown>>(
           rowKeys,
         );
         if (loc) {
+          if (
+            paginationEnabled &&
+            paginationMode === "client" &&
+            rowIndexMap.get(loc.rowKey) === undefined
+          ) {
+            const dispIdx = displayRows.findIndex((r, i) => getRowKey(r, i) === loc.rowKey);
+            if (dispIdx >= 0) {
+              const targetPage = Math.floor(dispIdx / paginationPageSize) + 1;
+              if (targetPage !== paginationCurrentPage) {
+                paginationCurrentPage = targetPage;
+                if (paginationAutoScrollTop) {
+                  virtualScrollTop = 0;
+                }
+                syncPaginationSlice();
+                rebuildBodyEntries(true);
+                renderSync();
+                refreshStatusBar();
+                const snap = getPaginationSnapshot();
+                emit("page-change", {
+                  currentPage: snap.currentPage,
+                  pageSize: snap.pageSize,
+                  total: snap.total,
+                  pageCount: snap.pageCount,
+                  reason: "page",
+                });
+              }
+            }
+          }
           if (shouldScroll) {
             instance.scrollToCell(loc.rowKey, loc.colId ?? undefined);
           }
@@ -3580,6 +3615,21 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     getPaginationSlotHost() {
       return paginationBar.getCustomSlotHost();
+    },
+    setRemoteMode(remote: { remoteFilter?: boolean; remoteSort?: boolean }) {
+      let changed = false;
+      if (remote.remoteFilter !== undefined && remote.remoteFilter !== remoteFilterEnabled) {
+        remoteFilterEnabled = remote.remoteFilter;
+        changed = true;
+      }
+      if (remote.remoteSort !== undefined && remote.remoteSort !== remoteSortEnabled) {
+        remoteSortEnabled = remote.remoteSort;
+        changed = true;
+      }
+      if (changed) {
+        applySortAndRebuild(true);
+        renderSync();
+      }
     },
     setRowPositionMode(mode: RowPositionMode) {
       rowPool.setPositionMode(mode);

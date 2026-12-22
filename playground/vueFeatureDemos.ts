@@ -1,4 +1,4 @@
-import { defineComponent, h, onMounted, ref, type PropType } from "vue";
+import { defineComponent, h, nextTick, onMounted, ref, type PropType } from "vue";
 import { EN_US_LOCALE, ZH_CN_LOCALE } from "../src/core";
 import {
   createBannerLayerPlugin,
@@ -7,7 +7,7 @@ import {
   createStatusBarPlugin,
   type GridTheme,
 } from "../src";
-import { UTable, useTable, type VueColumnDef } from "../src/vue";
+import { UTable, useTable, type UTableExposed, type VueColumnDef } from "../src/vue";
 import {
   buildOrgTreeRows,
   buildPersonRows,
@@ -1390,6 +1390,13 @@ const VuePaginationScene = defineComponent({
     const stickyMode = ref(false);
     const searchInfo = ref<{ keyword: string }>({ keyword: "" });
     const stickyWrapRef = ref<HTMLDivElement | null>(null);
+    const tableRef = ref<UTableExposed<Record<string, unknown>> | null>(null);
+
+    const runSearch = async (keyword: string): Promise<void> => {
+      searchInfo.value = { keyword };
+      await nextTick();
+      void tableRef.value?.tableApi.reload(undefined, { resetPage: true });
+    };
 
     const mockApi = async (params: {
       currentPage?: number;
@@ -1499,11 +1506,11 @@ const VuePaginationScene = defineComponent({
               if (stickyWrapRef.value) stickyWrapRef.value.scrollTop = 0;
             },
           ),
-          vBtn("筛选「架构」(测 searchInfo 重置回第1页)", () => {
-            searchInfo.value = { keyword: "架构" };
+          vBtn("筛选「架构」(显式 reload 回第1页)", () => {
+            void runSearch("架构");
           }),
           vBtn("清空筛选", () => {
-            searchInfo.value = { keyword: "" };
+            void runSearch("");
           }),
         ]),
         h(
@@ -1518,6 +1525,7 @@ const VuePaginationScene = defineComponent({
               UTable,
               {
                 key: `${mode.value}-${useCustomSlot.value ? "slot" : "builtin"}`,
+                ref: tableRef,
                 rowKey: "id",
                 rowHeight: 42,
                 stripe: true,
@@ -1807,14 +1815,15 @@ tableApi.setHighlightCrosshair(true);`,
     id: "vue-pagination",
     category: "vue-interaction",
     badge: "分页联动",
-    title: "前后端分页 · searchInfo 联动 · 置底与 #pagination 插槽",
+    title: "前后端分页 · 显式查询联动 · 置底与 #pagination 插槽",
     description:
-      "支持 `<UTable :api :search-info :pagination total-field>` 纯 Props 驱动，内置 `searchInfo` 变化自动回第 1 页与竞态保护，支持切换前端切片、GPU 吸底置底与自定义 `#pagination` 插槽。",
+      "支持 `<UTable :api :search-info :pagination total-field>`，调用 `tableApi.reload(undefined, { resetPage: true })` 按需读取最新 `searchInfo`（无 `deep` 监听），内置竞态保护、前端切片、GPU 吸底置底与自定义 `#pagination` 插槽。",
     tips: [
-      "点「筛选架构」观察 searchInfo 变化自动重置回第 1 页并触发 api 请求",
+      "点击「筛选架构」会更新 searchInfo 并显式调用 tableApi.reload(undefined, { resetPage: true })",
       "点「开启吸底置底」后滚动外层容器可直观看到表头吸顶 + 分页条置底",
     ],
     code: `<UTable
+  ref="tableRef"
   row-key="id"
   show-seq
   :columns="columns"
@@ -1822,7 +1831,9 @@ tableApi.setHighlightCrosshair(true);`,
   :search-info="searchInfo"
   total-field="meta.total"
   :pagination="{ pageSize: 15, sticky: true }"
-/>`,
+/>
+// 点击查询时显式触发（不做 searchInfo 深度监听）：
+// tableRef.value?.tableApi.reload(undefined, { resetPage: true })`,
     component: VuePaginationScene,
   },
 ];

@@ -167,9 +167,9 @@ Vue 层将复选框、单选框、序号、展开行、行拖拽手柄抽离为�
 ## 6. 分页联动（后端 / 前端、Props 驱动、置底与 `#pagination` 插槽）
 
 - **默认后端分页**：传入 `pagination`（`true` 或 `{ pageSize: 20, sticky: true }`）即可开启，默认 `mode: "server"`；不传或 `false` 时零分页 DOM 开销。
-- **Props 驱动与 `searchInfo` 联动**：直接写 `<UTable :api="fetchList" :search-info="query" :pagination="{ pageSize: 20, sticky: true }" total-field="data.total" />` 时，无需手动调用 `reload()`：
+- **Props 驱动与显式 `reload()` 查询**：写 `<UTable :api="fetchList" :search-info="query" :pagination="{ pageSize: 20, sticky: true }" total-field="data.total" />` 时：
   - 挂载后自动带 `{ currentPage, pageSize, sorts, filters, ...searchInfo }` 请求并自动提取 `total`（默认兼容 `total` / `totalCount` / `count` / `data.total` 等，或通过 `totalField` 指定路径）；
-  - `searchInfo` 变化时按 `resetPage.search`（默认 `true`）自动回第 1 页并重新请求；
+  - 不对 `searchInfo` 做自动深监听（`pagination` 也仅浅监听引用变化），查询条件变更后请显式调用 `tableApi.reload(undefined, { resetPage: true })`（会按需读取最新 `api` / `searchInfo` 等 Props）；
   - 内置单调递增 `requestSeq` 竞态保护，快速翻页或切条件时旧慢请求返回结果自动丢弃。
 - **前端切片分页**：配置 `pagination: { mode: "client", pageSize: 20 }` 时自动在过滤排序后切片渲染，`getData()` 与 `getDisplayData()` 保持全量/全量筛选数据不变，且 `show-seq` / `type: "seq"` 自动跨页连续编号。
 - **吸底置底 (`sticky`)**：配置 `pagination: { sticky: true }` 或 `{ sticky: { offsetBottom: 12 } }` 复用底层 `ScrollController` 单次监听与 GPU `translate3d` 上浮，零额外滚动监听，且自动将底部横向滚动条抬升到分页条上方防重叠。

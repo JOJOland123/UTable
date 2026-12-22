@@ -32,6 +32,7 @@ export class StatusBarRenderer {
   private barEl: HTMLDivElement | null = null;
   private enabled = false;
   private barHeight = 32;
+  private lastStickyOffset = 0;
 
   private totalLabel: HTMLSpanElement | null = null;
   private totalNode: Text | null = null;
@@ -148,6 +149,7 @@ export class StatusBarRenderer {
     this.enabled = enabled;
     this.barHeight = Math.max(24, Math.round(height));
     if (!enabled) {
+      this.setStickyOffset(0);
       if (this.barEl) this.barEl.style.display = "none";
       return;
     }
@@ -156,6 +158,16 @@ export class StatusBarRenderer {
       this.barEl.style.display = "";
       this.barEl.style.height = `${this.barHeight}px`;
     }
+  }
+
+  /** 由分页条吸底偏移驱动同步上浮，避免与吸底分页条重叠 */
+  setStickyOffset(insetPx: number): void {
+    const next = this.enabled && insetPx > 0 ? Math.round(insetPx) : 0;
+    if (next === this.lastStickyOffset) return;
+    this.lastStickyOffset = next;
+    if (!this.barEl) return;
+    this.barEl.style.transform = next > 0 ? `translate3d(0, -${next}px, 0)` : "";
+    this.barEl.classList.toggle("is-sticky", next > 0);
   }
 
   /** 当前占用高度（px，未启用返回 0） */
@@ -200,6 +212,7 @@ export class StatusBarRenderer {
 
   /** 销毁状态栏 DOM */
   destroy(): void {
+    this.lastStickyOffset = 0;
     this.barEl?.remove();
     this.barEl = null;
     this.totalLabel = null;
