@@ -5,6 +5,19 @@
   box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.08);
 }
 
+/* 吸顶时 .ut-root 上外框已滚出视口，用伪元素补齐 1px 上边框且不引起布局高度变化 */
+.ut-root:not(.ut-border-none):not(.ut-border-inner) .ut-header.is-page-sticky::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background-color: var(--ut-border-color);
+  pointer-events: none;
+  z-index: 10;
+}
+
 .ut-row.is-focus-expanding,
 .ut-row[data-ut-focus-expanding="1"] {
   overflow: visible !important;
@@ -439,6 +452,19 @@ body.ut-resizing-row {
 .ut-pagination-wrap.is-sticky {
   z-index: 34;
   box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.08);
+}
+
+/* 吸底时 .ut-root 下外框尚在视口外，用伪元素补齐 1px 下边框（同时覆盖内置条与 #pagination 插槽） */
+.ut-root:not(.ut-border-none):not(.ut-border-inner) .ut-pagination-wrap.is-sticky::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background-color: var(--ut-border-color);
+  pointer-events: none;
+  z-index: 10;
 }
 
 .ut-pagination {
