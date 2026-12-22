@@ -592,3 +592,13 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `on(event, handler)` | 订阅事件，返回取消函数 |
 | `use(plugin)` | 挂载插件 |
 | `destroy()` | 销毁并释放全部监听与资源 |
+
+### 7.9 分页 (`pagination`)
+
+| 配置 / 方法 / 事件 | 说明 |
+| :------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------- |
+| `pagination?: boolean \| PaginationConfig` | 不传或 `false` 关闭分页；`true` 开启默认后端分页（`mode: "server"`）；传对象可配置 `mode`（`"server" \| "client"`）、`currentPage`、`pageSize`、`total`、`pageSizes`、`layout`、`align`、`hideOnSinglePage`、`disabled`、`sticky`（`boolean \| { offsetBottom?: number }`）、`autoScrollTop`、`autoSeq`、`resetPage` |
+| `remoteSort?: boolean` | 是否将列排序交由服务端处理（`true` 时仅派发 `sort-change` 不在本地重排） |
+| `getPagination()` | 返回当前分页状态快照 `{ enabled, mode, currentPage, pageSize, total, pageCount }` |
+| `setPagination(patch)` | 动态开关或局部更新分页配置（`false` 关闭、`true` 启用或传 `Partial<PaginationConfig>`） |
+| `"page-change"` 事件 | 页码、每页条数或自动重置变化时触发，载荷 `{ currentPage, pageSize, total, pageCount, reason }` |

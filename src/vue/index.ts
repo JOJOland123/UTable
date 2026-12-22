@@ -21,5 +21,6 @@ export type {
   UseTableReturnType,
   VueColumnDef,
   VueColumnSlots,
+  VuePaginationSlotProps,
   VueUtilityColumnOption,
 } from "./types";

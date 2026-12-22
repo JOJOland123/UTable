@@ -44,6 +44,12 @@ import type {
   HistorySnapshot,
   LayoutColumn,
   OverflowMode,
+  PaginationConfig,
+  PaginationLayoutItem,
+  PaginationMode,
+  PaginationResetConfig,
+  PaginationState,
+  PaginationStickyConfig,
   RowChangeSource,
   RowKey,
   SearchMatch,
@@ -75,6 +81,7 @@ import type { RenderEntry, RowPositionMode } from "./RowPool";
 import { ScrollController, type AutoViewportWindow } from "./ScrollController";
 import { SearchBarController } from "./SearchBarController";
 import { SpanLayerRenderer } from "./SpanLayerRenderer";
+import { PaginationBar } from "./PaginationBar";
 import { StatusBarRenderer } from "./StatusBarRenderer";
 import type { PopupLayerOptions } from "./popupLayer";
 import {
@@ -127,6 +134,7 @@ export function createGrid<Row = Record<string, unknown>>(
 ): GridInstance<Row> & {
   getDiagnostics?: () => GridRenderDiagnostics;
   setRowPositionMode?: (mode: RowPositionMode) => void;
+  getPaginationSlotHost?: () => HTMLDivElement;
 } {
   type EventHandler = GridEventMap<Row>[keyof GridEventMap<Row>];
 
@@ -156,6 +164,72 @@ export function createGrid<Row = Record<string, unknown>>(
 
   let sourceRows: Row[] = [...(options.data ?? [])];
   let displayRows: Row[] = [...sourceRows];
+  let renderedRows: Row[] = displayRows;
+
+  const DEFAULT_PAGE_SIZES = [10, 20, 50, 100];
+  const DEFAULT_PAGINATION_LAYOUT: PaginationLayoutItem[] = [
+    "total",
+    "sizes",
+    "prev",
+    "pager",
+    "next",
+    "jumper",
+  ];
+
+  const initPgObj = isObject(options.pagination) ? options.pagination : undefined;
+  let paginationEnabled = Boolean(options.pagination);
+  let paginationMode: PaginationMode = initPgObj?.mode ?? "server";
+  let paginationCurrentPage = Math.max(1, Math.floor(initPgObj?.currentPage ?? 1));
+  let paginationPageSize = Math.max(1, Math.floor(initPgObj?.pageSize ?? 20));
+  let paginationTotal = Math.max(0, Math.floor(initPgObj?.total ?? 0));
+  let paginationPageSizes: number[] =
+    initPgObj?.pageSizes && initPgObj.pageSizes.length > 0
+      ? initPgObj.pageSizes.slice()
+      : DEFAULT_PAGE_SIZES.slice();
+  let paginationLayout: PaginationLayoutItem[] =
+    initPgObj?.layout && initPgObj.layout.length > 0
+      ? initPgObj.layout.slice()
+      : DEFAULT_PAGINATION_LAYOUT.slice();
+  let paginationAlign: "left" | "center" | "right" = initPgObj?.align ?? "right";
+  let paginationHideOnSinglePage = Boolean(initPgObj?.hideOnSinglePage);
+  let paginationDisabled = Boolean(initPgObj?.disabled);
+  let paginationSticky: boolean | PaginationStickyConfig | undefined = initPgObj?.sticky;
+  let paginationAutoScrollTop = initPgObj?.autoScrollTop !== false;
+  let paginationAutoSeq = initPgObj?.autoSeq !== false;
+  let paginationResetPage: boolean | PaginationResetConfig | undefined = initPgObj?.resetPage;
+  let paginationHideBuiltin = Boolean(initPgObj?.hideBuiltin);
+
+  const shouldResetPaginationOn = (action: keyof PaginationResetConfig): boolean => {
+    if (!paginationEnabled || paginationResetPage === false) return false;
+    const defaults: Record<keyof PaginationResetConfig, boolean> = {
+      search: true,
+      filter: true,
+      sort: false,
+      pageSize: true,
+      reload: false,
+    };
+    if (paginationResetPage === true || paginationResetPage === undefined) {
+      return defaults[action];
+    }
+    return paginationResetPage[action] ?? defaults[action];
+  };
+
+  const getPaginationSnapshot = (): PaginationState => {
+    const effectiveTotal =
+      paginationEnabled && paginationMode === "client" ? displayRows.length : paginationTotal;
+    const pageCount = Math.max(1, Math.ceil(effectiveTotal / paginationPageSize));
+    const currentPage = paginationEnabled
+      ? Math.max(1, Math.min(pageCount, paginationCurrentPage))
+      : 1;
+    return {
+      enabled: paginationEnabled,
+      mode: paginationMode,
+      currentPage,
+      pageSize: paginationPageSize,
+      total: effectiveTotal,
+      pageCount,
+    };
+  };
   let lastTreeAllNodes: Row[] = [];
   let renderEntries: RenderEntry<Row>[] | null = null;
   const rowIndexMap = new Map<RowKey, number>();
@@ -436,6 +510,115 @@ export function createGrid<Row = Record<string, unknown>>(
   const pinnedRowRenderer = new PinnedRowRenderer<Row>(pinnedTopEl, pinnedBottomEl);
   const spanLayerRenderer = options.spanMethod ? new SpanLayerRenderer<Row>(bodyEl) : null;
   const statusBarRenderer = new StatusBarRenderer(rootEl, () => currentLocale);
+  const paginationBar = new PaginationBar({
+    rootEl,
+    getLocale: () => currentLocale,
+    onPageChange: (nextPage) => {
+      if (!paginationEnabled) return;
+      const snapBefore = getPaginationSnapshot();
+      const clamped = Math.max(1, Math.min(snapBefore.pageCount, Math.floor(nextPage)));
+      if (clamped === paginationCurrentPage) return;
+      paginationCurrentPage = clamped;
+      if (paginationAutoScrollTop) {
+        virtualScrollTop = 0;
+      }
+      if (paginationMode === "client") {
+        syncPaginationSlice();
+        rebuildBodyEntries(true);
+      } else {
+        renderPaginationBar();
+        if (paginationAutoSeq) {
+          rowPool.markAllDirty();
+          forceRender = true;
+        }
+      }
+      renderSync();
+      refreshStatusBar();
+      const snap = getPaginationSnapshot();
+      emit("page-change", {
+        currentPage: snap.currentPage,
+        pageSize: snap.pageSize,
+        total: snap.total,
+        pageCount: snap.pageCount,
+        reason: "page",
+      });
+    },
+    onPageSizeChange: (nextSize) => {
+      if (!paginationEnabled) return;
+      const validSize = Math.max(1, Math.floor(nextSize));
+      if (validSize === paginationPageSize) return;
+      paginationPageSize = validSize;
+      if (shouldResetPaginationOn("pageSize")) {
+        paginationCurrentPage = 1;
+      } else {
+        const snapTmp = getPaginationSnapshot();
+        paginationCurrentPage = snapTmp.currentPage;
+      }
+      if (paginationAutoScrollTop) {
+        virtualScrollTop = 0;
+      }
+      if (paginationMode === "client") {
+        syncPaginationSlice();
+        rebuildBodyEntries(true);
+      } else {
+        renderPaginationBar();
+        if (paginationAutoSeq) {
+          rowPool.markAllDirty();
+          forceRender = true;
+        }
+      }
+      renderSync();
+      refreshStatusBar();
+      const snap = getPaginationSnapshot();
+      emit("page-change", {
+        currentPage: snap.currentPage,
+        pageSize: snap.pageSize,
+        total: snap.total,
+        pageCount: snap.pageCount,
+        reason: "page-size",
+      });
+    },
+    onHeightChange: () => {
+      if (destroyed || !instance) return;
+      if (syncViewportMetrics()) {
+        forceRender = true;
+        renderSync();
+      } else {
+        syncScrollbars(getBodyViewportHeight(), columnModel.totalWidth);
+      }
+    },
+  });
+
+  const renderPaginationBar = (): void => {
+    const snap = getPaginationSnapshot();
+    paginationBar.render({
+      enabled: paginationEnabled,
+      state: snap,
+      pageSizes: paginationPageSizes,
+      layout: paginationLayout,
+      align: paginationAlign,
+      hideOnSinglePage: paginationHideOnSinglePage,
+      disabled: paginationDisabled,
+      hideBuiltin: paginationHideBuiltin,
+    });
+  };
+
+  const syncPaginationSlice = (): void => {
+    if (paginationEnabled && paginationMode === "client") {
+      paginationTotal = displayRows.length;
+      const pageCount = Math.max(1, Math.ceil(paginationTotal / paginationPageSize));
+      if (paginationCurrentPage > pageCount) {
+        paginationCurrentPage = pageCount;
+      } else if (paginationCurrentPage < 1) {
+        paginationCurrentPage = 1;
+      }
+      const start = (paginationCurrentPage - 1) * paginationPageSize;
+      renderedRows = displayRows.slice(start, start + paginationPageSize);
+    } else {
+      renderedRows = displayRows;
+    }
+    renderPaginationBar();
+  };
   const errorTooltipController = new ErrorTooltipController({
     rootEl,
     bodyEl,
@@ -488,7 +671,7 @@ export function createGrid<Row = Record<string, unknown>>(
   };
 
   const getRenderCount = (): number =>
-    renderEntries ? renderEntries.length : displayRows.length;
+    renderEntries ? renderEntries.length : renderedRows.length;
 
   const getDataAtRenderIndex = (
     renderIndex: number,
@@ -499,7 +682,7 @@ export function createGrid<Row = Record<string, unknown>>(
       if (!entry || entry.kind !== "data") return null;
       return { row: entry.row, rowKey: entry.rowKey, dataIndex: entry.dataIndex };
     }
-    const row = displayRows[renderIndex];
+    const row = renderedRows[renderIndex];
     if (!row) return null;
     return {
       row,
@@ -578,7 +761,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const rebuildBodyEntries = (preserveDefaultHeight = false, bumpDataVersion = true): void => {
     renderEntries = buildGridBodyPipeline({
-      displayRows,
+      displayRows: renderedRows,
       preserveDefaultHeight,
       rowHeightMode: options.rowHeight,
       rowGap: options.rowGap ?? 0,
@@ -723,12 +906,18 @@ export function createGrid<Row = Record<string, unknown>>(
         const entry = renderEntries[renderIdx];
         if (entry && entry.kind === "data") {
           entry.row = nextRow;
-          if (displayRows[entry.dataIndex] === prevRow) {
-            displayRows[entry.dataIndex] = nextRow;
+          if (renderedRows[entry.dataIndex] === prevRow) {
+            renderedRows[entry.dataIndex] = nextRow;
           }
         }
-      } else if (displayRows[renderIdx] === prevRow) {
-        displayRows[renderIdx] = nextRow;
+      } else if (renderedRows[renderIdx] === prevRow) {
+        renderedRows[renderIdx] = nextRow;
+      }
+    }
+    if (renderedRows !== displayRows) {
+      const dispIdx = displayRows.indexOf(prevRow);
+      if (dispIdx !== -1) {
+        displayRows[dispIdx] = nextRow;
       }
     }
   };
@@ -800,7 +989,7 @@ export function createGrid<Row = Record<string, unknown>>(
     prevDataRows?: readonly Row[],
   ): void => {
     rebuildSourceIndexMap();
-    const sortComparator = buildSortComparator(sorts, columnModel);
+    const sortComparator = options.remoteSort ? undefined : buildSortComparator(sorts, columnModel);
     const hasFilterTransforms = pluginRuntime.hasStageTransforms("filter");
     const hasSortTransforms = pluginRuntime.hasStageTransforms("sort");
     const useFilter = filterModel.hasActiveFilters() && !options.remoteFilter;
@@ -844,6 +1033,7 @@ export function createGrid<Row = Record<string, unknown>>(
       selectionModel.syncRows(displayRows, getRowKey);
     }
 
+    syncPaginationSlice();
     rebuildBodyEntries(preserveDefaultHeight);
     selectionVersion += 1;
   };
@@ -963,6 +1153,7 @@ export function createGrid<Row = Record<string, unknown>>(
   let instance!: GridInstance<Row> & {
     getDiagnostics?: () => GridRenderDiagnostics;
     setRowPositionMode?: (mode: RowPositionMode) => void;
+    getPaginationSlotHost?: () => HTMLDivElement;
   };
 
   const gridProxy: GridInstance<Row> = {
@@ -1052,6 +1243,8 @@ export function createGrid<Row = Record<string, unknown>>(
     setFilters: (filters) => instance.setFilters(filters),
     clearFilters: (colId) => instance.clearFilters(colId),
     getFilters: () => instance.getFilters(),
+    getPagination: () => instance.getPagination(),
+    setPagination: (patch) => instance.setPagination(patch),
     destroy: () => instance.destroy(),
   };
 
@@ -1228,8 +1421,23 @@ export function createGrid<Row = Record<string, unknown>>(
     }
 
     sortVersion += 1;
+    let didResetPage = false;
+    if (shouldResetPaginationOn("sort") && paginationCurrentPage !== 1) {
+      paginationCurrentPage = 1;
+      didResetPage = true;
+    }
     applySortAndRebuild(true);
     emit("sort-change", { sorts: [...sorts], triggerColId: colId, order: nextOrder });
+    if (didResetPage) {
+      const snap = getPaginationSnapshot();
+      emit("page-change", {
+        currentPage: snap.currentPage,
+        pageSize: snap.pageSize,
+        total: snap.total,
+        pageCount: snap.pageCount,
+        reason: "reset",
+      });
+    }
     renderSync();
   };
 
@@ -1298,6 +1506,10 @@ export function createGrid<Row = Record<string, unknown>>(
     toggleRowExpand: (rowKey) => {
       instance.toggleRowExpand(rowKey);
     },
+    getSeqStartIndex: () =>
+      paginationEnabled && paginationAutoSeq
+        ? (paginationCurrentPage - 1) * paginationPageSize + 1
+        : 1,
     toggleGroup: (groupKey) => {
       instance.toggleGroup(groupKey);
     },
@@ -1405,14 +1617,24 @@ export function createGrid<Row = Record<string, unknown>>(
     const yStart = headerHeight + pinnedTopHeight + stickyGroupBarHeight;
     const stickyTopOffset = scrollController.getStickyTop();
     const bottomStickyInset = scrollController.getBottomStickyInset();
+    const paginationBottomInset = scrollController.getPaginationBottomInset();
     const xTopOffset = headerHeight + stickyTopOffset + 1;
     const statusBarH = statusBarRenderer.getHeight();
-    const isBottomSticky = scrollbarXPosition === "bottom" && bottomStickyInset > statusBarH;
-    const xBottomOffset = Math.max(statusBarH, bottomStickyInset);
+    const paginationH = paginationBar.getHeight();
+    paginationBar.setStickyOffset(paginationBottomInset);
+    const bottomBarsH = statusBarH + paginationH;
+    const isPaginationStickyActive = paginationH > 0 && paginationBottomInset > 0;
+    const xBottomBase = isPaginationStickyActive
+      ? paginationBottomInset + paginationH
+      : bottomBarsH;
+    const isBottomSticky =
+      scrollbarXPosition === "bottom" &&
+      (bottomStickyInset > bottomBarsH || isPaginationStickyActive);
+    const xBottomOffset = Math.max(bottomBarsH, bottomStickyInset, xBottomBase);
     const yInsetEnd =
       scrollbarXPosition === "top"
-        ? Math.max(pinnedBottomHeight + statusBarH + 3, bottomStickyInset + 3)
-        : Math.max(pinnedBottomHeight + statusBarH + 3, xBottomOffset + (hasX ? 16 : 3));
+        ? Math.max(pinnedBottomHeight + bottomBarsH + 3, bottomStickyInset + 3)
+        : Math.max(pinnedBottomHeight + bottomBarsH + 3, xBottomOffset + (hasX ? 16 : 3));
 
     scrollbarY.update({
       scrollOffset: virtualScrollTop,
@@ -1420,7 +1642,7 @@ export function createGrid<Row = Record<string, unknown>>(
       viewportSize: autoHeightMode ? virtualHeight : bodyViewportHeight,
       insetStart: yStart + (scrollbarXPosition === "top" && hasX ? 14 : 3) + stickyTopOffset,
       insetEnd: yInsetEnd,
-      trackSize: yStart + bodyViewportHeight + pinnedBottomHeight + statusBarH,
+      trackSize: yStart + bodyViewportHeight + pinnedBottomHeight + bottomBarsH,
     });
 
     scrollbarX.update({
@@ -1443,6 +1665,7 @@ export function createGrid<Row = Record<string, unknown>>(
     pinnedTopEl,
     stickyGroupEl,
     getStickyHeaderConfig: () => options.stickyHeader,
+    getPaginationStickyConfig: () => (paginationEnabled ? paginationSticky : undefined),
     isAutoHeightMode,
     getScrollbarXPosition: () => scrollbarXPosition,
     getHeaderHeight: () => headerHeight,
@@ -1838,7 +2061,7 @@ export function createGrid<Row = Record<string, unknown>>(
     if (spanLayerRenderer && options.spanMethod) {
       spanLayerRenderer.render({
         spanMethod: options.spanMethod,
-        rows: displayRows,
+        rows: renderedRows,
         entries: renderEntries,
         startRow: yRange.startIndex,
         endRow: yRange.endIndex,
@@ -1862,7 +2085,7 @@ export function createGrid<Row = Record<string, unknown>>(
     }
 
     rowPool.renderRange({
-      rows: displayRows,
+      rows: renderedRows,
       entries: renderEntries,
       startRow: yRange.startIndex,
       endRow: yRange.endIndex,
@@ -2638,9 +2861,13 @@ export function createGrid<Row = Record<string, unknown>>(
 
   // 初始化尺寸缓存、列模型、树形展平索引、行高树并执行首屏渲染（零首屏回流）
   viewportWidth = viewportEl.clientWidth || rootEl.clientWidth || 1000;
+  renderPaginationBar();
   viewportHeight =
     viewportEl.clientHeight ||
-    Math.max(100, (rootEl.clientHeight || 600) - statusBarRenderer.getHeight());
+    Math.max(
+      100,
+      (rootEl.clientHeight || 600) - statusBarRenderer.getHeight() - paginationBar.getHeight(),
+    );
   columnModel.setColumns(options.columns, viewportWidth);
   rootEl.style.setProperty("--ut-viewport-w", `${viewportWidth}px`);
   headerHeight = !showHeaderEnabled
@@ -3351,6 +3578,9 @@ export function createGrid<Row = Record<string, unknown>>(
     getExpandedTreeKeys(): RowKey[] {
       return treeModel.getExpandedKeys();
     },
+    getPaginationSlotHost() {
+      return paginationBar.getCustomSlotHost();
+    },
     setRowPositionMode(mode: RowPositionMode) {
       rowPool.setPositionMode(mode);
       forceRender = true;
@@ -3754,6 +3984,7 @@ export function createGrid<Row = Record<string, unknown>>(
       exitMaxBtn.textContent = currentLocale.exitFullscreen;
       loadingTextEl.textContent = currentLocale.loadingText;
       statusBarRenderer.applyLocale();
+      paginationBar.applyLocale();
       searchBarController.applyLocale();
       emptyLastKey = "";
       layoutVersion += 1;
@@ -3768,6 +3999,11 @@ export function createGrid<Row = Record<string, unknown>>(
       if (!filterModel.setFilter(colId, value)) return;
       filterVersion += 1;
       virtualScrollTop = 0;
+      let didResetPage = false;
+      if (shouldResetPaginationOn("filter") && paginationCurrentPage !== 1) {
+        paginationCurrentPage = 1;
+        didResetPage = true;
+      }
       applySortAndRebuild(true);
       renderSync();
       refreshStatusBar();
@@ -3777,11 +4013,26 @@ export function createGrid<Row = Record<string, unknown>>(
         activeCount: Object.keys(filters).length,
         triggerColId: colId,
       });
+      if (didResetPage) {
+        const snap = getPaginationSnapshot();
+        emit("page-change", {
+          currentPage: snap.currentPage,
+          pageSize: snap.pageSize,
+          total: snap.total,
+          pageCount: snap.pageCount,
+          reason: "reset",
+        });
+      }
     },
     setFilters(filters: ColumnFilterMap): void {
       filterModel.setFilters(filters);
       filterVersion += 1;
       virtualScrollTop = 0;
+      let didResetPage = false;
+      if (shouldResetPaginationOn("filter") && paginationCurrentPage !== 1) {
+        paginationCurrentPage = 1;
+        didResetPage = true;
+      }
       applySortAndRebuild(true);
       renderSync();
       refreshStatusBar();
@@ -3791,11 +4042,26 @@ export function createGrid<Row = Record<string, unknown>>(
         activeCount: Object.keys(snap).length,
         triggerColId: null,
       });
+      if (didResetPage) {
+        const pgSnap = getPaginationSnapshot();
+        emit("page-change", {
+          currentPage: pgSnap.currentPage,
+          pageSize: pgSnap.pageSize,
+          total: pgSnap.total,
+          pageCount: pgSnap.pageCount,
+          reason: "reset",
+        });
+      }
     },
     clearFilters(colId?: string): void {
       if (!filterModel.clear(colId)) return;
       filterVersion += 1;
       virtualScrollTop = 0;
+      let didResetPage = false;
+      if (shouldResetPaginationOn("filter") && paginationCurrentPage !== 1) {
+        paginationCurrentPage = 1;
+        didResetPage = true;
+      }
       applySortAndRebuild(true);
       renderSync();
       refreshStatusBar();
@@ -3805,9 +4071,97 @@ export function createGrid<Row = Record<string, unknown>>(
         activeCount: Object.keys(filters).length,
         triggerColId: colId ?? null,
       });
+      if (didResetPage) {
+        const pgSnap = getPaginationSnapshot();
+        emit("page-change", {
+          currentPage: pgSnap.currentPage,
+          pageSize: pgSnap.pageSize,
+          total: pgSnap.total,
+          pageCount: pgSnap.pageCount,
+          reason: "reset",
+        });
+      }
     },
     getFilters(): ColumnFilterMap {
       return filterModel.getFilters();
+    },
+    getPagination(): PaginationState {
+      return getPaginationSnapshot();
+    },
+    setPagination(patch: boolean | Partial<PaginationConfig>): void {
+      const prevEnabled = paginationEnabled;
+      const prevMode = paginationMode;
+      const prevPage = paginationCurrentPage;
+      const prevSize = paginationPageSize;
+      const prevSticky = paginationSticky;
+
+      if (patch === false) {
+        paginationEnabled = false;
+        paginationSticky = undefined;
+      } else if (patch === true) {
+        paginationEnabled = true;
+      } else {
+        paginationEnabled = true;
+        if (patch.mode !== undefined) paginationMode = patch.mode;
+        if (patch.currentPage !== undefined) {
+          paginationCurrentPage = Math.max(1, Math.floor(patch.currentPage));
+        }
+        if (patch.pageSize !== undefined) {
+          paginationPageSize = Math.max(1, Math.floor(patch.pageSize));
+        }
+        if (patch.total !== undefined) {
+          paginationTotal = Math.max(0, Math.floor(patch.total));
+        }
+        if (patch.pageSizes !== undefined && patch.pageSizes.length > 0) {
+          paginationPageSizes = patch.pageSizes.slice();
+        }
+        if (patch.layout !== undefined && patch.layout.length > 0) {
+          paginationLayout = patch.layout.slice();
+        }
+        if (patch.align !== undefined) paginationAlign = patch.align;
+        if (patch.hideOnSinglePage !== undefined) {
+          paginationHideOnSinglePage = patch.hideOnSinglePage;
+        }
+        if (patch.disabled !== undefined) paginationDisabled = patch.disabled;
+        if ("sticky" in patch) paginationSticky = patch.sticky;
+        if (patch.autoScrollTop !== undefined) paginationAutoScrollTop = patch.autoScrollTop;
+        if (patch.autoSeq !== undefined) paginationAutoSeq = patch.autoSeq;
+        if ("resetPage" in patch) paginationResetPage = patch.resetPage;
+        if (patch.hideBuiltin !== undefined) paginationHideBuiltin = patch.hideBuiltin;
+      }
+
+      const modeOrSliceChanged =
+        prevEnabled !== paginationEnabled ||
+        prevMode !== paginationMode ||
+        (paginationEnabled &&
+          paginationMode === "client" &&
+          (prevPage !== paginationCurrentPage || prevSize !== paginationPageSize));
+
+      const seqChanged =
+        paginationEnabled &&
+        paginationAutoSeq &&
+        (prevPage !== paginationCurrentPage || prevSize !== paginationPageSize);
+
+      if (modeOrSliceChanged) {
+        if (paginationAutoScrollTop && (prevPage !== paginationCurrentPage || prevSize !== paginationPageSize)) {
+          virtualScrollTop = 0;
+        }
+        syncPaginationSlice();
+        rebuildBodyEntries(true);
+      } else {
+        syncPaginationSlice();
+        if (seqChanged) {
+          rowPool.markAllDirty();
+          forceRender = true;
+        }
+      }
+
+      if (prevSticky !== paginationSticky || prevEnabled !== paginationEnabled) {
+        scrollController.updateTrackingMode();
+      }
+      renderSync();
+      scrollController.syncSticky();
+      refreshStatusBar();
     },
     destroy() {
       if (destroyed) return;
@@ -3838,6 +4192,7 @@ export function createGrid<Row = Record<string, unknown>>(
       contextMenuController.destroy();
       searchBarController.destroy();
       statusBarRenderer.destroy();
+      paginationBar.destroy();
       errorTooltipController.destroy();
       cellTooltipController.destroy();
       loadingOverlayEl.remove();

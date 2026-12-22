@@ -1,0 +1,305 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from "vitest";
+import { defineComponent, h, nextTick, ref } from "vue";
+import { createApp } from "vue";
+import { createGrid, type ColumnDef } from "../src";
+import { UTable, useTable, type UTableFetchParams } from "../src/vue";
+
+interface ItemRow {
+  id: number;
+  name: string;
+  group: string;
+}
+
+function makeRows(count: number): ItemRow[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: i + 1,
+    name: `Row-${i + 1}`,
+    group: i % 2 === 0 ? "A" : "B",
+  }));
+}
+
+function createHost(width = 640, height = 360): HTMLDivElement {
+  const host = document.createElement("div");
+  Object.defineProperty(host, "clientWidth", { configurable: true, value: width });
+  Object.defineProperty(host, "clientHeight", { configurable: true, value: height });
+  document.body.appendChild(host);
+  return host;
+}
+
+const flush = async (): Promise<void> => {
+  await nextTick();
+  await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
+  await nextTick();
+};
+
+describe("Pagination (Core DOM + Sticky + Vue)", () => {
+  it("mounts zero pagination DOM when pagination is omitted or false, and defaults to server mode when true", () => {
+    const host1 = createHost();
+    const g1 = createGrid<ItemRow>(host1, {
+      rowKey: "id",
+      height: 300,
+      columns: [{ field: "name", title: "Name", width: 200 }],
+      data: makeRows(15),
+    });
+    expect(host1.querySelector(".ut-pagination-wrap")).toBeNull();
+    expect(g1.getPagination().enabled).toBe(false);
+    g1.destroy();
+    host1.remove();
+
+    const host2 = createHost();
+    const g2 = createGrid<ItemRow>(host2, {
+      rowKey: "id",
+      height: 300,
+      pagination: true,
+      columns: [{ field: "name", title: "Name", width: 200 }],
+      data: makeRows(15),
+    });
+    const snap = g2.getPagination();
+    expect(snap.enabled).toBe(true);
+    expect(snap.mode).toBe("server");
+    expect(snap.currentPage).toBe(1);
+    expect(snap.pageSize).toBe(20);
+    expect(host2.querySelector(".ut-pagination-wrap")).not.toBeNull();
+    g2.destroy();
+    host2.remove();
+  });
+
+  it("slices rendered rows in client mode while keeping getData/getDisplayData full, autoSeq continuous, and resetPage configurable", () => {
+    const host = createHost();
+    const columns: ColumnDef<ItemRow>[] = [
+      { type: "seq", title: "#", width: 60 },
+      { field: "name", title: "Name", width: 200, sortable: true, filter: { type: "text" } },
+      { field: "group", title: "Group", width: 120, filter: { type: "select" } },
+    ];
+    const events: Array<{ currentPage: number; pageSize: number; reason: string }> = [];
+    const grid = createGrid<ItemRow>(host, {
+      rowKey: "id",
+      height: 320,
+      pagination: {
+        mode: "client",
+        pageSize: 5,
+        pageSizes: [5, 10, 20],
+      },
+      columns,
+      data: makeRows(12),
+    });
+    grid.on("page-change", (p) => {
+      events.push({ currentPage: p.currentPage, pageSize: p.pageSize, reason: p.reason });
+    });
+
+    // Page 1: 5 rendered rows, full 12 in getData/getDisplayData
+    expect(grid.getData().length).toBe(12);
+    expect(grid.getDisplayData().length).toBe(12);
+    expect(grid.getPagination()).toMatchObject({
+      enabled: true,
+      mode: "client",
+      currentPage: 1,
+      pageSize: 5,
+      total: 12,
+      pageCount: 3,
+    });
+    expect(host.querySelectorAll(".ut-body .ut-row").length).toBe(5);
+
+    // Click next page -> page 2, seq starts at 6
+    const nextBtn = host.querySelector<HTMLButtonElement>(".ut-pagination-next")!;
+    nextBtn.click();
+    expect(grid.getPagination().currentPage).toBe(2);
+    expect(events[0]).toEqual({ currentPage: 2, pageSize: 5, reason: "page" });
+
+    const seqCells = Array.from(host.querySelectorAll<HTMLElement>(".ut-body .ut-row"))
+      .sort((a, b) => Number(a.dataset.rowIndex) - Number(b.dataset.rowIndex))
+      .map((rowEl) => rowEl.querySelector(".ut-cell--seq")?.textContent?.trim());
+    expect(seqCells).toEqual(["6", "7", "8", "9", "10"]);
+
+    // Filter resets back to page 1 by default (resetPage.filter = true)
+    grid.setFilter("group", { type: "select", selectedValues: ["A"] });
+    expect(grid.getDisplayData().length).toBe(6);
+    expect(grid.getPagination()).toMatchObject({
+      currentPage: 1,
+      total: 6,
+      pageCount: 2,
+    });
+
+    // Go to page 2, then test custom resetPage: { filter: false }
+    grid.setPagination({ currentPage: 2, resetPage: { filter: false } });
+    expect(grid.getPagination().currentPage).toBe(2);
+    grid.clearFilters();
+    // Stays on page 2 because resetPage.filter is false
+    expect(grid.getPagination().currentPage).toBe(2);
+    expect(grid.getDisplayData().length).toBe(12);
+
+    grid.destroy();
+    host.remove();
+  });
+
+  it("applies GPU sticky-bottom offset to pagination wrap and lifts sticky X-scrollbar above it", () => {
+    const host = createHost(400, 500);
+    const grid = createGrid<ItemRow>(host, {
+      rowKey: "id",
+      height: "auto",
+      stickyHeader: true,
+      pagination: {
+        mode: "client",
+        pageSize: 10,
+        sticky: { offsetBottom: 12 },
+      },
+      columns: [
+        { field: "id", title: "ID", width: 500 },
+        { field: "name", title: "Name", width: 600 },
+        { field: "group", title: "Group", width: 500 },
+      ],
+      data: makeRows(10),
+    });
+
+    const rootEl = host.querySelector<HTMLElement>(".ut-root")!;
+    const wrapEl = host.querySelector<HTMLElement>(".ut-pagination-wrap")!;
+    const scrollbarXEl = host.querySelector<HTMLElement>(".ut-scrollbar--x")!;
+
+    // Mock geometry: window.innerHeight = 600, rootEl extends from top=100 to bottom=800 (overflows by 200 + 12 = 212px)
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    Object.defineProperty(rootEl, "offsetWidth", { configurable: true, value: 400 });
+    Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: 700 });
+    Object.defineProperty(rootEl, "clientHeight", { configurable: true, value: 700 });
+    Object.defineProperty(rootEl, "clientTop", { configurable: true, value: 0 });
+    rootEl.getBoundingClientRect = () =>
+      ({
+        top: 100,
+        bottom: 800,
+        left: 0,
+        right: 400,
+        width: 400,
+        height: 700,
+        x: 0,
+        y: 100,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    window.dispatchEvent(new Event("scroll"));
+
+    expect(wrapEl.classList.contains("is-sticky")).toBe(true);
+    expect(wrapEl.style.transform).toBe("translate3d(0, -212px, 0)");
+    expect(scrollbarXEl.classList.contains("is-sticky")).toBe(true);
+    const xBottomPx = parseFloat(scrollbarXEl.style.bottom || "0");
+    expect(xBottomPx).toBeGreaterThanOrEqual(212 + 44);
+
+    grid.destroy();
+    host.remove();
+  });
+
+  it("supports Vue props-driven api + searchInfo watch + totalField + requestSeq race guard + #pagination slot", async () => {
+    const mountHost = createHost(640, 360);
+    const receivedParams: UTableFetchParams[] = [];
+
+    const deferred: { resolve: ((val: unknown) => void) | null } = { resolve: null };
+    let callIdx = 0;
+
+    const api = vi.fn((params: UTableFetchParams) => {
+      receivedParams.push({ ...params });
+      callIdx += 1;
+      const myCall = callIdx;
+      // Call #2 is intentionally slow to test race-condition guard against Call #3
+      if (myCall === 2) {
+        return new Promise((resolve) => {
+          deferred.resolve = resolve;
+        });
+      }
+      const page = params.currentPage ?? 1;
+      const size = params.pageSize ?? 5;
+      return Promise.resolve({
+        data: {
+          records: makeRows(size).map((r) => ({
+            ...r,
+            id: (page - 1) * size + r.id,
+            name: `P${page}-${params.keyword ?? ""}-${r.id}`,
+          })),
+        },
+        meta: { total: 30 },
+      });
+    });
+
+    const searchInfo = ref<{ keyword: string }>({ keyword: "init" });
+    const tableRef = ref<{ tableApi: ReturnType<typeof useTable<ItemRow>>[1] } | null>(null);
+
+    const App = defineComponent({
+      setup() {
+        return () =>
+          h(
+            UTable,
+            {
+              ref: tableRef,
+              rowKey: "id",
+              height: 300,
+              api,
+              searchInfo: searchInfo.value,
+              totalField: "meta.total",
+              pagination: { pageSize: 5 },
+              columns: [{ field: "name", title: "Name", width: 200 }],
+            },
+            {
+              pagination: (slotProps: {
+                currentPage: number;
+                total: number;
+                setPage: (p: number) => void;
+              }) =>
+                h("div", { class: "custom-pg-slot" }, [
+                  h("span", { class: "custom-pg-info" }, `${slotProps.currentPage}/${slotProps.total}`),
+                  h(
+                    "button",
+                    {
+                      class: "custom-pg-go2",
+                      onClick: () => slotProps.setPage(2),
+                    },
+                    "Go 2",
+                  ),
+                ]),
+            },
+          );
+      },
+    });
+
+    const app = createApp(App);
+    app.mount(mountHost);
+    await flush();
+
+    // Built-in bar hidden, custom slot teleported into .ut-pagination-custom
+    const builtinBar = mountHost.querySelector<HTMLElement>(".ut-pagination");
+    expect(builtinBar?.style.display).toBe("none");
+    expect(mountHost.querySelector(".ut-pagination-custom .custom-pg-info")?.textContent).toBe(
+      "1/30",
+    );
+    expect(receivedParams[0]).toMatchObject({ currentPage: 1, pageSize: 5, keyword: "init" });
+
+    // Trigger page 2 via custom slot (call #2 -> slow pending promise)
+    mountHost.querySelector<HTMLButtonElement>(".custom-pg-go2")!.click();
+    await flush();
+    expect(receivedParams[1]).toMatchObject({ currentPage: 2, pageSize: 5, keyword: "init" });
+
+    // Immediately change searchInfo -> triggers call #3 with resetPage: true -> currentPage: 1
+    searchInfo.value = { keyword: "fresh" };
+    await flush();
+    expect(receivedParams[2]).toMatchObject({ currentPage: 1, pageSize: 5, keyword: "fresh" });
+    expect(tableRef.value?.tableApi.getData()[0]?.name).toBe("P1-fresh-1");
+
+    // Now resolve the stale call #2 -> must be ignored by requestSeq guard!
+    deferred.resolve?.({
+      data: { records: [{ id: 999, name: "STALE-DATA", group: "Z" }] },
+      meta: { total: 999 },
+    });
+    await flush();
+    expect(tableRef.value?.tableApi.getData()[0]?.name).toBe("P1-fresh-1");
+    expect(tableRef.value?.tableApi.getPagination().total).toBe(30);
+
+    // Test reload() default (resetPage.reload = false) vs explicit { resetPage: true }
+    tableRef.value?.tableApi.setPagination({ currentPage: 3 });
+    await tableRef.value?.tableApi.reload();
+    expect(receivedParams[3]).toMatchObject({ currentPage: 3, pageSize: 5 });
+
+    await tableRef.value?.tableApi.reload(undefined, { resetPage: true });
+    expect(receivedParams[4]).toMatchObject({ currentPage: 1, pageSize: 5 });
+
+    app.unmount();
+    mountHost.remove();
+  });
+});

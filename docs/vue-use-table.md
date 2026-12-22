@@ -151,8 +151,8 @@ Vue 层将复选框、单选框、序号、展开行、行拖拽手柄抽离为�
 
 | 分类 | 方法 / 响应式属性 |
 | :--- | :--- |
-| 响应式状态 | `state`、`loading`、`selectedKeys`、`selectedRows`、`radioRowKey`、`radioRow` |
-| 配置与生命周期 | `setState()`、`setProps()`、`reload(params?)`（自动携带当前 `sorts` / `filters`）、`setLoading(bool)`、`getGrid()` / `getTableInstance()` |
+| 响应式状态 | `state`、`loading`、`pagination`、`selectedKeys`、`selectedRows`、`radioRowKey`、`radioRow` |
+| 配置与生命周期 | `setState()`、`setProps()`、`reload(params?, { resetPage? })`（自动携带 `currentPage` / `pageSize` / `sorts` / `filters` 并内置请求竞态保护）、`getPagination()`、`setPagination(patch)`、`setLoading(bool)`、`getGrid()` / `getTableInstance()` |
 | 数据与差量 | `getData()`、`getDisplayData()`、`setData(rows)`、`insert()`、`remove()`、`updateRow()`、`applyTransaction()`、`getRecordset()`、`revertData()`、`refreshRows()` |
 | 列配置 | `setTableColumns(cols)`、`getColumnState()`、`applyColumnState()` |
 | 选择态 | `getSelectedRowKeys()`、`getSelectedRows()`、`getSelectionState()`、`setSelectedRowKeys()`、`clearSelectedRowKeys()`、`toggleAllSelection()`、`getRadioRowKey()`、`getRadioRow()`、`setRadioRowKey()`、`clearRadio()` |
@@ -163,3 +163,14 @@ Vue 层将复选框、单选框、序号、展开行、行拖拽手柄抽离为�
 - 当某列配置了 Vue 插槽（`slots.default` / `slots.header` 或 `#<colId>` / `#<field>`），底层通过 `reuseOnRecycle: true` 复用单元格容器对应的 `<Teleport>`：纵向/横向虚拟滚动切换绑定行时**仅更新该格自己的 `ShallowRef` 参数**，不会卸载重建 `<Teleport>`，其余单元格保持零重绘。
 - 任意 Vue 自定义单元格子组件内部还可调用 `useTableContext<Row>()` 直接获取所属 `UTableApi`。
 - 可访问在线 [Vue 3 演示工作台](https://jojoland123.github.io/UTable/vue-demo.html) 或本地运行 `pnpm run dev` 体验 `UseTable` 交互、弹框/组件库联动与实时 **50,000 × 500** 性能压测。
+
+## 6. 分页联动（后端 / 前端、Props 驱动、置底与 `#pagination` 插槽）
+
+- **默认后端分页**：传入 `pagination`（`true` 或 `{ pageSize: 20, sticky: true }`）即可开启，默认 `mode: "server"`；不传或 `false` 时零分页 DOM 开销。
+- **Props 驱动与 `searchInfo` 联动**：直接写 `<UTable :api="fetchList" :search-info="query" :pagination="{ pageSize: 20, sticky: true }" total-field="data.total" />` 时，无需手动调用 `reload()`：
+  - 挂载后自动带 `{ currentPage, pageSize, sorts, filters, ...searchInfo }` 请求并自动提取 `total`（默认兼容 `total` / `totalCount` / `count` / `data.total` 等，或通过 `totalField` 指定路径）；
+  - `searchInfo` 变化时按 `resetPage.search`（默认 `true`）自动回第 1 页并重新请求；
+  - 内置单调递增 `requestSeq` 竞态保护，快速翻页或切条件时旧慢请求返回结果自动丢弃。
+- **前端切片分页**：配置 `pagination: { mode: "client", pageSize: 20 }` 时自动在过滤排序后切片渲染，`getData()` 与 `getDisplayData()` 保持全量/全量筛选数据不变，且 `show-seq` / `type: "seq"` 自动跨页连续编号。
+- **吸底置底 (`sticky`)**：配置 `pagination: { sticky: true }` 或 `{ sticky: { offsetBottom: 12 } }` 复用底层 `ScrollController` 单次监听与 GPU `translate3d` 上浮，零额外滚动监听，且自动将底部横向滚动条抬升到分页条上方防重叠。
+- **自定义 `#pagination` 插槽**：提供 `<template #pagination="{ currentPage, pageSize, total, pageCount, setPage, setPageSize }">` 时自动隐藏内置分页 UI，并将插槽内容挂载到吸底容器内，直接继承吸底能力。

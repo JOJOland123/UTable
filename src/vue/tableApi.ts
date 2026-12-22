@@ -12,6 +12,9 @@ import type {
   GridThemeTokens,
   GroupConfig,
   OverflowMode,
+  PaginationConfig,
+  PaginationResetConfig,
+  PaginationState,
   RowChangeSource,
   RowKey,
   SelectionState,
@@ -49,6 +52,79 @@ function extractFetchedRows<Row>(res: unknown, fetchField?: string): Row[] {
   return [];
 }
 
+function isValidTotal(val: unknown): val is number {
+  return typeof val === "number" && Number.isFinite(val) && val >= 0;
+}
+
+function extractFetchedTotal(res: unknown, totalField?: string): number | null {
+  if (!isObject(res)) return null;
+  if (totalField) {
+    const custom = getValueByPath(res, totalField);
+    if (isValidTotal(custom)) return Math.floor(custom);
+  }
+  const obj = res as Record<string, unknown>;
+  const directKeys = ["total", "totalCount", "count"];
+  for (let i = 0; i < directKeys.length; i++) {
+    const v = obj[directKeys[i]!];
+    if (isValidTotal(v)) return Math.floor(v);
+  }
+  if (isObject(obj.data)) {
+    const nested = obj.data as Record<string, unknown>;
+    for (let i = 0; i < directKeys.length; i++) {
+      const v = nested[directKeys[i]!];
+      if (isValidTotal(v)) return Math.floor(v);
+    }
+  }
+  return null;
+}
+
+function resolvePaginationReset(
+  pagination: boolean | PaginationConfig | undefined,
+  action: keyof PaginationResetConfig,
+): boolean {
+  if (!pagination) return false;
+  const defaults: Record<keyof PaginationResetConfig, boolean> = {
+    search: true,
+    filter: true,
+    sort: false,
+    pageSize: true,
+    reload: false,
+  };
+  if (pagination === true) return defaults[action];
+  const cfg = pagination.resetPage;
+  if (cfg === false) return false;
+  if (cfg === true || cfg === undefined) return defaults[action];
+  return cfg[action] ?? defaults[action];
+}
+
+function buildInitialPaginationState(
+  pagination: boolean | PaginationConfig | undefined,
+): PaginationState {
+  if (!pagination) {
+    return {
+      enabled: false,
+      mode: "server",
+      currentPage: 1,
+      pageSize: 20,
+      total: 0,
+      pageCount: 1,
+    };
+  }
+  const cfg = isObject(pagination) ? pagination : {};
+  const pageSize = Math.max(1, Math.floor(cfg.pageSize ?? 20));
+  const total = Math.max(0, Math.floor(cfg.total ?? 0));
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const currentPage = Math.max(1, Math.min(pageCount, Math.floor(cfg.currentPage ?? 1)));
+  return {
+    enabled: true,
+    mode: cfg.mode ?? "server",
+    currentPage,
+    pageSize,
+    total,
+    pageCount,
+  };
+}
+
 /**
  * UTable Vue 控制器实例（TableApi 别名同步导出）。
  * 由 `useTable(options)` / `UseTable(options)` 返回，可在挂载前或组件任意生命周期中调用。
@@ -66,13 +142,17 @@ export class UTableApi<Row = Record<string, unknown>> {
   public readonly radioRowKey: Ref<RowKey | null> = ref<RowKey | null>(null);
   /** 当前单选选中行数据镜像 */
   public readonly radioRow: ShallowRef<Row | null> = shallowRef<Row | null>(null);
+  /** 当前分页状态响应式镜像 */
+  public readonly pagination: ShallowRef<PaginationState>;
 
   private grid: GridInstance<Row> | null = null;
   private callbacks: UTableApiCallbacks<Row> | null = null;
+  private requestSeq = 0;
 
   constructor(options: UTableProps<Row> = {}) {
     this.state = shallowRef<UTableProps<Row>>({ ...options });
     this.loading.value = Boolean(options.loading);
+    this.pagination = shallowRef<PaginationState>(buildInitialPaginationState(options.pagination));
   }
 
   /** 组件挂载时注入底层 GridInstance 与桥接回调 */
@@ -80,6 +160,7 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.grid = grid;
     this.callbacks = callbacks ?? null;
     this.syncSelectionFromGrid();
+    this.syncPaginationFromGrid();
   }
 
   /** 组件卸载时释放底层引用 */
@@ -126,16 +207,34 @@ export class UTableApi<Row = Record<string, unknown>> {
   }
 
   /** 重新请求数据或刷新当前行视图 */
-  async reload(params?: UTableFetchParams): Promise<Row[]> {
+  async reload(
+    params?: UTableFetchParams,
+    options?: { resetPage?: boolean },
+  ): Promise<Row[]> {
     const cfg = this.state.value;
     if (!cfg.api) {
       this.refreshRows();
       return this.getData();
     }
 
+    const shouldReset =
+      options?.resetPage ?? resolvePaginationReset(cfg.pagination, "reload");
+    const curPg = this.getPagination();
+    if (curPg.enabled && shouldReset && curPg.currentPage !== 1) {
+      this.grid?.setPagination({ currentPage: 1 });
+      this.syncPaginationFromGrid();
+    }
+
+    const activePg = this.getPagination();
+    const seq = ++this.requestSeq;
     this.loading.value = true;
     try {
+      const pageParams: Partial<UTableFetchParams> =
+        activePg.enabled && activePg.mode !== "client"
+          ? { currentPage: activePg.currentPage, pageSize: activePg.pageSize }
+          : {};
       let requestParams: UTableFetchParams = {
+        ...pageParams,
         sorts: this.grid?.getSorts() ?? [],
         filters: this.grid?.getFilters() ?? {},
         ...cfg.searchInfo,
@@ -145,15 +244,76 @@ export class UTableApi<Row = Record<string, unknown>> {
         requestParams = await cfg.beforeFetch(requestParams);
       }
       const rawRes = await cfg.api(requestParams);
+      if (seq !== this.requestSeq) {
+        return this.getData();
+      }
       const rows = cfg.afterFetch
         ? await cfg.afterFetch(rawRes)
         : extractFetchedRows<Row>(rawRes, cfg.fetchField);
+      if (seq !== this.requestSeq) {
+        return this.getData();
+      }
+      const latestPg = this.getPagination();
+      if (latestPg.enabled && latestPg.mode !== "client") {
+        const extractedTotal = extractFetchedTotal(rawRes, cfg.totalField);
+        if (extractedTotal !== null) {
+          this.grid?.setPagination({ total: extractedTotal });
+        }
+      }
       this.setState({ data: rows });
       this.grid?.setData(rows);
       this.syncSelectionFromGrid();
+      this.syncPaginationFromGrid();
       return rows;
     } finally {
-      this.loading.value = false;
+      if (seq === this.requestSeq) {
+        this.loading.value = false;
+      }
+    }
+  }
+
+  /** 同步分页状态镜像 */
+  syncPaginationFromGrid(): void {
+    if (!this.grid || !isFunction(this.grid.getPagination)) return;
+    const next = this.grid.getPagination();
+    const prev = this.pagination.value;
+    if (
+      prev.enabled !== next.enabled ||
+      prev.mode !== next.mode ||
+      prev.currentPage !== next.currentPage ||
+      prev.pageSize !== next.pageSize ||
+      prev.total !== next.total ||
+      prev.pageCount !== next.pageCount
+    ) {
+      this.pagination.value = next;
+    }
+  }
+
+  /** 获取当前分页状态快照 */
+  getPagination(): PaginationState {
+    if (this.grid && isFunction(this.grid.getPagination)) {
+      return this.grid.getPagination();
+    }
+    return { ...this.pagination.value };
+  }
+
+  /** 动态更新分页配置或页码/条数/总数 */
+  setPagination(patch: boolean | Partial<PaginationConfig>): void {
+    if (patch === false || patch === true) {
+      this.setState({ pagination: patch });
+    } else {
+      const prevPg = this.state.value.pagination;
+      const mergedPg: PaginationConfig = {
+        ...(isObject(prevPg) ? prevPg : {}),
+        ...patch,
+      };
+      this.setState({ pagination: mergedPg });
+    }
+    if (this.grid && isFunction(this.grid.setPagination)) {
+      this.grid.setPagination(patch);
+      this.syncPaginationFromGrid();
+    } else {
+      this.pagination.value = buildInitialPaginationState(this.state.value.pagination);
     }
   }
 

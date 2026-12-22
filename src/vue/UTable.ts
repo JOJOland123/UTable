@@ -7,6 +7,7 @@ import {
   onMounted,
   provide,
   ref,
+  Teleport,
   toValue,
   watch,
   type InjectionKey,
@@ -31,6 +32,8 @@ import {
   type GridThemeTokens,
   type GroupConfig,
   type OverflowMode,
+  type PaginationConfig,
+  type PaginationResetConfig,
   type RowKey,
 } from "../core";
 import { getValueByPath, isFunction, isObject, isRowKey, isString } from "../core/utils";
@@ -38,6 +41,8 @@ import { createGrid } from "../dom";
 import { createVuePortalPool, VuePortalLayer, type VuePortalPool } from "./portal";
 import { UTableApi } from "./tableApi";
 import type {
+  UTableFetchFn,
+  UTableFetchParams,
   UTableProps,
   VueColumnDef,
   VueTooltipConfig,
@@ -207,6 +212,26 @@ function buildRowKeyGetter<Row>(
   return (_row, index) => index;
 }
 
+function shouldResetPageOnSearch(
+  pagination: boolean | PaginationConfig | undefined,
+): boolean {
+  if (!pagination) return false;
+  if (pagination === true) return true;
+  const rp: boolean | PaginationResetConfig | undefined = pagination.resetPage;
+  if (rp === false) return false;
+  if (rp === true || rp === undefined) return true;
+  return rp.search !== false;
+}
+
+function withHideBuiltinPagination(
+  pg: boolean | PaginationConfig | undefined,
+  hasCustomSlot: boolean,
+): boolean | PaginationConfig | undefined {
+  if (!pg || !hasCustomSlot) return pg;
+  if (pg === true) return { hideBuiltin: true };
+  return { ...pg, hideBuiltin: true };
+}
+
 /**
  * UTable Vue 3 组件：
  * - 既可配合 `const [Table, tableApi] = useTable(options)` 使用，也可直接作为 `<UTable />` 组件使用；
@@ -352,6 +377,60 @@ export const UTable = defineComponent({
       type: Array as PropType<Record<string, unknown>[]>,
       default: undefined,
     },
+    /** 分页配置（false 关闭；true 开启默认后端分页；对象自定义配置） */
+    pagination: {
+      type: [Boolean, Object] as PropType<boolean | PaginationConfig>,
+      default: undefined,
+    },
+    /** 远程请求数据方法 */
+    api: {
+      type: Function as PropType<UTableFetchFn<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 配置 api 时是否挂载后立即请求（默认 true） */
+    immediate: {
+      type: Boolean,
+      default: undefined,
+    },
+    /** 远程请求附加查询参数（变更时自动触发重置页码并重新请求） */
+    searchInfo: {
+      type: Object as PropType<Record<string, unknown>>,
+      default: undefined,
+    },
+    /** 请求前置参数钩子 */
+    beforeFetch: {
+      type: Function as PropType<
+        (params: UTableFetchParams) => UTableFetchParams | Promise<UTableFetchParams>
+      >,
+      default: undefined,
+    },
+    /** 请求结果后置转换钩子 */
+    afterFetch: {
+      type: Function as PropType<
+        (result: unknown) => Record<string, unknown>[] | Promise<Record<string, unknown>[]>
+      >,
+      default: undefined,
+    },
+    /** 从接口返回对象中读取行数组的字段路径 */
+    fetchField: {
+      type: String,
+      default: undefined,
+    },
+    /** 从接口返回对象中读取总条数的字段路径 */
+    totalField: {
+      type: String,
+      default: undefined,
+    },
+    /** 是否将表头筛选交由服务端处理 */
+    remoteFilter: {
+      type: Boolean,
+      default: undefined,
+    },
+    /** 是否将列排序交由服务端处理 */
+    remoteSort: {
+      type: Boolean,
+      default: undefined,
+    },
   },
   emits: [
     "row-click",
@@ -374,10 +453,12 @@ export const UTable = defineComponent({
     "group-expand-change",
     "history-change",
     "search-change",
+    "page-change",
     "destroy",
   ],
   setup(props, { attrs, emit, expose, slots }) {
     const hostEl = ref<HTMLDivElement | null>(null);
+    const paginationSlotHost = ref<HTMLDivElement | null>(null);
     const portalPool = createVuePortalPool();
     const tooltipPortalPool = createVuePortalPool();
     const activeApi = props.tableApi ?? new UTableApi<Record<string, unknown>>();
@@ -428,6 +509,16 @@ export const UTable = defineComponent({
       if (props.showErrorTooltip !== undefined) merged.showErrorTooltip = props.showErrorTooltip;
       if (props.pinnedTopRows !== undefined) merged.pinnedTopRows = props.pinnedTopRows;
       if (props.pinnedBottomRows !== undefined) merged.pinnedBottomRows = props.pinnedBottomRows;
+      if (props.pagination !== undefined) merged.pagination = props.pagination;
+      if (props.api !== undefined) merged.api = props.api;
+      if (props.immediate !== undefined) merged.immediate = props.immediate;
+      if (props.searchInfo !== undefined) merged.searchInfo = props.searchInfo;
+      if (props.beforeFetch !== undefined) merged.beforeFetch = props.beforeFetch;
+      if (props.afterFetch !== undefined) merged.afterFetch = props.afterFetch;
+      if (props.fetchField !== undefined) merged.fetchField = props.fetchField;
+      if (props.totalField !== undefined) merged.totalField = props.totalField;
+      if (props.remoteFilter !== undefined) merged.remoteFilter = props.remoteFilter;
+      if (props.remoteSort !== undefined) merged.remoteSort = props.remoteSort;
       return merged;
     };
 
@@ -470,6 +561,7 @@ export const UTable = defineComponent({
         beforeFetch: _bf,
         afterFetch: _af,
         fetchField: _ff,
+        totalField: _tf,
         loading: _ld,
         tableApi: _ta,
         ...restOpts
@@ -573,6 +665,7 @@ export const UTable = defineComponent({
         expandable,
         emptyRenderer,
         tooltip,
+        pagination: withHideBuiltinPagination(restOpts.pagination, Boolean(slots.pagination)),
         getRowBefore,
         getRowAfter,
       };
@@ -596,14 +689,42 @@ export const UTable = defineComponent({
       const gridOpts = buildGridOptions(merged);
       const instance = createGrid(hostEl.value, gridOpts);
       grid = instance;
+      if (slots.pagination) {
+        paginationSlotHost.value = instance.getPaginationSlotHost?.() ?? null;
+      }
 
       bindForwardEvent(instance, "row-click");
       bindForwardEvent(instance, "cell-click");
       bindForwardEvent(instance, "checkbox-change", () => activeApi.syncSelectionFromGrid());
       bindForwardEvent(instance, "radio-change", () => activeApi.syncSelectionFromGrid());
       bindForwardEvent(instance, "row-change");
-      bindForwardEvent(instance, "sort-change");
-      bindForwardEvent(instance, "filter-change");
+      bindForwardEvent(instance, "sort-change", () => {
+        activeApi.syncPaginationFromGrid();
+        const curCfg = activeApi.state.value;
+        if (curCfg.api && curCfg.remoteSort) {
+          void activeApi.reload(undefined, { resetPage: false });
+        }
+      });
+      bindForwardEvent(instance, "filter-change", () => {
+        activeApi.syncPaginationFromGrid();
+        const curCfg = activeApi.state.value;
+        if (curCfg.api && curCfg.remoteFilter) {
+          void activeApi.reload(undefined, { resetPage: false });
+        }
+      });
+      bindForwardEvent(instance, "page-change", (payload) => {
+        activeApi.syncPaginationFromGrid();
+        const curCfg = activeApi.state.value;
+        const pg = activeApi.getPagination();
+        if (
+          curCfg.api &&
+          pg.enabled &&
+          pg.mode === "server" &&
+          (payload.reason === "page" || payload.reason === "page-size")
+        ) {
+          void activeApi.reload(undefined, { resetPage: false });
+        }
+      });
       bindForwardEvent(instance, "scroll");
       bindForwardEvent(instance, "range-selection-change");
       bindForwardEvent(instance, "copy");
@@ -696,6 +817,12 @@ export const UTable = defineComponent({
           }
           if (patch.pinnedBottomRows !== undefined) {
             grid.setPinnedBottomRows(patch.pinnedBottomRows);
+          }
+          if (patch.pagination !== undefined) {
+            grid.setPagination(
+              withHideBuiltinPagination(patch.pagination, Boolean(slots.pagination)) ?? false,
+            );
+            activeApi.syncPaginationFromGrid();
           }
         },
         setColumns(cols) {
@@ -849,6 +976,84 @@ export const UTable = defineComponent({
       },
     );
 
+    watch(
+      () => props.pagination,
+      (nextPg) => {
+        if (!grid || nextPg === undefined) return;
+        activeApi.setState({ pagination: nextPg });
+        if (slots.pagination && !paginationSlotHost.value) {
+          paginationSlotHost.value =
+            (grid as { getPaginationSlotHost?: () => HTMLDivElement }).getPaginationSlotHost?.() ??
+            null;
+        }
+        grid.setPagination(
+          withHideBuiltinPagination(nextPg, Boolean(slots.pagination)) ?? false,
+        );
+        activeApi.syncPaginationFromGrid();
+      },
+      { deep: true },
+    );
+
+    watch(
+      () => props.searchInfo,
+      (nextSearchInfo) => {
+        if (!grid) return;
+        activeApi.setState({ searchInfo: nextSearchInfo });
+        if (!activeApi.state.value.api) return;
+        const shouldReset = shouldResetPageOnSearch(activeApi.state.value.pagination);
+        void activeApi.reload(undefined, { resetPage: shouldReset });
+      },
+      { deep: true },
+    );
+
+    const setSlotPage = (nextPage: number): void => {
+      if (!grid) return;
+      const before = grid.getPagination();
+      if (!before.enabled) return;
+      const clamped = Math.max(1, Math.min(before.pageCount, Math.floor(nextPage)));
+      if (clamped === before.currentPage) return;
+      grid.setPagination({ currentPage: clamped });
+      activeApi.syncPaginationFromGrid();
+      const after = grid.getPagination();
+      emit("page-change", {
+        currentPage: after.currentPage,
+        pageSize: after.pageSize,
+        total: after.total,
+        pageCount: after.pageCount,
+        reason: "page",
+      });
+      if (activeApi.state.value.api && after.mode === "server") {
+        void activeApi.reload(undefined, { resetPage: false });
+      }
+    };
+
+    const setSlotPageSize = (nextSize: number): void => {
+      if (!grid) return;
+      const before = grid.getPagination();
+      if (!before.enabled) return;
+      const validSize = Math.max(1, Math.floor(nextSize));
+      if (validSize === before.pageSize) return;
+      const pgCfg = activeApi.state.value.pagination;
+      const rp = isObject(pgCfg) ? pgCfg.resetPage : undefined;
+      const resetOnSize =
+        rp === false ? false : isObject(rp) ? rp.pageSize !== false : true;
+      grid.setPagination(
+        resetOnSize ? { pageSize: validSize, currentPage: 1 } : { pageSize: validSize },
+      );
+      activeApi.syncPaginationFromGrid();
+      const after = grid.getPagination();
+      emit("page-change", {
+        currentPage: after.currentPage,
+        pageSize: after.pageSize,
+        total: after.total,
+        pageCount: after.pageCount,
+        reason: "page-size",
+      });
+      if (activeApi.state.value.api && after.mode === "server") {
+        void activeApi.reload(undefined, { resetPage: false });
+      }
+    };
+
     const isLoading = computed(() => Boolean(props.loading ?? activeApi.loading.value));
 
     watch(isLoading, (nextLoading) => {
@@ -860,6 +1065,7 @@ export const UTable = defineComponent({
         eventCleanups[i]!();
       }
       eventCleanups.length = 0;
+      paginationSlotHost.value = null;
       activeApi.unmount();
       grid?.destroy();
       grid = null;
@@ -893,6 +1099,17 @@ export const UTable = defineComponent({
           }),
           h(VuePortalLayer, { pool: portalPool }),
           h(VuePortalLayer, { pool: tooltipPortalPool }),
+          slots.pagination && paginationSlotHost.value && activeApi.pagination.value.enabled
+            ? h(
+                Teleport,
+                { to: paginationSlotHost.value },
+                slots.pagination({
+                  ...activeApi.pagination.value,
+                  setPage: setSlotPage,
+                  setPageSize: setSlotPageSize,
+                }),
+              )
+            : null,
         ],
       );
     };

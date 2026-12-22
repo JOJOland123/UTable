@@ -254,3 +254,13 @@
   color: #ffffff;
 }
 
+
+.ut-root[data-theme="dark"] .ut-pagination-wrap.is-sticky {
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.ut-root[data-theme="dark"] .ut-pagination-btn.is-active {
+  background-color: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}

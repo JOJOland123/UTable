@@ -418,3 +418,165 @@ body.ut-resizing-row {
   background-color: rgba(33, 150, 243, 0.048);
 }
 
+
+/* 8. 内置分页条与吸底置底容器 */
+.ut-pagination-wrap {
+  position: relative;
+  flex: none;
+  z-index: 26;
+  background-color: var(--ut-bg, #ffffff);
+  border-top: 1px solid var(--ut-border-color, #e5e7eb);
+  box-sizing: border-box;
+  will-change: transform;
+}
+
+.ut-pagination-wrap.is-sticky {
+  z-index: 34;
+  box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.ut-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  box-sizing: border-box;
+  font-size: var(--ut-font-size, 13px);
+  color: var(--ut-text-color, #334155);
+  user-select: none;
+}
+
+.ut-pagination[data-align="left"] {
+  justify-content: flex-start;
+}
+
+.ut-pagination[data-align="center"] {
+  justify-content: center;
+}
+
+.ut-pagination[data-align="right"] {
+  justify-content: flex-end;
+}
+
+.ut-pagination.is-disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.ut-pagination-total {
+  color: var(--ut-secondary-color, #64748b);
+  white-space: nowrap;
+}
+
+.ut-pagination-sizes {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--ut-border-color, #cbd5e1);
+  border-radius: 4px;
+  background-color: var(--ut-input-bg, #ffffff);
+  color: var(--ut-text-color, #334155);
+  font-size: inherit;
+  outline: none;
+  cursor: pointer;
+}
+
+.ut-pagination-sizes:hover:not(:disabled),
+.ut-pagination-sizes:focus:not(:disabled) {
+  border-color: var(--ut-primary-color, #1677ff);
+}
+
+.ut-pagination-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ut-pagination-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--ut-border-color, #cbd5e1);
+  border-radius: 4px;
+  background-color: var(--ut-control-bg, #ffffff);
+  color: var(--ut-text-color, #334155);
+  font-size: inherit;
+  line-height: 1;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.ut-pagination-btn:hover:not(:disabled):not(.is-active) {
+  border-color: var(--ut-primary-color, #1677ff);
+  color: var(--ut-primary-color, #1677ff);
+  background-color: var(--ut-control-hover-bg, #f8fafc);
+}
+
+.ut-pagination-btn.is-active {
+  border-color: var(--ut-primary-color, #1677ff);
+  background-color: var(--ut-primary-color, #1677ff);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.ut-pagination-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ut-pagination-jumper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ut-secondary-color, #64748b);
+  white-space: nowrap;
+}
+
+.ut-pagination-jumper-input {
+  width: 48px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--ut-border-color, #cbd5e1);
+  border-radius: 4px;
+  background-color: var(--ut-input-bg, #ffffff);
+  color: var(--ut-text-color, #334155);
+  font-size: inherit;
+  text-align: center;
+  outline: none;
+  box-sizing: border-box;
+  -moz-appearance: textfield;
+}
+
+.ut-pagination-jumper-input::-webkit-inner-spin-button,
+.ut-pagination-jumper-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.ut-pagination-jumper-input:focus:not(:disabled) {
+  border-color: var(--ut-primary-color, #1677ff);
+}
+
+.ut-pagination-custom {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ut-root[data-density="compact"] .ut-pagination {
+  min-height: 36px;
+  padding: 4px 10px;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.ut-root[data-density="compact"] .ut-pagination-btn,
+.ut-root[data-density="compact"] .ut-pagination-sizes,
+.ut-root[data-density="compact"] .ut-pagination-jumper-input {
+  height: 24px;
+  min-width: 24px;
+}

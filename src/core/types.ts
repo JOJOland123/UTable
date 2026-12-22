@@ -892,6 +892,92 @@ export interface GridLocale {
   statusMax: string;
   /** 状态栏默认操作提示 */
   statusHint: string;
+  /** 分页总条数文案（支持 {total} 占位符） */
+  paginationTotal: string;
+  /** 分页每页条数单位文案 */
+  paginationPerPage: string;
+  /** 分页跳转前缀文案 */
+  paginationGoto: string;
+  /** 分页跳转后缀文案 */
+  paginationPage: string;
+  /** 上一页无障碍提示文案 */
+  paginationPrev: string;
+  /** 下一页无障碍提示文案 */
+  paginationNext: string;
+}
+
+/** 分页模式：后端分页（默认）或前端切片分页 */
+export type PaginationMode = "server" | "client";
+
+/** 分页条布局元素 */
+export type PaginationLayoutItem = "total" | "sizes" | "prev" | "pager" | "next" | "jumper";
+
+/** 分页在各操作触发时是否自动重置到第 1 页 */
+export interface PaginationResetConfig {
+  /** searchInfo 变化时是否重置到第 1 页（默认 true） */
+  search?: boolean;
+  /** 表头列筛选变化时是否重置到第 1 页（默认 true） */
+  filter?: boolean;
+  /** 排序变化时是否重置到第 1 页（默认 false） */
+  sort?: boolean;
+  /** 切换每页条数时是否重置到第 1 页（默认 true） */
+  pageSize?: boolean;
+  /** 调用 reload() 时是否重置到第 1 页（默认 false） */
+  reload?: boolean;
+}
+
+/** 分页条吸底置底配置 */
+export interface PaginationStickyConfig {
+  /** 距离外层滚动容器/视口底部的预留偏移（px，默认 0） */
+  offsetBottom?: number;
+}
+
+/** 分页配置项 */
+export interface PaginationConfig {
+  /** 分页模式：'server' 后端分页（默认） | 'client' 前端切片分页 */
+  mode?: PaginationMode;
+  /** 当前页码（从 1 开始，默认 1） */
+  currentPage?: number;
+  /** 每页条数（默认 20） */
+  pageSize?: number;
+  /** 总条数（server 模式由外部/接口传入；client 模式自动取筛选后总行数） */
+  total?: number;
+  /** 可选每页条数下拉选项（默认 [10, 20, 50, 100]） */
+  pageSizes?: number[];
+  /** 分页条元素布局顺序（默认 ['total', 'sizes', 'prev', 'pager', 'next', 'jumper']） */
+  layout?: PaginationLayoutItem[];
+  /** 分页条对齐方式（默认 'right'） */
+  align?: "left" | "center" | "right";
+  /** 仅 1 页时是否自动隐藏分页条（默认 false） */
+  hideOnSinglePage?: boolean;
+  /** 是否禁用全部交互控件（默认 false） */
+  disabled?: boolean;
+  /** 分页条吸底置底配置（默认 false；true 或 { offsetBottom } 复用 ScrollController 零额外监听吸底） */
+  sticky?: boolean | PaginationStickyConfig;
+  /** 翻页或切换 pageSize 后是否自动滚回表体顶部（默认 true） */
+  autoScrollTop?: boolean;
+  /** 序号列（type: 'seq' / showSeq）是否自动按 (currentPage - 1) * pageSize + 1 连续编号（默认 true） */
+  autoSeq?: boolean;
+  /** 各操作触发时是否自动重置页码到第 1 页 */
+  resetPage?: boolean | PaginationResetConfig;
+  /** 隐藏内置分页 UI，仅保留分页状态与外层容器（供 Vue #pagination 等自定义插槽挂载，默认 false） */
+  hideBuiltin?: boolean;
+}
+
+/** 分页状态快照 */
+export interface PaginationState {
+  /** 是否已启用分页 */
+  enabled: boolean;
+  /** 当前分页模式 */
+  mode: PaginationMode;
+  /** 当前页码（从 1 开始） */
+  currentPage: number;
+  /** 当前每页条数 */
+  pageSize: number;
+  /** 总条数 */
+  total: number;
+  /** 总页数（至少为 1） */
+  pageCount: number;
 }
 
 /** 表格行选择配置（支持数万行秒级全选与单选） */
@@ -1017,6 +1103,14 @@ export interface GridEventMap<Row = Record<string, unknown>> {
   "history-change": (payload: HistorySnapshot) => void;
   /** 表内查找关键词或激活命中条目变化时触发 */
   "search-change": (payload: SearchResult) => void;
+  /** 分页页码、每页条数或自动重置发生变化时触发 */
+  "page-change": (payload: {
+    currentPage: number;
+    pageSize: number;
+    total: number;
+    pageCount: number;
+    reason: "page" | "page-size" | "reset" | "api";
+  }) => void;
   /** 表格实例销毁释放时触发 */
   "destroy": () => void;
 }
@@ -1145,6 +1239,10 @@ export interface GridOptions<Row = Record<string, unknown>> {
   popupZIndex?: number;
   /** 是否将表头筛选交由服务端处理（true 时仅派发 filter-change 不在本地过滤行） */
   remoteFilter?: boolean;
+  /** 是否将列排序交由服务端处理（true 时仅派发 sort-change 不在本地重排行） */
+  remoteSort?: boolean;
+  /** 分页配置（不传或传 false 关闭分页；传 true 开启默认后端分页，或传详细配置对象） */
+  pagination?: boolean | PaginationConfig;
   /** 初始默认生效的表头筛选条件 */
   defaultFilters?: ColumnFilterMap;
   /** 自定义空状态渲染适配器（filtered=true 表示筛选后为空） */
@@ -1444,6 +1542,10 @@ export interface GridInstance<Row = Record<string, unknown>> {
   clearFilters(colId?: string): void;
   /** 读取当前全部激活的表头筛选条件快照 */
   getFilters(): ColumnFilterMap;
+  /** 获取当前分页状态快照 */
+  getPagination(): PaginationState;
+  /** 动态更新分页配置或页码/条数/总数（传 false 关闭分页，传 true 启用默认后端分页，传对象局部更新） */
+  setPagination(patch: boolean | Partial<PaginationConfig>): void;
   /** 销毁表格实例并释放所有监听器、Observer、定时器与插件资源 */
   destroy(): void;
 }

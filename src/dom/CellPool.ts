@@ -97,6 +97,7 @@ export interface CellRenderBridge<Row> {
   isRowExpanded: (rowKey: RowKey) => boolean;
   isRowExpandable: (row: Row, dataIndex: number) => boolean;
   toggleRowExpand: (rowKey: RowKey) => void;
+  getSeqStartIndex?: () => number;
   toggleGroup?: (groupKey: RowKey) => void;
   isCellCoveredBySpan?: (rowIndex: number, colId: string) => boolean;
   hasDirtyCells?: () => boolean;
@@ -490,7 +491,7 @@ export class CellPool<Row = Record<string, unknown>> {
 
     const rawValue = isSeq
       ? dataIndex >= 0
-        ? (col.def.seqStartIndex ?? 1) + dataIndex
+        ? (col.def.seqStartIndex ?? bridge.getSeqStartIndex?.() ?? 1) + dataIndex
         : null
       : col.def.field
         ? getValueByPath(row, col.def.field)

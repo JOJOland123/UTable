@@ -18,6 +18,7 @@ import type {
   GridInstance,
   GridOptions,
   HeaderRenderParams,
+  PaginationState,
   RowKey,
   SortItem,
 } from "../core";
@@ -131,6 +132,8 @@ export interface UTableProps<Row = Record<string, unknown>>
   afterFetch?: (result: unknown) => Row[] | Promise<Row[]>;
   /** 从接口返回对象中读取行数组的字段路径（如 'data.records'） */
   fetchField?: string;
+  /** 从接口返回对象中读取总条数的字段路径（如 'data.total'；不传时自动兼容 total / totalCount / count / data.total 等） */
+  totalField?: string;
   /** 加载中状态 */
   loading?: boolean;
   /** 由 useTable / UseTable 注入的控制器实例 */
@@ -159,6 +162,14 @@ export type UTableRenderEmits<Row = Record<string, unknown>> = {
   [K in keyof UTableEventPayloadMap<Row>]: UTableEventPayloadMap<Row>[K];
 };
 
+/** Vue 自定义分页条插槽参数 */
+export interface VuePaginationSlotProps extends PaginationState {
+  /** 切换到指定页码 */
+  setPage: (page: number) => void;
+  /** 切换每页条数 */
+  setPageSize: (size: number) => void;
+}
+
 /** Vue 表格模板插槽定义 */
 export interface UTableSlots<Row = Record<string, unknown>> {
   /** 空数据状态自定义插槽 */
@@ -173,13 +184,15 @@ export interface UTableSlots<Row = Record<string, unknown>> {
   "row-after"?: (props: FullWidthRenderParams<Row>) => VNodeChild;
   /** 全局默认 Tooltip 气泡内容自定义插槽 */
   tooltip?: (props: CellTooltipRenderParams<Row>) => VNodeChild;
+  /** 自定义分页条插槽（提供后自动隐藏内置分页条并继承吸底容器） */
+  pagination?: (props: VuePaginationSlotProps) => VNodeChild;
   /** 按列名 / slotName / colId_header / colId_tooltip 动态匹配的列插槽 */
   [slotName: string]:
     | ((
         props: CellRenderParams<Row> &
           HeaderRenderParams<Row> &
           FullWidthRenderParams<Row> &
-          CellTooltipRenderParams<Row> & { filtered: boolean },
+          CellTooltipRenderParams<Row> & VuePaginationSlotProps & { filtered: boolean },
       ) => VNodeChild)
     | undefined;
 }

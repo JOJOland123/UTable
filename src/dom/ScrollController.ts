@@ -1,4 +1,4 @@
-import { isFunction, isObject, type StickyHeaderConfig } from "../core";
+import { isFunction, isObject, type PaginationStickyConfig, type StickyHeaderConfig } from "../core";
 
 const scrollMemoryStore = new Map<string, { scrollTop: number; scrollLeft: number }>();
 
@@ -18,6 +18,7 @@ export interface ScrollControllerOptions {
   pinnedTopEl: HTMLElement;
   stickyGroupEl: HTMLElement;
   getStickyHeaderConfig: () => boolean | StickyHeaderConfig | undefined;
+  getPaginationStickyConfig?: () => boolean | PaginationStickyConfig | undefined;
   isAutoHeightMode: () => boolean;
   getScrollbarXBottomStickyTarget?: () => HTMLElement | null;
   getScrollbarXPosition: () => "bottom" | "top";
@@ -89,6 +90,7 @@ export class ScrollController {
   private readonly pinnedTopEl: HTMLElement;
   private readonly stickyGroupEl: HTMLElement;
   private readonly getStickyHeaderConfig: () => boolean | StickyHeaderConfig | undefined;
+  private readonly getPaginationStickyConfig?: () => boolean | PaginationStickyConfig | undefined;
   private readonly isAutoHeightMode: () => boolean;
   private readonly getScrollbarXPosition: () => "bottom" | "top";
   private readonly getHeaderHeight: () => number;
@@ -104,6 +106,7 @@ export class ScrollController {
   private wasConnected = false;
   private lastStickyTop = 0;
   private lastBottomInset = 0;
+  private lastPaginationBottomInset = 0;
   private lastAutoWinTop: number | null = null;
   private lastAutoWinHeight = 0;
   private lastAutoInViewport = true;
@@ -116,6 +119,7 @@ export class ScrollController {
     this.pinnedTopEl = options.pinnedTopEl;
     this.stickyGroupEl = options.stickyGroupEl;
     this.getStickyHeaderConfig = options.getStickyHeaderConfig;
+    this.getPaginationStickyConfig = options.getPaginationStickyConfig;
     this.isAutoHeightMode = options.isAutoHeightMode;
     this.getScrollbarXPosition = options.getScrollbarXPosition;
     this.getHeaderHeight = options.getHeaderHeight;
@@ -142,8 +146,17 @@ export class ScrollController {
     return Boolean(this.getStickyHeaderConfig());
   }
 
+  private isPaginationStickyEnabled(): boolean {
+    return Boolean(this.getPaginationStickyConfig?.());
+  }
+
+  private getPaginationStickyObj(): PaginationStickyConfig {
+    const raw = this.getPaginationStickyConfig?.();
+    return isObject(raw) ? raw : {};
+  }
+
   private shouldTrack(): boolean {
-    return this.isStickyEnabled() || this.isAutoHeightMode();
+    return this.isStickyEnabled() || this.isPaginationStickyEnabled() || this.isAutoHeightMode();
   }
 
   private getConfigObj(): StickyHeaderConfig {
@@ -229,9 +242,14 @@ export class ScrollController {
       this.bindTrackingHost();
     } else if (!needed && this.trackingBound) {
       this.unbindTrackingHost();
+      const hadBottom = this.lastBottomInset !== 0 || this.lastPaginationBottomInset !== 0;
       this.lastBottomInset = 0;
+      this.lastPaginationBottomInset = 0;
       if (this.lastStickyTop !== 0) {
         this.applyStickyTransform(0);
+      }
+      if (hadBottom) {
+        this.onAfterStickySync?.();
       }
     } else if (needed) {
       this.lastAutoWinTop = null;
@@ -264,6 +282,11 @@ export class ScrollController {
   /** 获取吸底横向滚动条因外层容器底部裁切需要上浮的底部偏移量（px） */
   getBottomStickyInset(): number {
     return this.lastBottomInset;
+  }
+
+  /** 获取吸底分页条因外层容器底部裁切需要上浮的底部偏移量（px） */
+  getPaginationBottomInset(): number {
+    return this.lastPaginationBottomInset;
   }
 
   private computeScaleFactorsFromRect(
@@ -443,11 +466,15 @@ export class ScrollController {
     }
   }
 
-  /** 同步计算表头、置顶行位移以及 height: "auto" 外层视口虚拟窗口 */
+  /** 同步计算表头、置顶行位移、吸底分页偏移以及 height: "auto" 外层视口虚拟窗口 */
   syncSticky(): void {
     if (this.destroyed || !this.shouldTrack()) {
-      const hadOffset = this.lastStickyTop !== 0 || this.lastBottomInset !== 0;
+      const hadOffset =
+        this.lastStickyTop !== 0 ||
+        this.lastBottomInset !== 0 ||
+        this.lastPaginationBottomInset !== 0;
       this.lastBottomInset = 0;
+      this.lastPaginationBottomInset = 0;
       if (this.lastStickyTop !== 0) {
         this.applyStickyTransform(0);
       }
@@ -459,18 +486,18 @@ export class ScrollController {
 
     this.refreshAncestorsIfNeeded();
     const stickyEnabled = this.isStickyEnabled();
+    const paginationStickyEnabled = this.isPaginationStickyEnabled();
     const autoMode = this.isAutoHeightMode();
     const clip = this.computeClipBounds();
 
     // 读阶段集中完成，复用同一份 rootRect 与 hostBounds，避免重复触发布局读取
     let nextStickyTop = 0;
     let nextBottomInset = 0;
+    let nextPaginationBottomInset = 0;
     let scaleYForAuto: number | undefined;
 
-    if (stickyEnabled) {
+    if (stickyEnabled || paginationStickyEnabled) {
       const cfg = this.getConfigObj();
-      const offsetTop = cfg.offsetTop ?? 0;
-      const offsetBottom = cfg.offsetBottom ?? 0;
       const rootRect = this.rootEl.getBoundingClientRect();
       const rootW = this.rootEl.offsetWidth;
       const rootH = this.rootEl.offsetHeight;
@@ -478,18 +505,32 @@ export class ScrollController {
       scaleYForAuto = scaleY;
 
       const headerH = this.getHeaderHeight() + this.getPinnedTopHeight();
-      const maxTravel = Math.max(0, rootH - headerH - 48);
-      const rawDelta = (clip.hostTop + offsetTop - rootRect.top) / scaleY;
-      nextStickyTop = Math.max(0, Math.min(maxTravel, Math.round(rawDelta)));
-
       const rootInnerBottom =
         rootRect.top + (this.rootEl.clientTop + this.rootEl.clientHeight) * scaleY;
-      const rawBottomOverflow = (rootInnerBottom - (clip.hostBottom - offsetBottom)) / scaleY;
       const maxBottomInset = Math.max(0, this.rootEl.clientHeight - headerH - 24);
-      nextBottomInset =
-        this.getScrollbarXPosition() === "bottom"
-          ? Math.max(0, Math.min(maxBottomInset, Math.round(rawBottomOverflow)))
-          : 0;
+
+      if (stickyEnabled) {
+        const offsetTop = cfg.offsetTop ?? 0;
+        const offsetBottom = cfg.offsetBottom ?? 0;
+        const maxTravel = Math.max(0, rootH - headerH - 48);
+        const rawDelta = (clip.hostTop + offsetTop - rootRect.top) / scaleY;
+        nextStickyTop = Math.max(0, Math.min(maxTravel, Math.round(rawDelta)));
+
+        if (this.getScrollbarXPosition() === "bottom") {
+          const rawBottomOverflow = (rootInnerBottom - (clip.hostBottom - offsetBottom)) / scaleY;
+          nextBottomInset = Math.max(0, Math.min(maxBottomInset, Math.round(rawBottomOverflow)));
+        }
+      }
+
+      if (paginationStickyEnabled) {
+        const pgCfg = this.getPaginationStickyObj();
+        const pgOffsetBottom = pgCfg.offsetBottom ?? cfg.offsetBottom ?? 0;
+        const rawPgOverflow = (rootInnerBottom - (clip.hostBottom - pgOffsetBottom)) / scaleY;
+        nextPaginationBottomInset = Math.max(
+          0,
+          Math.min(maxBottomInset, Math.round(rawPgOverflow)),
+        );
+      }
     }
 
     const autoWindow = autoMode
@@ -498,8 +539,11 @@ export class ScrollController {
 
     // 写阶段集中生效
     const stickyChanged =
-      nextStickyTop !== this.lastStickyTop || nextBottomInset !== this.lastBottomInset;
+      nextStickyTop !== this.lastStickyTop ||
+      nextBottomInset !== this.lastBottomInset ||
+      nextPaginationBottomInset !== this.lastPaginationBottomInset;
     this.lastBottomInset = nextBottomInset;
+    this.lastPaginationBottomInset = nextPaginationBottomInset;
     if (nextStickyTop !== this.lastStickyTop) {
       this.applyStickyTransform(nextStickyTop);
     }

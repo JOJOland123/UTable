@@ -36,6 +36,12 @@ export const ZH_CN_LOCALE: GridLocale = {
   statusMin: "最小",
   statusMax: "最大",
   statusHint: "拖拽框选可实时聚合",
+  paginationTotal: "共 {total} 条",
+  paginationPerPage: "条/页",
+  paginationGoto: "跳至",
+  paginationPage: "页",
+  paginationPrev: "上一页",
+  paginationNext: "下一页",
 };
 
 /** 英文文案表 */
@@ -74,6 +80,12 @@ export const EN_US_LOCALE: GridLocale = {
   statusMin: "Min",
   statusMax: "Max",
   statusHint: "Drag cells to aggregate",
+  paginationTotal: "Total {total}",
+  paginationPerPage: "/ page",
+  paginationGoto: "Go to",
+  paginationPage: "",
+  paginationPrev: "Previous",
+  paginationNext: "Next",
 };
 
 /** 默认内置语言包 */

@@ -1,4 +1,4 @@
-export const UTABLE_VERSION = "0.3.0";
+export const UTABLE_VERSION = "0.3.1";
 
 export { ColumnModel } from "./ColumnModel";
 export type {
@@ -87,6 +87,12 @@ export type {
   HistorySnapshot,
   OverflowConfig,
   OverflowMode,
+  PaginationConfig,
+  PaginationLayoutItem,
+  PaginationMode,
+  PaginationResetConfig,
+  PaginationState,
+  PaginationStickyConfig,
   RenderRow,
   RenderRowType,
   RowChangeSource,
