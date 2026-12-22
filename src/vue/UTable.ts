@@ -33,6 +33,7 @@ import {
   type OverflowMode,
   type PaginationConfig,
   type RowKey,
+  type StickyHeaderConfig,
 } from "../core";
 import { getValueByPath, isFunction, isObject, isRowKey, isString } from "../core/utils";
 import { createGrid } from "../dom";
@@ -422,6 +423,11 @@ export const UTable = defineComponent({
       type: Array as PropType<Record<string, unknown>[]>,
       default: undefined,
     },
+    /** 整页滚动粘性表头配置（true / StickyHeaderConfig / false） */
+    stickyHeader: {
+      type: [Boolean, Object] as PropType<boolean | StickyHeaderConfig>,
+      default: undefined,
+    },
     /** 分页配置（false 关闭；true 开启默认后端分页；对象自定义配置） */
     pagination: {
       type: [Boolean, Object] as PropType<boolean | PaginationConfig>,
@@ -555,6 +561,7 @@ export const UTable = defineComponent({
       if (props.showErrorTooltip !== undefined) merged.showErrorTooltip = props.showErrorTooltip;
       if (props.pinnedTopRows !== undefined) merged.pinnedTopRows = props.pinnedTopRows;
       if (props.pinnedBottomRows !== undefined) merged.pinnedBottomRows = props.pinnedBottomRows;
+      if (props.stickyHeader !== undefined) merged.stickyHeader = props.stickyHeader;
       if (props.pagination !== undefined) merged.pagination = props.pagination;
       if (props.api !== undefined) merged.api = props.api;
       if (props.immediate !== undefined) merged.immediate = props.immediate;
@@ -872,6 +879,9 @@ export const UTable = defineComponent({
             );
             activeApi.syncPaginationFromGrid();
           }
+          if ("stickyHeader" in patch) {
+            grid.setStickyHeader(patch.stickyHeader);
+          }
           if (patch.remoteFilter !== undefined || patch.remoteSort !== undefined) {
             (
               grid as {
@@ -967,6 +977,7 @@ export const UTable = defineComponent({
           props.remoteSort,
           props.loading,
           props.pagination,
+          props.stickyHeader,
         ] as const,
       (next, prev) => {
         if (!grid) return;
@@ -997,6 +1008,7 @@ export const UTable = defineComponent({
           remoteSort,
           loading,
           pagination,
+          stickyHeader,
         ] = next;
         if (theme !== prev[0] && theme) grid.setTheme(theme);
         if (density !== prev[1] && density) grid.setDensity(density);
@@ -1099,6 +1111,9 @@ export const UTable = defineComponent({
             );
             activeApi.syncPaginationFromGrid();
           }
+        }
+        if (stickyHeader !== prev[26]) {
+          grid.setStickyHeader(stickyHeader);
         }
       },
     );

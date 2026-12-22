@@ -1516,6 +1516,8 @@ export interface GridInstance<Row = Record<string, unknown>> {
   setThemeTokens(tokens: GridThemeTokens | null): void;
   /** 动态更新容器高度模式 */
   setHeight(height: number | "auto" | undefined): void;
+  /** 动态更新整页粘性表头配置（true / StickyHeaderConfig / false / undefined） */
+  setStickyHeader(stickyHeader?: boolean | StickyHeaderConfig): void;
   /** 动态显示或隐藏表头 */
   setShowHeader(show: boolean): void;
   /** 动态更新表格级表头可编辑图标配置（true/"文案"/false/undefined） */

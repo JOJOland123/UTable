@@ -57,6 +57,7 @@ import type {
   SelectionState,
   SortItem,
   StatusBarSummary,
+  StickyHeaderConfig,
   ValidationErrorMap,
 } from "../core";
 import type { CellRangeFlags, CellRenderBridge } from "./CellPool";
@@ -252,6 +253,7 @@ export function createGrid<Row = Record<string, unknown>>(
   let currentDensity: GridDensity = options.density ?? "default";
   let currentLocale: GridLocale = mergeLocale(options.locale);
   let currentHeight: number | "auto" | undefined = options.height;
+  let currentStickyHeader: boolean | StickyHeaderConfig | undefined = options.stickyHeader;
   let currentShowOverflow: OverflowMode | undefined = options.showOverflow;
   let currentShowHeaderOverflow: OverflowMode | undefined = options.showHeaderOverflow;
   let showHeaderEnabled = options.showHeader !== false;
@@ -1233,6 +1235,7 @@ export function createGrid<Row = Record<string, unknown>>(
     setDensity: (density) => instance.setDensity(density),
     setThemeTokens: (tokens) => instance.setThemeTokens(tokens),
     setHeight: (height) => instance.setHeight(height),
+    setStickyHeader: (stickyHeader) => instance.setStickyHeader(stickyHeader),
     setShowHeader: (show) => instance.setShowHeader(show),
     setShowErrorTooltip: (show) => instance.setShowErrorTooltip(show),
     setEditIcon: (editIcon) => instance.setEditIcon(editIcon),
@@ -1669,7 +1672,7 @@ export function createGrid<Row = Record<string, unknown>>(
     headerEl,
     pinnedTopEl,
     stickyGroupEl,
-    getStickyHeaderConfig: () => options.stickyHeader,
+    getStickyHeaderConfig: () => currentStickyHeader,
     getPaginationStickyConfig: () => (paginationEnabled ? paginationSticky : undefined),
     isAutoHeightMode,
     getScrollbarXPosition: () => scrollbarXPosition,
@@ -3957,6 +3960,12 @@ export function createGrid<Row = Record<string, unknown>>(
         scrollController.syncSticky();
       }
     },
+    setStickyHeader(stickyHeader?: boolean | StickyHeaderConfig): void {
+      currentStickyHeader = stickyHeader;
+      scrollController.updateTrackingMode();
+      scrollController.syncSticky();
+      syncScrollbars(getBodyViewportHeight(), columnModel.totalWidth);
+    },
     setShowHeader(show: boolean): void {
       if (showHeaderEnabled === show) return;
       showHeaderEnabled = show;
@@ -4216,8 +4225,9 @@ export function createGrid<Row = Record<string, unknown>>(
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      if (stickyCfgObj?.rememberScrollKey) {
-        ScrollController.saveMemory(stickyCfgObj.rememberScrollKey, {
+      const destroyStickyCfg = isObject(currentStickyHeader) ? currentStickyHeader : undefined;
+      if (destroyStickyCfg?.rememberScrollKey) {
+        ScrollController.saveMemory(destroyStickyCfg.rememberScrollKey, {
           scrollTop: virtualScrollTop,
           scrollLeft: viewportEl.scrollLeft || currentScrollLeft,
         });

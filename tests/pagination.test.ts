@@ -445,4 +445,125 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     grid.destroy();
     host.remove();
   });
+
+  it("syncs dynamic stickyHeader and rebinds nested scroll host when toggling sticky mode in Vue", async () => {
+    const outerHost = document.createElement("div");
+    outerHost.className = "outer-scroll";
+    outerHost.style.cssText = "width:640px;height:600px;overflow-y:auto;";
+    document.body.appendChild(outerHost);
+
+    const wrapRef = shallowRef<HTMLDivElement | null>(null);
+    const stickyMode = ref(false);
+    const rows = makeRows(20);
+
+    const App = defineComponent({
+      setup() {
+        return () =>
+          h(
+            "div",
+            {
+              ref: wrapRef,
+              class: "inner-scroll",
+              style: stickyMode.value ? "overflow:auto;height:360px;" : "height:360px;",
+            },
+            [
+              h(UTable, {
+                rowKey: "id",
+                rowHeight: 42,
+                height: stickyMode.value ? "auto" : undefined,
+                stickyHeader: stickyMode.value
+                  ? { scrollContainer: () => wrapRef.value }
+                  : undefined,
+                data: rows as unknown as Record<string, unknown>[],
+                pagination: { mode: "client", pageSize: 15, sticky: stickyMode.value },
+                columns: [{ field: "name", title: "Name", width: 200 }],
+              }),
+            ],
+          );
+      },
+    });
+
+    const app = createApp(App);
+    app.mount(outerHost);
+    await flush();
+
+    // Toggle stickyMode ON (mirrors VuePaginationScene button click)
+    stickyMode.value = true;
+    await flush();
+
+    const wrapEl = wrapRef.value!;
+    const rootEl = wrapEl.querySelector<HTMLElement>(".ut-root")!;
+    const headerEl = wrapEl.querySelector<HTMLElement>(".ut-header")!;
+    const pgWrapEl = wrapEl.querySelector<HTMLElement>(".ut-pagination-wrap")!;
+
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    Object.defineProperty(outerHost, "clientHeight", { configurable: true, value: 600 });
+    Object.defineProperty(outerHost, "clientTop", { configurable: true, value: 0 });
+    outerHost.getBoundingClientRect = () =>
+      ({
+        top: 50,
+        bottom: 650,
+        left: 0,
+        right: 640,
+        width: 640,
+        height: 600,
+        x: 0,
+        y: 50,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    Object.defineProperty(wrapEl, "clientHeight", { configurable: true, value: 360 });
+    Object.defineProperty(wrapEl, "clientTop", { configurable: true, value: 0 });
+    wrapEl.getBoundingClientRect = () =>
+      ({
+        top: 100,
+        bottom: 460,
+        left: 0,
+        right: 640,
+        width: 640,
+        height: 360,
+        x: 0,
+        y: 100,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    Object.defineProperty(rootEl, "offsetWidth", { configurable: true, value: 640 });
+    Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: 720 });
+    Object.defineProperty(rootEl, "clientHeight", { configurable: true, value: 720 });
+    Object.defineProperty(rootEl, "clientTop", { configurable: true, value: 0 });
+    // Simulates wrapEl scrolled down by 120px: root starts at 100 - 120 = -20, ends at 700
+    rootEl.getBoundingClientRect = () =>
+      ({
+        top: -20,
+        bottom: 700,
+        left: 0,
+        right: 640,
+        width: 640,
+        height: 720,
+        x: 0,
+        y: -20,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    wrapEl.dispatchEvent(new Event("scroll"));
+
+    // Header should stick to wrapEl top: 100 - (-20) = 120px
+    expect(headerEl.classList.contains("is-page-sticky")).toBe(true);
+    expect(headerEl.style.transform).toBe("translate3d(0, 120px, 0)");
+    // Pagination wrap should stick to wrapEl bottom: 700 - 460 = 240px
+    expect(pgWrapEl.classList.contains("is-sticky")).toBe(true);
+    expect(pgWrapEl.style.transform).toBe("translate3d(0, -240px, 0)");
+
+    // Toggle stickyMode OFF -> transforms and sticky classes must be cleared
+    stickyMode.value = false;
+    await flush();
+
+    expect(headerEl.classList.contains("is-page-sticky")).toBe(false);
+    expect(headerEl.style.transform).toBe("");
+    expect(pgWrapEl.classList.contains("is-sticky")).toBe(false);
+    expect(pgWrapEl.style.transform).toBe("");
+
+    app.unmount();
+    outerHost.remove();
+  });
 });

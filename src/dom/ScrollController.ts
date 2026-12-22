@@ -99,6 +99,7 @@ export class ScrollController {
   private readonly onExternalViewportChange?: (autoWindow: AutoViewportWindow) => void;
 
   private scrollHost: HTMLElement | Window | null = null;
+  private extraScrollHosts: HTMLElement[] = [];
   private clipAncestors: HTMLElement[] = [];
   private resizeObserver: ResizeObserver | null = null;
   private rafId: number | null = null;
@@ -184,15 +185,25 @@ export class ScrollController {
     const host = this.findScrollHost();
     this.scrollHost = host;
     this.clipAncestors = collectClipAncestors(this.rootEl, host);
+    this.extraScrollHosts = [];
     this.wasConnected = this.rootEl.isConnected;
     host.addEventListener("scroll", this.handleHostScroll, { passive: true });
+    for (let i = 0; i < this.clipAncestors.length; i++) {
+      const ancestor = this.clipAncestors[i]!;
+      if (ancestor === host) continue;
+      const overflowY = window.getComputedStyle(ancestor).overflowY;
+      if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
+        ancestor.addEventListener("scroll", this.handleHostScroll, { passive: true });
+        this.extraScrollHosts.push(ancestor);
+      }
+    }
     if (host !== window) {
       window.addEventListener("scroll", this.handleHostScroll, { passive: true });
     }
     window.addEventListener("resize", this.scheduleSync, { passive: true });
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(() => {
-        this.refreshAncestorsIfNeeded();
+        this.refreshAncestorsIfNeeded(true);
         this.scheduleSync();
       });
       this.resizeObserver.observe(this.rootEl);
@@ -212,6 +223,10 @@ export class ScrollController {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.scrollHost?.removeEventListener("scroll", this.handleHostScroll);
+    for (let i = 0; i < this.extraScrollHosts.length; i++) {
+      this.extraScrollHosts[i]!.removeEventListener("scroll", this.handleHostScroll);
+    }
+    this.extraScrollHosts = [];
     window.removeEventListener("scroll", this.handleHostScroll);
     window.removeEventListener("resize", this.scheduleSync);
     this.scrollHost = null;
@@ -231,7 +246,20 @@ export class ScrollController {
       this.bindTrackingHost();
       return;
     }
-    this.clipAncestors = collectClipAncestors(this.rootEl, nextHost);
+    const nextClip = collectClipAncestors(this.rootEl, nextHost);
+    let clipChanged = nextClip.length !== this.clipAncestors.length;
+    if (!clipChanged) {
+      for (let i = 0; i < nextClip.length; i++) {
+        if (nextClip[i] !== this.clipAncestors[i]) {
+          clipChanged = true;
+          break;
+        }
+      }
+    }
+    if (clipChanged) {
+      this.unbindTrackingHost();
+      this.bindTrackingHost();
+    }
   }
 
   /** 模式切换（如 height <-> auto / toggleMaximize）后动态启用或释放外层滚动监听 */
@@ -253,7 +281,19 @@ export class ScrollController {
       }
     } else if (needed) {
       this.lastAutoWinTop = null;
-      this.refreshAncestorsIfNeeded();
+      this.refreshAncestorsIfNeeded(true);
+      let cleared = false;
+      if (!this.isStickyEnabled() && this.lastStickyTop !== 0) {
+        this.applyStickyTransform(0);
+        cleared = true;
+      }
+      if (!this.isPaginationStickyEnabled() && this.lastPaginationBottomInset !== 0) {
+        this.lastPaginationBottomInset = 0;
+        cleared = true;
+      }
+      if (cleared) {
+        this.onAfterStickySync?.();
+      }
     }
   }
 
@@ -348,6 +388,11 @@ export class ScrollController {
       const hRect = hostEl.getBoundingClientRect();
       hostTop = hRect.top + hostEl.clientTop;
       hostBottom = Math.min(winH, hostTop + hostEl.clientHeight);
+    }
+
+    if (bottom > top) {
+      hostTop = Math.max(top, hostTop);
+      hostBottom = Math.min(bottom, hostBottom);
     }
 
     return { top, bottom, hostTop, hostBottom };

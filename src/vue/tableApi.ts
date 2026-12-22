@@ -19,6 +19,7 @@ import type {
   RowKey,
   SelectionState,
   SortItem,
+  StickyHeaderConfig,
   ValidationErrorMap,
 } from "../core";
 import { getValueByPath, isArray, isFunction, isObject, isRowKey } from "../core/utils";
@@ -622,6 +623,12 @@ export class UTableApi<Row = Record<string, unknown>> {
   setHeight(height: number | "auto" | undefined): void {
     this.setState({ height });
     this.grid?.setHeight(height);
+  }
+
+  /** 动态更新整页粘性表头配置 */
+  setStickyHeader(stickyHeader?: boolean | StickyHeaderConfig): void {
+    this.setState({ stickyHeader });
+    this.grid?.setStickyHeader(stickyHeader);
   }
 
   /** 动态显示或隐藏表头 */

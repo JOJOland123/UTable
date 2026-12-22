@@ -443,6 +443,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `showCheckbox` / `showRadio` / `showSeq` / `showExpand` / `showDrag` | `VueUtilityColumnOption` | 动态开关或微调前置功能列（支持对象与响应式切换） |
 | `rowKey` / `getRowKey`               | 见第 1 节                               | 行主键                                 |
 | `height`                               | `number \| "auto"`                     | 高度                                   |
+| `stickyHeader`                         | `boolean \| StickyHeaderConfig`        | 整页滚动时表头吸顶、横向滚动条吸底       |
 | `theme`                                | `"light" \| "dark"`                    | 主题                                   |
 | `stripe`                               | `boolean`                             | 斑马纹                                 |
 | `border`                               | `"full" \| "inner" \| "outer" \| "none"` | 边框                                   |
@@ -606,7 +607,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `setLoading(loading)` / `isLoading()` | 控制/读取内置加载遮罩状态 |
 | `setDensity(density)` | 切换布局密度预设（`"compact" \| "default" \| "comfortable"`） |
 | `setThemeTokens(tokens \| null)` | 覆盖或清空样式 `--ut-*` CSS 变量 Token |
-| `setHeight(height)` / `setStripe(enabled)` / `setBorder(border)` | 高度、斑马纹、边框 |
+| `setHeight(height)` / `setStickyHeader(cfg?)` / `setStripe(enabled)` / `setBorder(border)` | 高度、整页吸顶表头、斑马纹、边框 |
 | `setShowOverflow(mode)` / `setShowHeaderOverflow(mode)` | 动态切换单元格 / 表头溢出省略模式（支持 `number` 与 `OverflowConfig`） |
 | `setShowHeader(show)` / `setEditIcon(editIcon)` / `setColumnDefaults(defaults)` | 动态显隐表头行 / 开关表头可编辑图标 / 批量更新全局列默认配置 |
 | `setLocale(locale)` | 合并更新国际化文案 |
