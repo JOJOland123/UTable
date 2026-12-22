@@ -4,6 +4,7 @@ import editingValidationHistoryMd from "../../docs/editing-validation-history.md
 import filterSortSearchMd from "../../docs/filter-sort-search.md?raw";
 import gettingStartedMd from "../../docs/getting-started.md?raw";
 import interactionAndThemeMd from "../../docs/interaction-and-theme.md?raw";
+import paginationMd from "../../docs/pagination.md?raw";
 import performanceMd from "../../docs/performance.md?raw";
 import pinnedAttachedSummaryMd from "../../docs/pinned-attached-summary.md?raw";
 import pluginsMd from "../../docs/plugins.md?raw";
@@ -45,6 +46,7 @@ export const MARKDOWN_DOCS: Readonly<Record<string, { file: string; label: strin
   "pinned-attached-summary": { file: "pinned-attached-summary.md", label: "置顶、置底、汇总与附属行专题", content: pinnedAttachedSummaryMd },
   "editing-validation-history": { file: "editing-validation-history.md", label: "编辑、校验与撤销历史专题", content: editingValidationHistoryMd },
   "filter-sort-search": { file: "filter-sort-search.md", label: "排序、筛选与查找专题", content: filterSortSearchMd },
+  pagination: { file: "pagination.md", label: "分页与吸底置底专题", content: paginationMd },
   "interaction-and-theme": { file: "interaction-and-theme.md", label: "交互、主题与弹框层级专题", content: interactionAndThemeMd },
   plugins: { file: "plugins.md", label: "插件与扩展开发专题", content: pluginsMd },
   architecture: { file: "architecture.md", label: "内核架构与双轴虚拟化", content: architectureMd },
@@ -271,6 +273,32 @@ export const DOC_PAGES: readonly DocPageMeta[] = [
       "search-change",
     ],
     keywords: ["search", "find", "replace", "Ctrl+F", "导出"],
+  },
+
+  {
+    id: "pagination",
+    groupId: "query",
+    kind: "feature",
+    title: "分页与吸底置底",
+    subtitle: "Pagination & Sticky Bottom",
+    summary:
+      "一套配置覆盖后端分页（默认）与前端切片分页，支持 Vue Props 驱动（api + searchInfo 自动重置与竞态保护）、跨页连续序号、GPU 吸底置底与自定义 #pagination 插槽。",
+    badge: "新",
+    vueDemoId: "vue-pagination",
+    nativeDemoId: "pagination",
+    markdownDocId: "pagination",
+    markdownTitle: "分页与吸底置底专题说明",
+    stageHeight: 480,
+    apiNames: [
+      "pagination",
+      "remoteSort",
+      "totalField",
+      "getPagination",
+      "setPagination",
+      "page-change",
+      "#pagination",
+    ],
+    keywords: ["pagination", "分页", "置底", "sticky", "pageSize", "totalField", "resetPage"],
   },
 
   // ===== 4. 溢出与细节浏览 =====
@@ -774,6 +802,8 @@ const LEGACY_DEMO_TO_PAGE: Record<string, { pageId: string; preferFramework: "vu
   "vue-filter": { pageId: "column-filter", preferFramework: "vue" },
   "search-replace": { pageId: "search-replace", preferFramework: "native" },
   "vue-search-replace": { pageId: "search-replace", preferFramework: "vue" },
+  pagination: { pageId: "pagination", preferFramework: "native" },
+  "vue-pagination": { pageId: "pagination", preferFramework: "vue" },
   "overflow-tooltip": { pageId: "overflow-tooltip", preferFramework: "native" },
   "vue-slots-tooltip": { pageId: "overflow-tooltip", preferFramework: "vue" },
   "focus-expand": { pageId: "focus-expand", preferFramework: "native" },
@@ -832,6 +862,7 @@ const LEGACY_DOC_TO_PAGE: Record<string, string> = {
   "pinned-attached-summary": "pinned-summary",
   "editing-validation-history": "inline-validation",
   "filter-sort-search": "column-filter",
+  pagination: "pagination",
   "interaction-and-theme": "theme-tokens",
   plugins: "plugins",
   architecture: "architecture",

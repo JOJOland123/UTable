@@ -7,7 +7,7 @@ import {
   createStatusBarPlugin,
   type GridTheme,
 } from "../src";
-import { useTable, type VueColumnDef } from "../src/vue";
+import { UTable, useTable, type VueColumnDef } from "../src/vue";
 import {
   buildOrgTreeRows,
   buildPersonRows,
@@ -1375,6 +1375,179 @@ const VueDensityBorderScene = defineComponent({
   },
 });
 
+// ---------------------------------------------------------------------------
+// 24. vue-pagination
+// ---------------------------------------------------------------------------
+const VuePaginationScene = defineComponent({
+  name: "VuePaginationScene",
+  props: { theme: { type: String as PropType<GridTheme>, default: "light" } },
+  emits: ["log", "metrics"],
+  setup(props, { emit }) {
+    const t0 = performance.now();
+    const allRows = buildPersonRows(120);
+    const mode = ref<"server" | "client">("server");
+    const useCustomSlot = ref(false);
+    const stickyMode = ref(false);
+    const searchInfo = ref<{ keyword: string }>({ keyword: "" });
+    const stickyWrapRef = ref<HTMLDivElement | null>(null);
+
+    const mockApi = async (params: {
+      currentPage?: number;
+      pageSize?: number;
+      keyword?: unknown;
+    }) => {
+      await new Promise((r) => setTimeout(r, 150));
+      const kw = String(params.keyword ?? "").trim().toLowerCase();
+      const filtered = kw
+        ? allRows.filter(
+            (r) =>
+              r.fullName.toLowerCase().includes(kw) ||
+              r.department.toLowerCase().includes(kw) ||
+              r.city.toLowerCase().includes(kw),
+          )
+        : allRows;
+      const page = params.currentPage ?? 1;
+      const size = params.pageSize ?? 15;
+      const start = (page - 1) * size;
+      emit(
+        "log",
+        `api(${JSON.stringify({ currentPage: page, pageSize: size, keyword: kw || undefined })}) -> 返回 ${filtered.length} 条总数`,
+      );
+      return {
+        data: { records: filtered.slice(start, start + size) },
+        meta: { total: filtered.length },
+      };
+    };
+
+    const columns: VueColumnDef<PersonProfileRow>[] = [
+      { field: "employeeNo", title: "工号", width: 120, fixed: "left", sortable: true },
+      { field: "fullName", title: "姓名", width: 110, filter: true },
+      { field: "department", title: "部门", width: 190, filter: { type: "select" } },
+      { field: "city", title: "城市", width: 120, filter: { type: "select" } },
+      { field: "jobTitle", title: "岗位", width: 170 },
+      { field: "monthlySalary", title: "月薪", width: 130, align: "right", sortable: true },
+      { field: "bio", title: "工作简介", width: 320 },
+    ];
+
+    useMountedMetrics(emit, () => allRows.length, () => columns.length + 1, t0);
+
+    return () => {
+      const pgConfig = {
+        mode: mode.value,
+        pageSize: 15,
+        pageSizes: [10, 15, 30, 50],
+        sticky: stickyMode.value,
+      };
+
+      const slotMap = useCustomSlot.value
+        ? {
+            pagination: (sp: {
+              currentPage: number;
+              pageSize: number;
+              total: number;
+              pageCount: number;
+              setPage: (p: number) => void;
+              setPageSize: (s: number) => void;
+            }) =>
+              h(
+                "div",
+                {
+                  style:
+                    "display:flex;align-items:center;justify-content:space-between;padding:8px 14px;font-size:13px;gap:12px;",
+                },
+                [
+                  h(
+                    "span",
+                    { style: "opacity:0.8;" },
+                    `自定义 #pagination 插槽：第 ${sp.currentPage} / ${sp.pageCount} 页（共 ${sp.total} 条）`,
+                  ),
+                  h("div", { style: "display:flex;gap:6px;" }, [
+                    vBtn("上一页", () => sp.setPage(Math.max(1, sp.currentPage - 1))),
+                    vBtn("下一页", () => sp.setPage(Math.min(sp.pageCount, sp.currentPage + 1)), {
+                      primary: true,
+                    }),
+                    vBtn(
+                      sp.pageSize === 15 ? "切 30 条/页" : "切 15 条/页",
+                      () => sp.setPageSize(sp.pageSize === 15 ? 30 : 15),
+                    ),
+                  ]),
+                ],
+              ),
+          }
+        : undefined;
+
+      return h("div", { class: "vue-scene-stack" }, [
+        h("div", { class: "gal-toolbar" }, [
+          vBtn(
+            mode.value === "server" ? "当前：后端分页 (点切前端)" : "当前：前端切片 (点切后端)",
+            () => {
+              mode.value = mode.value === "server" ? "client" : "server";
+              emit("log", `已切换为 ${mode.value} 模式`);
+            },
+            { primary: true },
+          ),
+          vBtn(
+            useCustomSlot.value ? "切回内置分页条" : "切换自定义 #pagination 插槽",
+            () => {
+              useCustomSlot.value = !useCustomSlot.value;
+            },
+          ),
+          vBtn(
+            stickyMode.value ? "关闭吸底置底" : "开启吸底置底 (sticky)",
+            () => {
+              stickyMode.value = !stickyMode.value;
+              if (stickyWrapRef.value) stickyWrapRef.value.scrollTop = 0;
+            },
+          ),
+          vBtn("筛选「架构」(测 searchInfo 重置回第1页)", () => {
+            searchInfo.value = { keyword: "架构" };
+          }),
+          vBtn("清空筛选", () => {
+            searchInfo.value = { keyword: "" };
+          }),
+        ]),
+        h(
+          "div",
+          {
+            ref: stickyWrapRef,
+            class: "vue-table-host",
+            style: stickyMode.value ? "overflow:auto;" : undefined,
+          },
+          [
+            h(
+              UTable,
+              {
+                key: `${mode.value}-${useCustomSlot.value ? "slot" : "builtin"}`,
+                rowKey: "id",
+                rowHeight: 42,
+                stripe: true,
+                showSeq: true,
+                theme: props.theme,
+                height: stickyMode.value ? "auto" : undefined,
+                stickyHeader: stickyMode.value
+                  ? { scrollContainer: () => stickyWrapRef.value }
+                  : undefined,
+                columns: columns as unknown as VueColumnDef<Record<string, unknown>>[],
+                api: mode.value === "server" ? mockApi : undefined,
+                data: mode.value === "client" ? (allRows as unknown as Record<string, unknown>[]) : undefined,
+                searchInfo: searchInfo.value,
+                totalField: "meta.total",
+                pagination: pgConfig,
+                onPageChange: (p: { currentPage: number; pageCount: number; total: number; reason: string }) =>
+                  emit(
+                    "log",
+                    `Vue @page-change (${p.reason}) -> 第 ${p.currentPage}/${p.pageCount} 页（共 ${p.total} 条）`,
+                  ),
+              },
+              slotMap,
+            ),
+          ],
+        ),
+      ]);
+    };
+  },
+});
+
 export const VUE_SPLIT_FEATURE_DEMOS: readonly VueShowcaseDemoMeta[] = [
   {
     id: "vue-checkbox-selection",
@@ -1629,5 +1802,27 @@ tableApi.setHighlightCrosshair(true);`,
     tips: ["点击右上角列配置图标可显隐列与导出 CSV"],
     code: `tableApi.getGrid()?.use(createColumnSettingsPlugin())`,
     component: VuePluginsScene,
+  },
+  {
+    id: "vue-pagination",
+    category: "vue-interaction",
+    badge: "分页联动",
+    title: "前后端分页 · searchInfo 联动 · 置底与 #pagination 插槽",
+    description:
+      "支持 `<UTable :api :search-info :pagination total-field>` 纯 Props 驱动，内置 `searchInfo` 变化自动回第 1 页与竞态保护，支持切换前端切片、GPU 吸底置底与自定义 `#pagination` 插槽。",
+    tips: [
+      "点「筛选架构」观察 searchInfo 变化自动重置回第 1 页并触发 api 请求",
+      "点「开启吸底置底」后滚动外层容器可直观看到表头吸顶 + 分页条置底",
+    ],
+    code: `<UTable
+  row-key="id"
+  show-seq
+  :columns="columns"
+  :api="fetchList"
+  :search-info="searchInfo"
+  total-field="meta.total"
+  :pagination="{ pageSize: 15, sticky: true }"
+/>`,
+    component: VuePaginationScene,
   },
 ];

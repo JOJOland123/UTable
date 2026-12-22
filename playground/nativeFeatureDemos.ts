@@ -1830,4 +1830,161 @@ grid.setData([]); // 自动触发 emptyRenderer({ filtered: false })`,
       };
     },
   },
+
+  {
+    id: "pagination",
+    category: "interaction",
+    title: "分页与吸底置底 (pagination)",
+    badge: "分页",
+    summary:
+      "一套 `pagination` 配置同时覆盖后端分页（默认 `mode: 'server'`）与前端切片分页（`mode: 'client'`），支持跨页连续序号、可配置 `resetPage` 与复用 `ScrollController` 的 GPU 吸底置底。",
+    tips: [
+      "切到「后端分页」体验模拟异步拉取；切到「前端切片」查看 120 条数据过滤排序后自动切片且序号跨页连续",
+      "勾选「吸底置底 (sticky)」后滚动外层容器，可见表头吸顶、分页条置底且横向滚动条自动抬升防重叠",
+    ],
+    code: `createGrid(el, {
+  columns: [{ type: "seq", title: "#", fixed: "left" }, ...cols],
+  data: rows,
+  pagination: {
+    mode: "server", // 或 "client"
+    pageSize: 15,
+    total: 120,
+    sticky: true,
+    resetPage: { filter: true, sort: false, pageSize: true },
+  },
+});`,
+    mount(ctx) {
+      let theme = ctx.theme;
+      let mode: "server" | "client" = "server";
+      let stickyMode = false;
+      const allRows = buildPersonRows(120);
+      let reqTimer: number | null = null;
+      const t0 = performance.now();
+
+      const scrollWrap = document.createElement("div");
+      scrollWrap.style.cssText = "width:100%;height:100%;overflow:hidden;";
+      const gridHost = document.createElement("div");
+      gridHost.style.cssText = "width:100%;height:100%;";
+      scrollWrap.appendChild(gridHost);
+      ctx.stageEl.appendChild(scrollWrap);
+
+      const columns = [
+        { type: "seq" as const, title: "#", width: 56, fixed: "left" as const },
+        { field: "employeeNo", title: "工号", width: 120, fixed: "left" as const, sortable: true },
+        { field: "fullName", title: "姓名", width: 110, filter: true },
+        { field: "department", title: "部门", width: 190, filter: { type: "select" as const } },
+        { field: "city", title: "城市", width: 120, filter: { type: "select" as const } },
+        { field: "jobTitle", title: "岗位", width: 170 },
+        { field: "monthlySalary", title: "月薪", width: 130, align: "right" as const, sortable: true },
+        { field: "bio", title: "工作简介", width: 320 },
+      ];
+
+      const loadServerPage = (page: number, pageSize: number, gridInst: ReturnType<typeof createGrid<PersonProfileRow>>): void => {
+        if (reqTimer !== null) window.clearTimeout(reqTimer);
+        gridInst.setLoading(true);
+        reqTimer = window.setTimeout(() => {
+          reqTimer = null;
+          const start = (page - 1) * pageSize;
+          const slice = allRows.slice(start, start + pageSize);
+          gridInst.setData(slice);
+          gridInst.setPagination({ total: allRows.length, currentPage: page, pageSize });
+          gridInst.setLoading(false);
+          ctx.updateMetrics({ rows: slice.length, cols: columns.length });
+        }, 180);
+      };
+
+      const grid = createGrid<PersonProfileRow>(gridHost, {
+        columns,
+        data: allRows.slice(0, 15),
+        rowKey: "id",
+        rowHeight: 42,
+        theme,
+        stripe: true,
+        stickyHeader: { scrollContainer: () => scrollWrap },
+        pagination: {
+          mode: "server",
+          currentPage: 1,
+          pageSize: 15,
+          total: allRows.length,
+          pageSizes: [10, 15, 30, 50],
+          sticky: false,
+        },
+      });
+
+      grid.on("page-change", (p) => {
+        ctx.log(`page-change (${p.reason}) -> 第 ${p.currentPage}/${p.pageCount} 页，每页 ${p.pageSize} 条，共 ${p.total} 条`);
+        if (mode === "server" && (p.reason === "page" || p.reason === "page-size")) {
+          loadServerPage(p.currentPage, p.pageSize, grid);
+        }
+      });
+
+      ctx.updateMetrics({
+        rows: 15,
+        cols: columns.length,
+        initMs: Math.round((performance.now() - t0) * 10) / 10,
+      });
+
+      addSelect(
+        ctx.toolbarEl,
+        "模式",
+        [
+          { label: "后端分页 (server)", value: "server" },
+          { label: "前端切片 (client)", value: "client" },
+        ],
+        "server",
+        (v) => {
+          mode = v as "server" | "client";
+          if (mode === "client") {
+            grid.setPagination({ mode: "client", currentPage: 1, pageSize: 15, sticky: stickyMode });
+            grid.setData(allRows);
+            ctx.updateMetrics({ rows: allRows.length });
+            ctx.log("已切换为前端切片分页（120 条全量数据本地筛选排序后切片）");
+          } else {
+            grid.setPagination({ mode: "server", currentPage: 1, pageSize: 15, total: allRows.length, sticky: stickyMode });
+            loadServerPage(1, 15, grid);
+            ctx.log("已切换为后端分页（翻页时模拟异步接口请求）");
+          }
+        },
+      );
+
+      addCheckbox(ctx.toolbarEl, "吸底置底 (sticky + auto)", false, (checked) => {
+        stickyMode = checked;
+        if (checked) {
+          scrollWrap.style.overflow = "auto";
+          gridHost.style.height = "auto";
+          grid.setHeight("auto");
+          grid.setPagination({ sticky: true });
+          ctx.log("已开启外层滚动 + 吸底置底分页，请向下滚动查看分页条与横向滚动条防重叠效果");
+        } else {
+          scrollWrap.scrollTop = 0;
+          scrollWrap.style.overflow = "hidden";
+          gridHost.style.height = "100%";
+          grid.setHeight(undefined);
+          grid.setPagination({ sticky: false });
+          ctx.log("已切回固定容器高度模式");
+        }
+      });
+
+      addButton(ctx.toolbarEl, "跳到第 3 页", () => {
+        if (mode === "server") {
+          loadServerPage(3, grid.getPagination().pageSize, grid);
+        } else {
+          grid.setPagination({ currentPage: 3 });
+        }
+      });
+
+      return {
+        setTheme: (next) => {
+          theme = next;
+          grid.setTheme(next);
+        },
+        getGrid: () => grid,
+        destroy: () => {
+          if (reqTimer !== null) window.clearTimeout(reqTimer);
+          grid.destroy();
+          scrollWrap.remove();
+        },
+      };
+    },
+  },
 ];
