@@ -2,6 +2,15 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.5.4 (2026-12-22)
+
+### Features & Enhancements
+- **Custom Pagination Size Popover & Refined Pagination UI**: Replaced the native `<select>` page-size dropdown with a custom popover menu (`attachPopupLayer` z-index management, auto upward/downward flip, checkmark indicator, light & dark themes) and refined pagination buttons, active pill, and jumper input styling.
+
+### Bug Fixes
+- **Sticky Mode `autoScrollTop`**: Automatically scrolls the outer scroll host back to the top of the table when switching pages or page size in `height: "auto"` mode.
+- **Sticky Borders & Bottom X-Scrollbar**: Raised `.ut-header.is-page-sticky::before` above fixed-column header corners (`--ut-z-header-corner`), merged the last row's bottom border with `.ut-pagination-wrap` into a single 1px divider, preserved header top border under outer scroll clipping, and kept the bottom X-scrollbar `.is-sticky` active at the very bottom when `pagination.sticky` is enabled.
+
 ## v0.4.0 (2026-12-22)
 
 ### Features & Enhancements

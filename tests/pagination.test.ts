@@ -476,7 +476,10 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
                   : undefined,
                 data: rows as unknown as Record<string, unknown>[],
                 pagination: { mode: "client", pageSize: 15, sticky: stickyMode.value },
-                columns: [{ field: "name", title: "Name", width: 200 }],
+                columns: [
+                  { field: "id", title: "ID", width: 500 },
+                  { field: "name", title: "Name", width: 600 },
+                ],
               }),
             ],
           );
@@ -554,6 +557,34 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     expect(pgWrapEl.classList.contains("is-sticky")).toBe(true);
     expect(pgWrapEl.style.transform).toBe("translate3d(0, -241px, 0)");
 
+    // Switching page while scrolled down in height: "auto" mode must auto-scroll wrapEl back to top
+    wrapEl.scrollTop = 120;
+    const page2Btn = Array.from(wrapEl.querySelectorAll<HTMLButtonElement>(".ut-pagination-btn")).find(
+      (b) => b.textContent?.trim() === "2",
+    );
+    expect(page2Btn).toBeTruthy();
+    page2Btn!.click();
+    await flush();
+    expect(wrapEl.scrollTop).toBe(0);
+
+    // At the very bottom (paginationBottomInset === 0), X-scrollbar still keeps .is-sticky when pagination.sticky is enabled
+    const scrollbarXEl = wrapEl.querySelector<HTMLElement>(".ut-scrollbar--x")!;
+    rootEl.getBoundingClientRect = () =>
+      ({
+        top: -262,
+        bottom: 460,
+        left: 0,
+        right: 640,
+        width: 640,
+        height: 722,
+        x: 0,
+        y: -262,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    wrapEl.dispatchEvent(new Event("scroll"));
+    expect(pgWrapEl.classList.contains("is-sticky")).toBe(false);
+    expect(scrollbarXEl.classList.contains("is-sticky")).toBe(true);
+
     // Toggle stickyMode OFF -> transforms and sticky classes must be cleared
     stickyMode.value = false;
     await flush();
@@ -562,6 +593,7 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     expect(headerEl.style.transform).toBe("");
     expect(pgWrapEl.classList.contains("is-sticky")).toBe(false);
     expect(pgWrapEl.style.transform).toBe("");
+    expect(scrollbarXEl.classList.contains("is-sticky")).toBe(false);
 
     app.unmount();
     outerHost.remove();

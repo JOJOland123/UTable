@@ -4,6 +4,7 @@ import {
   type PaginationLayoutItem,
   type PaginationState,
 } from "../core";
+import { attachPopupLayer, type PopupLayerOptions } from "./popupLayer";
 
 export interface PaginationBarRenderOptions {
   enabled: boolean;
@@ -19,6 +20,7 @@ export interface PaginationBarRenderOptions {
 export interface PaginationBarOptions {
   rootEl: HTMLElement;
   getLocale?: () => GridLocale;
+  getPopupLayerOptions?: () => PopupLayerOptions;
   onPageChange: (nextPage: number) => void;
   onPageSizeChange: (nextSize: number) => void;
   onHeightChange?: () => void;
@@ -34,6 +36,16 @@ const PREV_SVG =
 const NEXT_SVG =
   '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">' +
   '<path d="M4.4 2.4L8 6l-3.6 3.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+  "</svg>";
+
+const CHEVRON_DOWN_SVG =
+  '<svg class="ut-pagination-sizes-arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">' +
+  '<path d="M2.8 4.4L6 7.6l3.2-3.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+  "</svg>";
+
+const CHECK_SVG =
+  '<svg class="ut-pagination-size-check" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">' +
+  '<path d="M2.4 6.2L4.9 8.7L9.6 3.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>' +
   "</svg>";
 
 type PagerToken =
@@ -81,6 +93,7 @@ function buildPagerTokens(currentPage: number, pageCount: number): PagerToken[] 
 export class PaginationBar {
   private readonly rootEl: HTMLElement;
   private readonly getLocale: () => GridLocale;
+  private readonly getPopupLayerOptions?: () => PopupLayerOptions;
   private readonly onPageChange: (nextPage: number) => void;
   private readonly onPageSizeChange: (nextSize: number) => void;
   private readonly onHeightChange?: () => void;
@@ -89,6 +102,9 @@ export class PaginationBar {
   private barEl: HTMLDivElement | null = null;
   private customSlotEl: HTMLDivElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private sizeMenuEl: HTMLDivElement | null = null;
+  private sizeTriggerEl: HTMLButtonElement | null = null;
+  private sizeMenuCleanup: (() => void) | null = null;
 
   private visible = false;
   private cachedHeight = 0;
@@ -99,9 +115,124 @@ export class PaginationBar {
   constructor(options: PaginationBarOptions) {
     this.rootEl = options.rootEl;
     this.getLocale = options.getLocale ?? (() => DEFAULT_LOCALE);
+    this.getPopupLayerOptions = options.getPopupLayerOptions;
     this.onPageChange = options.onPageChange;
     this.onPageSizeChange = options.onPageSizeChange;
     this.onHeightChange = options.onHeightChange;
+  }
+
+  private closeSizeMenu(): void {
+    this.sizeMenuCleanup?.();
+    this.sizeMenuCleanup = null;
+    if (this.sizeTriggerEl) {
+      this.sizeTriggerEl.classList.remove("is-open");
+      this.sizeTriggerEl.setAttribute("aria-expanded", "false");
+      this.sizeTriggerEl = null;
+    }
+    this.sizeMenuEl?.remove();
+    this.sizeMenuEl = null;
+  }
+
+  private openSizeMenu(
+    trigger: HTMLButtonElement,
+    sizesList: number[],
+    currentSize: number,
+    perPageText: string,
+  ): void {
+    if (this.sizeTriggerEl === trigger && this.sizeMenuEl) {
+      this.closeSizeMenu();
+      return;
+    }
+    this.closeSizeMenu();
+
+    const menu = document.createElement("div");
+    menu.className = "ut-pagination-size-menu";
+    menu.setAttribute("role", "listbox");
+    const theme = this.rootEl.dataset.theme;
+    if (theme) menu.dataset.theme = theme;
+
+    for (let i = 0; i < sizesList.length; i++) {
+      const sizeVal = sizesList[i]!;
+      const isSelected = sizeVal === currentSize;
+      const opt = document.createElement("button");
+      opt.type = "button";
+      opt.className = isSelected
+        ? "ut-pagination-size-option is-selected"
+        : "ut-pagination-size-option";
+      opt.setAttribute("role", "option");
+      opt.setAttribute("aria-selected", isSelected ? "true" : "false");
+
+      const textSpan = document.createElement("span");
+      textSpan.textContent = `${sizeVal} ${perPageText}`;
+      opt.appendChild(textSpan);
+
+      if (isSelected) {
+        const checkWrap = document.createElement("span");
+        checkWrap.className = "ut-pagination-size-check-wrap";
+        checkWrap.innerHTML = CHECK_SVG;
+        opt.appendChild(checkWrap);
+      }
+
+      opt.addEventListener("click", () => {
+        this.closeSizeMenu();
+        if (sizeVal !== currentSize) {
+          this.onPageSizeChange(sizeVal);
+        }
+      });
+      menu.appendChild(opt);
+    }
+
+    attachPopupLayer(menu, this.rootEl, this.getPopupLayerOptions?.(), 10070, 20);
+
+    const rect = trigger.getBoundingClientRect();
+    const minW = Math.max(Math.round(rect.width), 98);
+    menu.style.minWidth = `${minW}px`;
+    const menuH = menu.offsetHeight || sizesList.length * 32 + 10;
+    const menuW = Math.max(minW, menu.offsetWidth || minW);
+    const winH = window.innerHeight || 768;
+    const winW = window.innerWidth || 1024;
+    const spaceBelow = winH - rect.bottom;
+    const spaceAbove = rect.top;
+    const openUp = spaceBelow < menuH + 10 && spaceAbove > spaceBelow;
+    const top = openUp
+      ? Math.max(8, Math.round(rect.top - menuH - 6))
+      : Math.min(winH - menuH - 8, Math.round(rect.bottom + 6));
+    const left = Math.max(8, Math.min(winW - menuW - 8, Math.round(rect.left)));
+    menu.style.top = `${top}px`;
+    menu.style.left = `${left}px`;
+    if (openUp) menu.classList.add("is-up");
+
+    trigger.classList.add("is-open");
+    trigger.setAttribute("aria-expanded", "true");
+    this.sizeTriggerEl = trigger;
+    this.sizeMenuEl = menu;
+
+    const onPointerDown = (e: PointerEvent): void => {
+      const target = e.target as Node | null;
+      if (target && (menu.contains(target) || trigger.contains(target))) return;
+      this.closeSizeMenu();
+    };
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") {
+        this.closeSizeMenu();
+        trigger.focus();
+      }
+    };
+    const onViewportChange = (e: Event): void => {
+      const target = e.target as Node | null;
+      if (target && menu.contains(target)) return;
+      this.closeSizeMenu();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("resize", onViewportChange, { passive: true });
+    window.addEventListener("scroll", onViewportChange, true);
+    this.sizeMenuCleanup = () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
+    };
   }
 
   private ensureMounted(): void {
@@ -183,6 +314,7 @@ export class PaginationBar {
       opts.enabled && !(opts.hideOnSinglePage && opts.state.pageCount <= 1);
 
     if (!shouldShow) {
+      this.closeSizeMenu();
       const wasVisible = this.visible;
       this.visible = false;
       this.cachedHeight = 0;
@@ -209,6 +341,7 @@ export class PaginationBar {
     wrap.style.display = "";
 
     if (opts.hideBuiltin) {
+      this.closeSizeMenu();
       bar.style.display = "none";
       custom.style.display = "";
       const measured = wrap.offsetHeight || this.cachedHeight || DEFAULT_PAGINATION_HEIGHT;
@@ -240,6 +373,7 @@ export class PaginationBar {
     ].join("|");
 
     if (renderKey !== this.lastRenderKey) {
+      this.closeSizeMenu();
       this.lastRenderKey = renderKey;
       bar.dataset.align = align;
       bar.classList.toggle("is-disabled", disabled);
@@ -256,28 +390,32 @@ export class PaginationBar {
           );
           frag.appendChild(span);
         } else if (item === "sizes") {
-          const select = document.createElement("select");
-          select.className = "ut-pagination-sizes";
-          select.disabled = disabled;
-          select.setAttribute("aria-label", loc.paginationPerPage);
           const sizesList = pageSizes.includes(state.pageSize)
             ? pageSizes
             : [...pageSizes, state.pageSize].sort((a, b) => a - b);
-          for (let s = 0; s < sizesList.length; s++) {
-            const sizeVal = sizesList[s]!;
-            const optEl = document.createElement("option");
-            optEl.value = String(sizeVal);
-            optEl.textContent = `${sizeVal} ${loc.paginationPerPage}`;
-            if (sizeVal === state.pageSize) optEl.selected = true;
-            select.appendChild(optEl);
-          }
-          select.addEventListener("change", () => {
-            const next = Number(select.value);
-            if (Number.isFinite(next) && next > 0 && next !== state.pageSize) {
-              this.onPageSizeChange(next);
-            }
+          const trigger = document.createElement("button");
+          trigger.type = "button";
+          trigger.className = "ut-pagination-sizes";
+          trigger.disabled = disabled;
+          trigger.setAttribute("aria-haspopup", "listbox");
+          trigger.setAttribute("aria-expanded", "false");
+          trigger.setAttribute("aria-label", loc.paginationPerPage);
+
+          const labelSpan = document.createElement("span");
+          labelSpan.className = "ut-pagination-sizes-label";
+          labelSpan.textContent = `${state.pageSize} ${loc.paginationPerPage}`;
+          trigger.appendChild(labelSpan);
+
+          const arrowWrap = document.createElement("span");
+          arrowWrap.className = "ut-pagination-sizes-arrow-wrap";
+          arrowWrap.innerHTML = CHEVRON_DOWN_SVG;
+          trigger.appendChild(arrowWrap);
+
+          trigger.addEventListener("click", () => {
+            if (disabled) return;
+            this.openSizeMenu(trigger, sizesList, state.pageSize, loc.paginationPerPage);
           });
-          frag.appendChild(select);
+          frag.appendChild(trigger);
         } else if (item === "prev") {
           const btn = document.createElement("button");
           btn.type = "button";
@@ -400,6 +538,7 @@ export class PaginationBar {
 
   /** 销毁分页条 DOM 与观察器 */
   destroy(): void {
+    this.closeSizeMenu();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.wrapEl?.remove();

@@ -475,6 +475,21 @@ export class ScrollController {
     (this.scrollHost as HTMLElement).scrollTop += deltaY;
   }
 
+  /** 翻页回顶（仅当表格顶边已滚出宿主可视顶部时向上滚回表头，不向下拉动视口） */
+  scrollToRootTopIfNeeded(): void {
+    if (this.destroyed || !this.trackingBound) return;
+    this.refreshAncestorsIfNeeded();
+    const clip = this.computeClipBounds();
+    const rootRect = this.rootEl.getBoundingClientRect();
+    const cfg = this.getConfigObj();
+    const targetTop = clip.hostTop + (cfg.offsetTop ?? 0);
+    const delta = rootRect.top - targetTop;
+    if (delta < -1) {
+      this.adjustScrollBy(delta);
+      this.syncSticky();
+    }
+  }
+
   /** 在 height: "auto" 模式下将表体内目标逻辑 Y 滚入可视区 */
   scrollToBodyOffset(offsetY: number): void {
     if (this.destroyed) return;
@@ -559,7 +574,7 @@ export class ScrollController {
         const offsetBottom = cfg.offsetBottom ?? 0;
         const maxTravel = Math.max(0, rootH - headerH - 48);
         const rawDelta = (clip.hostTop + offsetTop - rootInnerTop) / scaleY;
-        nextStickyTop = Math.max(0, Math.min(maxTravel, Math.floor(rawDelta)));
+        nextStickyTop = Math.max(0, Math.min(maxTravel, Math.round(rawDelta)));
 
         if (this.getScrollbarXPosition() === "bottom") {
           const rawBottomOverflow = (rootInnerBottom - (clip.hostBottom - offsetBottom)) / scaleY;

@@ -518,15 +518,14 @@ export function createGrid<Row = Record<string, unknown>>(
   const paginationBar = new PaginationBar({
     rootEl,
     getLocale: () => currentLocale,
+    getPopupLayerOptions,
     onPageChange: (nextPage) => {
       if (!paginationEnabled) return;
       const snapBefore = getPaginationSnapshot();
       const clamped = Math.max(1, Math.min(snapBefore.pageCount, Math.floor(nextPage)));
       if (clamped === paginationCurrentPage) return;
       paginationCurrentPage = clamped;
-      if (paginationAutoScrollTop) {
-        virtualScrollTop = 0;
-      }
+      resetScrollTopForPagination();
       if (paginationMode === "client") {
         syncPaginationSlice();
         rebuildBodyEntries(true);
@@ -559,9 +558,7 @@ export function createGrid<Row = Record<string, unknown>>(
         const snapTmp = getPaginationSnapshot();
         paginationCurrentPage = snapTmp.currentPage;
       }
-      if (paginationAutoScrollTop) {
-        virtualScrollTop = 0;
-      }
+      resetScrollTopForPagination();
       if (paginationMode === "client") {
         syncPaginationSlice();
         rebuildBodyEntries(true);
@@ -1635,9 +1632,10 @@ export function createGrid<Row = Record<string, unknown>>(
     const xBottomBase = isPaginationStickyActive
       ? paginationBottomInset + bottomBarsH
       : bottomBarsH;
+    const isPaginationStickyMode = paginationEnabled && Boolean(paginationSticky) && paginationH > 0;
     const isBottomSticky =
       scrollbarXPosition === "bottom" &&
-      (bottomStickyInset > bottomBarsH || isPaginationStickyActive);
+      (bottomStickyInset > bottomBarsH || isPaginationStickyActive || isPaginationStickyMode);
     const xBottomOffset = Math.max(bottomBarsH, bottomStickyInset, xBottomBase);
     const yInsetEnd =
       scrollbarXPosition === "top"
@@ -1690,6 +1688,14 @@ export function createGrid<Row = Record<string, unknown>>(
       }
     },
   });
+
+  const resetScrollTopForPagination = (): void => {
+    if (!paginationAutoScrollTop) return;
+    virtualScrollTop = 0;
+    if (isAutoHeightMode()) {
+      scrollController.scrollToRootTopIfNeeded();
+    }
+  };
 
   const syncStickyGroupBar = (anchorRowIndex: number): void => {
     if (!groupModel.isActive() || !groupModel.isStickyHeaderEnabled()) {
@@ -4201,10 +4207,13 @@ export function createGrid<Row = Record<string, unknown>>(
         paginationAutoSeq &&
         (prevPage !== paginationCurrentPage || prevSize !== paginationPageSize);
 
+      if (
+        paginationAutoScrollTop &&
+        (prevPage !== paginationCurrentPage || prevSize !== paginationPageSize)
+      ) {
+        resetScrollTopForPagination();
+      }
       if (modeOrSliceChanged) {
-        if (paginationAutoScrollTop && (prevPage !== paginationCurrentPage || prevSize !== paginationPageSize)) {
-          virtualScrollTop = 0;
-        }
         syncPaginationSlice();
         rebuildBodyEntries(true);
       } else {

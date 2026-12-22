@@ -1,6 +1,6 @@
 {
   "name": "utable-grid",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "High-performance vanilla JS/TS DOM data grid with dual-axis virtualization and dynamic row heights",
   "keywords": [
     "table",
