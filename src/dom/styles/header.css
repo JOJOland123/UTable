@@ -72,7 +72,8 @@
   white-space: nowrap;
 }
 
-.ut-header-cell--wrap .ut-header-title {
+.ut-header-cell--wrap .ut-header-title,
+.ut-header-cell--wrap .ut-header-custom {
   white-space: normal;
   word-break: break-word;
   overflow: visible;
@@ -80,7 +81,8 @@
   line-height: 1.35;
 }
 
-.ut-header-cell--clamp .ut-header-title {
+.ut-header-cell--clamp .ut-header-title,
+.ut-header-cell--clamp .ut-header-custom {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--ut-line-clamp, 2);
@@ -93,8 +95,12 @@
 }
 
 .ut-header-custom {
+  display: block;
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   line-height: 1.35;
 }
 
