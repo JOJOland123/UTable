@@ -475,7 +475,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       if (col.align === "center") cls += " is-align-center";
       else if (col.align === "right") cls += " is-align-right";
       if (overflowSpec.mode === "none") {
-        cls += " ut-cell--wrap";
+        cls += useBlockEllipsis ? " ut-cell--text ut-cell--wrap" : " ut-cell--wrap";
       } else if (clampLines > 1) {
         cls += " ut-cell--clamp";
       } else if (useBlockEllipsis) {
@@ -518,8 +518,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       const rawVal = col.def.field ? getValueByPath(row, col.def.field) : undefined;
       const renderer = col.def.cellRenderer;
       if (renderer) {
-        const useContentHost =
-          clampLines > 1 || (!useBlockEllipsis && overflowSpec.mode !== "none");
+        const useContentHost = clampLines > 1 || !useBlockEllipsis;
         let mountTarget: HTMLElement = slot.el;
         if (useContentHost) {
           let host = slot.el.firstElementChild as HTMLElement | null;

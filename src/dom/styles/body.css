@@ -503,6 +503,11 @@
   align-items: flex-start;
 }
 
+.ut-cell--text.ut-cell--wrap {
+  overflow: visible;
+  text-overflow: clip;
+}
+
 .ut-cell--wrap .ut-cell-content,
 .ut-cell--wrap .ut-cell-text {
   white-space: normal;

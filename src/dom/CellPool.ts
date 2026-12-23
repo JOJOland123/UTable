@@ -521,7 +521,10 @@ export class CellPool<Row = Record<string, unknown>> {
       : { mode: "tooltip", lines: 1 };
     const nextClampLines = overflowSpec.lines > 1 && !isSelector ? overflowSpec.lines : 0;
     if (overflowSpec.mode === "none") {
-      className += " ut-cell--wrap";
+      className +=
+        useBlockEllipsis && !isSelector && treeMeta === null
+          ? " ut-cell--text ut-cell--wrap"
+          : " ut-cell--wrap";
     } else if (nextClampLines > 1) {
       className += " ut-cell--clamp";
     } else if (useBlockEllipsis && !isSelector && treeMeta === null) {
@@ -937,12 +940,8 @@ export class CellPool<Row = Record<string, unknown>> {
         slot.treeToggleBtn = null;
         slot.treeSpacerEl = null;
       }
-      if (
-        col.def.cellRenderer &&
-        cellCtx &&
-        (nextClampLines > 1 || (!useBlockEllipsis && overflowSpec.mode !== "none"))
-      ) {
-        // 多行省略（-webkit-line-clamp 不能直接作用于带 padding 的 flex 格本身）与老内核回退挂载至 .ut-cell-content；单行现代浏览器仍零额外 DOM
+      if (col.def.cellRenderer && cellCtx && (nextClampLines > 1 || !useBlockEllipsis)) {
+        // 多行省略与老内核回退挂载至块级 .ut-cell-content；现代浏览器单行与换行模式均由 .ut-cell--text 零额外 DOM 承载块级排版与省略号
         if (!slot.contentHost) {
           if (slot.mountedAdapter) {
             this.unmountSlot(slot);
