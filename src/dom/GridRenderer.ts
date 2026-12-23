@@ -362,7 +362,7 @@ export function createGrid<Row = Record<string, unknown>>(
     return undefined;
   };
 
-  const rangeEnabled = options.rangeSelection !== false;
+  const rangeEnabled = Boolean(options.rangeSelection);
   let clipboardCfg: ClipboardConfig<Row> = normalizeClipboardConfig(options.clipboard);
   const visibleColIndexMap = new Map<string, number>();
   let visibleColMapVersion = -1;

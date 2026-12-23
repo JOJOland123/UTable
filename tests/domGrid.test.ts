@@ -836,6 +836,7 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
       ],
       data: rows,
       rowHeight: 40,
+      rangeSelection: true,
       getRowKey: (r) => r.id,
       spanMethod: ({ rowIndex, colId }) => {
         if (rowIndex === 0 && (colId === "id" || colId === "dept" || colId === "city")) {
@@ -909,6 +910,7 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
       ],
       data: rows,
       rowHeight: 40,
+      rangeSelection: true,
       getRowKey: (r) => r.id,
       spanMethod: ({ rowIndex, colId }) => {
         if (rowIndex === 0 && colId === "dept") return { rowspan: 2, colspan: 2 };
@@ -1058,6 +1060,7 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
       ],
       data: rows,
       rowHeight: 36,
+      rangeSelection: true,
       getRowKey: (r) => r.id,
       spanMethod: ({ rowIndex, colId }) => {
         if (colId === "dept") {
@@ -2048,5 +2051,108 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(grid.getScrollPosition().scrollTop).toBe(0);
 
     grid.destroy();
+  });
+
+  it("allows native double-click text selection inside a focused cell when rangeSelection is enabled", () => {
+    const container = createContainer();
+    const grid = createGrid<{ id: number; code: string }>(container, {
+      columns: [{ field: "code", title: "编码", width: 200 }],
+      data: [{ id: 1, code: "ORD-2026-8899" }],
+      rowKey: "id",
+      rangeSelection: true,
+      height: 180,
+    });
+    activeGrids.push(grid);
+
+    const cellEl = container.querySelector<HTMLElement>('.ut-cell[data-col-id="code"]')!;
+    const rootEl = container.querySelector<HTMLElement>(".ut-root")!;
+
+    // 1st pointerdown (detail=0, matching real browsers) selects the cell
+    const firstDown = new PointerEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      clientX: 40,
+      clientY: 60,
+    });
+    cellEl.dispatchEvent(firstDown);
+    expect(firstDown.defaultPrevented).toBe(true);
+    expect(cellEl.classList.contains("is-in-range")).toBe(true);
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    expect(rootEl.classList.contains("is-range-dragging")).toBe(false);
+
+    // 2nd rapid pointerdown at same position (double-click, detail still 0) must NOT preventDefault
+    const secondDown = new PointerEvent("pointerdown", {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      clientX: 41,
+      clientY: 61,
+    });
+    cellEl.dispatchEvent(secondDown);
+    expect(secondDown.defaultPrevented).toBe(false);
+    expect(rootEl.classList.contains("is-range-dragging")).toBe(false);
+
+    grid.destroy();
+  });
+
+  it("defaults rangeSelection to false and supports per-column rangeSelection override", () => {
+    // 1. Default table (rangeSelection omitted -> false) with one column opting in
+    const container1 = createContainer();
+    const grid1 = createGrid<{ id: number; orderNo: string; amount: number }>(container1, {
+      columns: [
+        { field: "orderNo", title: "单号", width: 160 },
+        { field: "amount", title: "金额", width: 120, rangeSelection: true },
+      ],
+      data: [{ id: 1, orderNo: "ORD-1001", amount: 520 }],
+      rowKey: "id",
+      height: 180,
+    });
+    activeGrids.push(grid1);
+
+    const orderCell1 = container1.querySelector<HTMLElement>('.ut-cell[data-col-id="orderNo"]')!;
+    const amountCell1 = container1.querySelector<HTMLElement>('.ut-cell[data-col-id="amount"]')!;
+
+    const downOrder1 = new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 });
+    orderCell1.dispatchEvent(downOrder1);
+    expect(downOrder1.defaultPrevented).toBe(false);
+    expect(orderCell1.classList.contains("is-in-range")).toBe(false);
+
+    const downAmount1 = new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 });
+    amountCell1.dispatchEvent(downAmount1);
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    expect(downAmount1.defaultPrevented).toBe(true);
+    expect(amountCell1.classList.contains("is-in-range")).toBe(true);
+
+    // 2. Table rangeSelection: true with one column opting out (rangeSelection: false)
+    const container2 = createContainer();
+    const grid2 = createGrid<{ id: number; orderNo: string; amount: number }>(container2, {
+      columns: [
+        { field: "orderNo", title: "单号", width: 160, rangeSelection: false },
+        { field: "amount", title: "金额", width: 120 },
+      ],
+      data: [{ id: 1, orderNo: "ORD-1001", amount: 520 }],
+      rowKey: "id",
+      rangeSelection: true,
+      height: 180,
+    });
+    activeGrids.push(grid2);
+
+    const orderCell2 = container2.querySelector<HTMLElement>('.ut-cell[data-col-id="orderNo"]')!;
+    const amountCell2 = container2.querySelector<HTMLElement>('.ut-cell[data-col-id="amount"]')!;
+
+    const downOrder2 = new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 });
+    orderCell2.dispatchEvent(downOrder2);
+    expect(downOrder2.defaultPrevented).toBe(false);
+    expect(orderCell2.classList.contains("is-in-range")).toBe(false);
+
+    const downAmount2 = new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 });
+    amountCell2.dispatchEvent(downAmount2);
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    expect(downAmount2.defaultPrevented).toBe(true);
+    expect(amountCell2.classList.contains("is-in-range")).toBe(true);
+
+    grid1.destroy();
+    grid2.destroy();
   });
 });

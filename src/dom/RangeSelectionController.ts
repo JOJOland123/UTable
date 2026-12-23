@@ -62,6 +62,10 @@ export class RangeSelectionController<Row> {
   private moveFrame: number | null = null;
   private moveTarget: EventTarget | null = null;
   private lastPointer: { x: number; y: number } | null = null;
+  private lastDownTime = -Infinity;
+  private lastDownX = 0;
+  private lastDownY = 0;
+  private lastDownPos: RangePoint | null = null;
 
   constructor(options: RangeSelectionControllerOptions<Row>) {
     this.opts = options;
@@ -120,7 +124,7 @@ export class RangeSelectionController<Row> {
   }
 
   getCellFlags(rowIndex: number, colId: string): CellRangeFlags | null {
-    if (!this.opts.enabled || !this.anchor || !this.end) return null;
+    if (!this.anchor || !this.end) return null;
     const bounds = this.getNormalizedBounds();
     if (!bounds) return null;
     const colIdx = this.opts.getColIndex(colId);
@@ -149,7 +153,7 @@ export class RangeSelectionController<Row> {
     colStart: number,
     colEnd: number,
   ): CellRangeFlags | null {
-    if (!this.opts.enabled || !this.anchor || !this.end) return null;
+    if (!this.anchor || !this.end) return null;
     const bounds = this.getNormalizedBounds();
     if (!bounds) return null;
     if (
@@ -342,8 +346,14 @@ export class RangeSelectionController<Row> {
     this.autoScrollRaf = requestAnimationFrame(step);
   }
 
+  private isColRangeEnabled(colIndex: number): boolean {
+    const col = this.opts.getDisplayColumns()[colIndex];
+    if (!col) return false;
+    return col.def.rangeSelection ?? this.opts.enabled;
+  }
+
   private readonly handleBodyPointerDown = (event: PointerEvent): void => {
-    if (!this.opts.enabled || event.button !== 0 || event.detail >= 2) return;
+    if (event.button !== 0 || event.detail >= 2) return;
     const target = event.target as Element | null;
     if (!target || isInteractiveElement(target as HTMLElement)) return;
     if (this.opts.isRowResizable()) {
@@ -353,7 +363,22 @@ export class RangeSelectionController<Row> {
       }
     }
     const pos = this.getCellPosFromEvent(target);
-    if (!pos) return;
+    if (!pos || !this.isColRangeEnabled(pos.colIndex)) return;
+    const now = performance.now();
+    const sameCell =
+      this.lastDownPos !== null &&
+      this.lastDownPos.rowIndex === pos.rowIndex &&
+      this.lastDownPos.colIndex === pos.colIndex;
+    const isMultiClick =
+      sameCell &&
+      now - this.lastDownTime <= 400 &&
+      Math.abs(event.clientX - this.lastDownX) <= 6 &&
+      Math.abs(event.clientY - this.lastDownY) <= 6;
+    this.lastDownTime = now;
+    this.lastDownX = event.clientX;
+    this.lastDownY = event.clientY;
+    this.lastDownPos = pos;
+    if (isMultiClick) return;
     event.preventDefault();
     window.getSelection()?.removeAllRanges();
     this.opts.rootEl.focus({ preventScroll: true });

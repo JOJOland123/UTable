@@ -773,6 +773,8 @@ export interface ColumnDef<Row = Record<string, unknown>> {
   headerRenderer?: CustomMountAdapter<HeaderRenderParams<Row>>;
   /** 纯文本格式化函数 */
   formatter?: (params: { value: unknown; row: Row; rowIndex: number }) => string;
+  /** 列级控制是否允许单元格框选（默认继承表格级 rangeSelection；设 false 时该列始终允许原生划词） */
+  rangeSelection?: boolean;
   /** 列级覆盖复制取值策略 */
   copyMode?: ClipboardCopyMode;
   /** 列级自定义复制文本钩子（覆盖 copyMode 与全局 copyCellValue） */
@@ -1185,7 +1187,7 @@ export interface GridOptions<Row = Record<string, unknown>> {
   focusExpand?: boolean | FocusExpandConfig;
   /** 表格多选 / 单选行为配置 */
   selection?: SelectionConfig<Row>;
-  /** 是否开启 Excel 风格单元格框选（默认 true） */
+  /** 是否开启 Excel 风格单元格框选（默认 false，按需开启；列级可通过 ColumnDef.rangeSelection 单独覆盖） */
   rangeSelection?: boolean;
   /** 剪贴板 Ctrl+C / Ctrl+V 复制粘贴配置（默认开启） */
   clipboard?: boolean | ClipboardConfig<Row>;

@@ -106,7 +106,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `columnDraggable`    | `boolean`                          | 否   | `false`    | 拖拽表头调整列顺序                 |
 | `rowDrag`            | `boolean \| RowDragConfig<Row>`     | 否   | `false`    | 行顺序 / 树节点跨级拖拽            |
 | `focusExpand`        | `boolean \| FocusExpandConfig`      | 否   | `false`    | 窄列点击/聚焦时原地放大            |
-| `rangeSelection`     | `boolean`                          | 否   | `true`     | Excel 风格单元格框选               |
+| `rangeSelection`     | `boolean`                          | 否   | `false`    | Excel 风格单元格框选（按需开启，支持列级覆盖） |
 | `clipboard`          | `boolean \| ClipboardConfig<Row>`   | 否   | 开启         | Ctrl/Cmd+C 复制、Ctrl/Cmd+V 粘贴   |
 | `contextMenu`        | `boolean \| ContextMenuConfig<Row>` | 否   | `false`    | 右键菜单                           |
 | `search`             | `boolean \| SearchConfig`           | 否   | `false`    | Ctrl+F 表内查找替换                |
@@ -174,6 +174,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `formatter`       | `({ value, row, rowIndex }) => string`                                          | 否   | —         | 纯文本格式化                                         |
 | `cellRenderer`    | `CustomMountAdapter<CellRenderParams<Row>>`                                     | 否   | —         | 原生专用：单元格自定义 DOM 渲染（Vue 不暴露，请用插槽） |
 | `headerRenderer`  | `CustomMountAdapter<HeaderRenderParams<Row>>`                                   | 否   | —         | 原生专用：表头自定义 DOM 渲染（Vue 不暴露，请用插槽） |
+| `rangeSelection`  | `boolean`                                                                         | 否   | 继承表格   | 列级控制是否允许单元格框选（`false` 时该列始终允许原生划词） |
 | `copyMode`        | `"auto" \| "formatted" \| "value" \| "textContent"`                                | 否   | 继承表格   | 列级复制取值策略                                     |
 | `copyValue`       | `(params: ClipboardCopyParams) => string`                                       | 否   | —         | 列级自定义复制文本（优先级最高）                     |
 | `summary`         | `(rows: Row[]) => string \| number`                                              | 否   | —         | 表尾汇总计算                                         |

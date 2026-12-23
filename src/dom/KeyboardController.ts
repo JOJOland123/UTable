@@ -134,7 +134,6 @@ export class KeyboardController<Row> {
     }
 
     if (
-      this.opts.rangeEnabled &&
       anchor !== null &&
       (event.key === "ArrowUp" ||
         event.key === "ArrowDown" ||
