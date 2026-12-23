@@ -17,6 +17,10 @@ export class TreeModel<Row = Record<string, unknown>> {
   private active = false;
   private childrenField = "children";
   private customHasChildren?: (row: Row) => boolean;
+  private defaultExpandAll = false;
+  private defaultExpandedKeys?: readonly RowKey[];
+  /** 是否已对首批非空树数据应用过默认展开配置（兼容异步 api 首屏加载） */
+  private hasAppliedDefaults = false;
   private readonly expandedKeys = new Set<RowKey>();
   private readonly metaMap = new Map<RowKey, TreeRowMeta>();
   private readonly descendantKeysMap = new Map<RowKey, RowKey[]>();
@@ -41,6 +45,9 @@ export class TreeModel<Row = Record<string, unknown>> {
     this.active = Boolean(config);
     this.childrenField = config?.childrenField ?? "children";
     this.customHasChildren = config?.hasChildren;
+    this.defaultExpandAll = Boolean(config?.defaultExpandAll);
+    this.defaultExpandedKeys = config?.defaultExpandedKeys;
+    this.hasAppliedDefaults = false;
     this.expandedKeys.clear();
     this.metaMap.clear();
     this.descendantKeysMap.clear();
@@ -48,14 +55,24 @@ export class TreeModel<Row = Record<string, unknown>> {
 
     if (!this.active) return;
 
+    if (roots.length > 0) {
+      this.applyDefaults(roots, getRowKey);
+    }
+  }
+
+  private applyDefaults(
+    roots: readonly Row[],
+    getRowKey: (row: Row, index: number) => RowKey,
+  ): void {
+    this.hasAppliedDefaults = true;
     this.collectParents(roots, getRowKey);
-    if (config?.defaultExpandAll) {
+    if (this.defaultExpandAll) {
       for (let i = 0; i < this.allParentKeys.length; i++) {
         this.expandedKeys.add(this.allParentKeys[i]!);
       }
-    } else if (config?.defaultExpandedKeys) {
-      for (let i = 0; i < config.defaultExpandedKeys.length; i++) {
-        this.expandedKeys.add(config.defaultExpandedKeys[i]!);
+    } else if (this.defaultExpandedKeys) {
+      for (let i = 0; i < this.defaultExpandedKeys.length; i++) {
+        this.expandedKeys.add(this.defaultExpandedKeys[i]!);
       }
     }
   }
@@ -101,6 +118,11 @@ export class TreeModel<Row = Record<string, unknown>> {
     if (!this.active) {
       const list = sortComparator ? [...roots].sort(sortComparator) : [...roots];
       return { displayRows: list, allNodes: list };
+    }
+
+    if (!this.hasAppliedDefaults && roots.length > 0) {
+      this.applyDefaults(roots, getRowKey);
+      this.allParentKeys = [];
     }
 
     const displayRows: Row[] = [];

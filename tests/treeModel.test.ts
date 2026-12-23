@@ -75,4 +75,26 @@ describe("TreeModel", () => {
     expect(model.collapseAll()).toBe(true);
     expect(model.getExpandedKeys()).toEqual([]);
   });
+
+  it("applies defaultExpandAll once on first non-empty rebuild after empty async init without overriding manual collapse", () => {
+    const model = new TreeModel<DemoTreeNode>();
+    model.init([], (r) => r.id, { defaultExpandAll: true });
+    expect(model.rebuild([], (r) => r.id).displayRows).toEqual([]);
+
+    const roots = buildSampleTree();
+    const firstLoaded = model.rebuild(roots, (r) => r.id);
+    expect(firstLoaded.displayRows.map((n) => n.id)).toEqual([
+      "g1",
+      "d1",
+      "i1",
+      "i2",
+      "d2",
+      "g2",
+      "d3",
+    ]);
+
+    expect(model.collapseAll()).toBe(true);
+    const afterCollapse = model.rebuild(roots, (r) => r.id);
+    expect(afterCollapse.displayRows.map((n) => n.id)).toEqual(["g1", "g2"]);
+  });
 });

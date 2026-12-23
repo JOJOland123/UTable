@@ -46,6 +46,19 @@ interface PortalEntry {
   targetEl: HTMLElement;
   paramsRef: ShallowRef<unknown>;
   renderFn: (params: unknown) => VNodeChild;
+  /** 缓存稳定的 Teleport VNode 引用，池增删其他槽位时让 Vue patch O(1) 跳过未变更子树 */
+  vnode: VNode;
+}
+
+function buildPortalVNode(
+  id: number,
+  targetEl: HTMLElement,
+  paramsRef: ShallowRef<unknown>,
+  renderFn: (params: unknown) => VNodeChild,
+): VNode {
+  return h(Teleport, { key: id, to: targetEl }, [
+    h(CellPortalView, { paramsRef, renderFn }),
+  ]);
 }
 
 function attachPortalHost(container: HTMLElement): HTMLElement {
@@ -108,39 +121,65 @@ export function createVuePortalPool(): VuePortalPool {
       mount(container, params) {
         const existing = entries.get(container);
         if (existing) {
+          const fnChanged = existing.renderFn !== wrappedRender;
           existing.renderFn = wrappedRender;
           existing.paramsRef.value = params;
           if (existing.targetEl !== container && existing.targetEl.parentElement !== container) {
             container.appendChild(existing.targetEl);
           }
+          if (fnChanged) {
+            existing.vnode = buildPortalVNode(
+              existing.id,
+              existing.targetEl,
+              existing.paramsRef,
+              wrappedRender,
+            );
+            version.value++;
+          }
           return;
         }
+        const id = nextPortalId++;
         const targetEl = attachPortalHost(container);
+        const paramsRef = shallowRef<unknown>(params);
         entries.set(container, {
-          id: nextPortalId++,
+          id,
           container,
           targetEl,
-          paramsRef: shallowRef<unknown>(params),
+          paramsRef,
           renderFn: wrappedRender,
+          vnode: buildPortalVNode(id, targetEl, paramsRef, wrappedRender),
         });
         version.value++;
       },
       update(container, params) {
         const existing = entries.get(container);
         if (!existing) {
+          const id = nextPortalId++;
           const targetEl = attachPortalHost(container);
+          const paramsRef = shallowRef<unknown>(params);
           entries.set(container, {
-            id: nextPortalId++,
+            id,
             container,
             targetEl,
-            paramsRef: shallowRef<unknown>(params),
+            paramsRef,
             renderFn: wrappedRender,
+            vnode: buildPortalVNode(id, targetEl, paramsRef, wrappedRender),
           });
           version.value++;
           return;
         }
+        const fnChanged = existing.renderFn !== wrappedRender;
         existing.renderFn = wrappedRender;
         existing.paramsRef.value = params;
+        if (fnChanged) {
+          existing.vnode = buildPortalVNode(
+            existing.id,
+            existing.targetEl,
+            existing.paramsRef,
+            wrappedRender,
+          );
+          version.value++;
+        }
       },
       unmount(container) {
         const existing = entries.get(container);
@@ -162,11 +201,7 @@ export function createVuePortalPool(): VuePortalPool {
     if (entries.size === 0) return [];
     const nodes: VNode[] = [];
     for (const entry of entries.values()) {
-      nodes.push(
-        h(Teleport, { key: entry.id, to: entry.targetEl }, [
-          h(CellPortalView, { paramsRef: entry.paramsRef, renderFn: entry.renderFn }),
-        ]),
-      );
+      nodes.push(entry.vnode);
     }
     return nodes;
   };

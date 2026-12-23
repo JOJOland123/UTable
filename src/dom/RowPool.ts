@@ -84,6 +84,8 @@ export class RowPool<Row = Record<string, unknown>> {
   private lastStartCol = 0;
   private lastEndCol = -1;
   private lastColLayoutVersion = -1;
+  /** 记录视口曾经同时渲染过的最大行数，避免树折叠/筛选变少时过早销毁行池与 Vue Portal */
+  private peakVisibleRows = 0;
 
   private resizeObserver: ResizeObserver | null = null;
   private dynamicHeightEnabled = false;
@@ -806,8 +808,15 @@ export class RowPool<Row = Record<string, unknown>> {
       this.freeSlots.push(slot);
     }
 
-    // 4. 视口收缩或整表离场后按上限裁剪多余闲置槽位，避免隐藏 DOM 与 Teleport 长期滞留
-    const maxIdleSlots = Math.max(8, Math.ceil(this.activeByKey.size * 0.5));
+    if (neededCount > this.peakVisibleRows) {
+      this.peakVisibleRows = neededCount;
+    }
+
+    // 4. 整表彻底离屏时收缩至 8 行释放内存；仍在视口内时按视口峰值保留闲置槽位，避免树折叠/筛选切换后反复销毁重建 DOM 与 Vue Portal
+    const maxIdleSlots =
+      this.activeByKey.size === 0
+        ? 8
+        : Math.min(64, Math.max(24, this.peakVisibleRows));
     while (this.freeSlots.length > maxIdleSlots) {
       const excess = this.freeSlots.pop()!;
       this.disposeSlot(excess);
@@ -838,6 +847,7 @@ export class RowPool<Row = Record<string, unknown>> {
     this.activeByKey.clear();
     this.freeSlots.length = 0;
     this.dirtyKeys.clear();
+    this.peakVisibleRows = 0;
     for (let i = 0; i < this.allSlots.length; i++) {
       this.unmountFullWidth(this.allSlots[i]!);
       this.allSlots[i]!.cells.destroy();
