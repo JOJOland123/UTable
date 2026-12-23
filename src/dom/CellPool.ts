@@ -519,8 +519,7 @@ export class CellPool<Row = Record<string, unknown>> {
     const overflowSpec: OverflowSpec = bridge.getCellOverflowSpec
       ? bridge.getCellOverflowSpec(col)
       : { mode: "tooltip", lines: 1 };
-    const nextClampLines =
-      overflowSpec.lines > 1 && !isSelector && !col.def.cellRenderer ? overflowSpec.lines : 0;
+    const nextClampLines = overflowSpec.lines > 1 && !isSelector ? overflowSpec.lines : 0;
     if (overflowSpec.mode === "none") {
       className += " ut-cell--wrap";
     } else if (nextClampLines > 1) {
@@ -938,8 +937,12 @@ export class CellPool<Row = Record<string, unknown>> {
         slot.treeToggleBtn = null;
         slot.treeSpacerEl = null;
       }
-      if (col.def.cellRenderer && cellCtx && !useBlockEllipsis && overflowSpec.mode !== "none") {
-        // 仅不支持 display:block + align-content:center 的老内核回退创建 .ut-cell-content；现代浏览器由 .ut-cell--text 零额外 DOM 直接生效省略号
+      if (
+        col.def.cellRenderer &&
+        cellCtx &&
+        (nextClampLines > 1 || (!useBlockEllipsis && overflowSpec.mode !== "none"))
+      ) {
+        // 多行省略（-webkit-line-clamp 不能直接作用于带 padding 的 flex 格本身）与老内核回退挂载至 .ut-cell-content；单行现代浏览器仍零额外 DOM
         if (!slot.contentHost) {
           if (slot.mountedAdapter) {
             this.unmountSlot(slot);

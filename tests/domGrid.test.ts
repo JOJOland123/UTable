@@ -1579,11 +1579,31 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
 
   it("supports multi-line ellipsis via showOverflow: number | { lines, tooltip } and cleans up clamp styles when switching columns", () => {
     const container = createContainer();
-    const grid = createGrid<{ id: number; twoLines: string; threeNoTip: string; oneLine: string }>(
+    const grid = createGrid<{
+      id: number;
+      twoLines: string;
+      customTwoLines: string;
+      threeNoTip: string;
+      oneLine: string;
+    }>(
       container,
       {
         columns: [
           { field: "twoLines", title: "两行省略含提示", width: 120, showOverflow: 2, showHeaderOverflow: 2 },
+          {
+            field: "customTwoLines",
+            title: "自定义两行省略",
+            width: 120,
+            showOverflow: 2,
+            cellRenderer: {
+              mount(el, { value }) {
+                el.textContent = String(value ?? "");
+              },
+              update(el, { value }) {
+                el.textContent = String(value ?? "");
+              },
+            },
+          },
           {
             field: "threeNoTip",
             title: "三行省略无提示",
@@ -1596,6 +1616,7 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
           {
             id: 1,
             twoLines: "这是一段非常长用于测试两行之后再显示省略号并且支持悬停弹出完整内容提示的测试文案",
+            customTwoLines: "超级管理员,数据字典专用,测试角色A,测试角色B,测试角色C",
             threeNoTip: "这是一段三行省略号但禁用悬停提示气泡的长文本测试内容",
             oneLine: "单行溢出内容",
           },
@@ -1619,6 +1640,13 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(twoCell.classList.contains("ut-cell--clamp")).toBe(true);
     expect(twoCell.style.getPropertyValue("--ut-line-clamp")).toBe("2");
     expect(twoCell.querySelector(".ut-cell-text")?.textContent).toContain("这是一段非常长");
+
+    const customTwoCell = container.querySelector<HTMLElement>(
+      ".ut-body .ut-cell[data-col-id='customTwoLines']",
+    )!;
+    expect(customTwoCell.classList.contains("ut-cell--clamp")).toBe(true);
+    expect(customTwoCell.style.getPropertyValue("--ut-line-clamp")).toBe("2");
+    expect(customTwoCell.querySelector(".ut-cell-content")?.textContent).toContain("超级管理员");
 
     expect(threeCell.classList.contains("ut-cell--clamp")).toBe(true);
     expect(threeCell.style.getPropertyValue("--ut-line-clamp")).toBe("3");

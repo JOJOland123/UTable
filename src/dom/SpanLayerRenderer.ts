@@ -458,8 +458,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       const overflowSpec: OverflowSpec = bridge.getCellOverflowSpec
         ? bridge.getCellOverflowSpec(col)
         : { mode: "tooltip", lines: 1 };
-      const clampLines =
-        overflowSpec.lines > 1 && !col.def.cellRenderer ? overflowSpec.lines : 0;
+      const clampLines = overflowSpec.lines > 1 ? overflowSpec.lines : 0;
       let cls = "ut-cell ut-span-cell";
       if (zoneKind === "left") {
         cls +=
@@ -519,9 +518,10 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       const rawVal = col.def.field ? getValueByPath(row, col.def.field) : undefined;
       const renderer = col.def.cellRenderer;
       if (renderer) {
-        const useLegacyHost = !useBlockEllipsis && overflowSpec.mode !== "none";
+        const useContentHost =
+          clampLines > 1 || (!useBlockEllipsis && overflowSpec.mode !== "none");
         let mountTarget: HTMLElement = slot.el;
-        if (useLegacyHost) {
+        if (useContentHost) {
           let host = slot.el.firstElementChild as HTMLElement | null;
           if (!host || !host.classList.contains("ut-cell-content")) {
             this.unmountSlot(slot);
@@ -554,7 +554,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
           renderer.update?.(mountTarget, cellParams);
         } else {
           this.unmountSlot(slot);
-          if (useLegacyHost && mountTarget.parentElement !== slot.el) {
+          if (useContentHost && mountTarget.parentElement !== slot.el) {
             slot.el.appendChild(mountTarget);
           }
           slot.mountedKey = nextKey;
