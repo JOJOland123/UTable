@@ -1,6 +1,6 @@
 # 列定义、多级表头、固定列与列操作
 
-UTable 基于 `ColumnModel` 实现单列与超宽表（500+ 列）横向二分虚拟化，结合 `flex + position: sticky` 确保左固定区、中间滚动区与右固定区严格同行对齐。
+支持 500+ 超宽列横向虚拟滚动、左右固定列、多级分组表头、拖拽调宽/调序与列状态持久化。
 
 ## 1. 基础列定义 (`ColumnDef`)
 
@@ -23,11 +23,27 @@ UTable 基于 `ColumnModel` 实现单列与超宽表（500+ 列）横向二分�
 | `resizable` / `draggable` | `boolean` | 是否允许拖拽调宽（未设时继承表格级 `resizable`） / 表头拖拽调序 |
 | `visible` | `boolean` | 是否隐藏/显示该列（默认 `true`） |
 
-### 1.1 内置序号列 (`type: "seq"`)
+### 1.1 内置序号列
 
-- 仅需配置 `{ type: "seq", title: "#" }` 即可渲染内置序号列，表格会自动为每一列分配内部唯一标识，无需手动填写 `id`。未指定 `title` 时自动回退为 `"#"`，未指定 `width` 时自动采用紧凑宽度 `56px`（且不参与空白弹性拉伸），内容默认居中与等宽数字展示。
-- 序号按当前展示视图的 `dataIndex + (seqStartIndex ?? 1)` 计算；若接入服务端分页，直接传入 `seqStartIndex: (page - 1) * pageSize + 1` 即可跨页连号。
-- 支持自定义 `formatter`（收到 `{ value: seqNum, row, rowIndex }`）、原生 `cellRenderer` 或 Vue `slots.default`，且会自动忽略排序/搜索/粘贴覆盖；在置顶行与表尾汇总行中默认显示空串（若配置了列级 `summary` 则正常输出汇总结果）。
+- 序号按当前展示视图的 `dataIndex + (seqStartIndex ?? 1)` 计算；若接入服务端分页，传入 `seqStartIndex: (page - 1) * pageSize + 1`（或开启内置分页默认 `seqContinuous: true`）即可跨页连号。
+- 序号列自动采用紧凑宽度 `56px`、居中与等宽数字展示，且自动忽略排序/搜索/粘贴覆盖；在置顶行与表尾汇总行中默认显示空串（配置了列级 `summary` 则正常输出汇总结果）。
+
+<!-- framework:vue -->
+Vue 3 推荐直接通过表格级快捷 Props 开启 `showSeq`（以及 `showAction` 后置操作列），无需往业务 `columns` 中混写功能列：
+
+```ts
+const [Table, tableApi] = useTable<PersonRow>({
+  rowKey: "id",
+  showSeq: { title: "#", seqStartIndex: (currentPage - 1) * pageSize + 1 },
+  showAction: { width: 140 }, // 默认右固定，配合 #action 插槽使用
+  columns,
+  data,
+});
+```
+<!-- /framework -->
+
+<!-- framework:native -->
+原生模式在 `columns` 中配置 `{ type: "seq" }` 即可渲染内置序号列，支持自定义 `formatter` 或 `cellRenderer`：
 
 ```ts
 // 后端分页连续序号示例
@@ -38,11 +54,35 @@ UTable 基于 `ColumnModel` 实现单列与超宽表（500+ 列）横向二分�
   seqStartIndex: (currentPage - 1) * pageSize + 1,
 }
 ```
+<!-- /framework -->
 
 ## 2. 多级分组表头 (`children`)
 
-在 `ColumnDef` 中直接嵌套 `children` 即可生成多级合并表头；底层 `HeaderRenderer` 通过 CSS Grid 轨道映射并在横向滚动虚拟区间变化时同步裁剪父组 `colSpan`：
+在列定义中嵌套 `children` 即可生成多级合并表头：
 
+<!-- framework:vue -->
+```ts
+const columns: VueColumnDef<PersonRow>[] = [
+  {
+    title: "核心标识",
+    align: "center",
+    children: [
+      { field: "employeeNo", title: "工号", width: 150, fixed: "left" },
+      { field: "fullName", title: "姓名", width: 120, fixed: "left" },
+    ],
+  },
+  {
+    title: "薪酬与激励",
+    children: [
+      { field: "baseSalary", title: "基本薪资", width: 130, align: "right" },
+      { field: "bonus", title: "绩效奖金", width: 130, align: "right" },
+    ],
+  },
+];
+```
+<!-- /framework -->
+
+<!-- framework:native -->
 ```ts
 const columns: ColumnDef<PersonRow>[] = [
   {
@@ -62,16 +102,30 @@ const columns: ColumnDef<PersonRow>[] = [
   },
 ];
 ```
+<!-- /framework -->
 
 ## 3. 横向 500+ 列虚拟化 & 列宽拖拽 / 列序拖拽
 
-- 开启全局 `columnDraggable: true` 后，按住表头非图标空白区域即可横向拖拽换序，触发 `column-reorder` 事件，也可直接调用 `grid.reorderColumn(sourceColId, targetColId, "before" | "after")`。
+- 开启全局 `columnDraggable: true` 后，按住表头非图标空白区域即可横向拖拽换序，触发 `column-reorder` 事件，也可直接调用 `reorderColumn(sourceColId, targetColId, "before" | "after")`。
 - 按住表头右侧（或右固定列左侧）热区可实时拖拽调整列宽，期间渲染虚线参考辅助线，松手后自动触发测量失效并保留已拖拽的手动行高。
 
 ## 4. 列状态持久化快照
 
 配合服务端存储用户个性化列偏好（列宽、隐藏、固定方向、排序与排列顺序）：
 
+<!-- framework:vue -->
+```ts
+// 导出当前列配置快照
+const snapshot = tableApi.getColumnState();
+localStorage.setItem("utable:cols", JSON.stringify(snapshot));
+
+// 下次进入恢复
+const saved = JSON.parse(localStorage.getItem("utable:cols") || "[]");
+tableApi.applyColumnState(saved);
+```
+<!-- /framework -->
+
+<!-- framework:native -->
 ```ts
 // 导出当前列配置快照
 const snapshot = grid.getColumnState();
@@ -81,3 +135,4 @@ localStorage.setItem("utable:cols", JSON.stringify(snapshot));
 const saved = JSON.parse(localStorage.getItem("utable:cols") || "[]");
 grid.applyColumnState(saved);
 ```
+<!-- /framework -->

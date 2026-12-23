@@ -16,14 +16,28 @@ import {
 
 ## 1. 挂载插件的方式
 
-- **原生 TS/JS**：直接链式调用 `grid.use(plugin)`。
-- **Vue 3 `useTable`**：在 `onMounted` 后通过 `tableApi.getGrid()?.use(plugin)` 挂载。
+<!-- framework:vue -->
+在 Vue 3 中，挂载后通过 `tableApi.getGrid()?.use(plugin)` 链式挂载插件：
+
+```ts
+onMounted(() => {
+  tableApi
+    .getGrid()
+    ?.use(createColumnSettingsPlugin({ title: "员工台账" }))
+    .use(createStatusBarPlugin());
+});
+```
+<!-- /framework -->
+
+<!-- framework:native -->
+在原生 TS/JS 中，直接链式调用 `grid.use(plugin)`：
 
 ```ts
 const grid = createGrid(container, { columns, data, rowKey: "id" })
   .use(createColumnSettingsPlugin({ title: "员工台账" }))
   .use(createStatusBarPlugin());
 ```
+<!-- /framework -->
 
 > 同名插件（`plugin.name` 相同）重复调用 `use()` 时会被自动去重忽略，防止重复挂载 DOM 或重复绑定事件。
 

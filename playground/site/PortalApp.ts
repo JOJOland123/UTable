@@ -105,7 +105,23 @@ export const PortalApp = defineComponent({
       () => DOC_GROUPS.find((g) => g.id === activePage.value.groupId) ?? DOC_GROUPS[0]!,
     );
 
-    const scopedApis = computed(() => findApiEntries(activePage.value.apiNames));
+    const scopedApis = computed(() => findApiEntries(activePage.value.apiNames, framework.value));
+
+    const visibleApiPills = computed(() => {
+      if (scopedApis.value.length === 0) return activePage.value.apiNames.slice(0, 8);
+      const allowedTokens = new Set<string>();
+      for (const entry of scopedApis.value) {
+        allowedTokens.add(entry.name.toLowerCase());
+        if (entry.parentType) allowedTokens.add(entry.parentType.toLowerCase());
+        for (const alias of entry.aliases) {
+          allowedTokens.add(alias.toLowerCase());
+        }
+      }
+      const matched = activePage.value.apiNames.filter((name) =>
+        allowedTokens.has(name.replace(/^#/, "").trim().toLowerCase()),
+      );
+      return (matched.length > 0 ? matched : activePage.value.apiNames).slice(0, 8);
+    });
 
     const renderedGuide = computed(() => {
       const docId = activePage.value.markdownDocId;
@@ -115,7 +131,10 @@ export const PortalApp = defineComponent({
       return {
         label: activePage.value.markdownTitle ?? entry.label,
         file: entry.file,
-        ...renderMarkdown(entry.content, { omitH1: activePage.value.kind === "guide" }),
+        ...renderMarkdown(entry.content, {
+          omitH1: activePage.value.kind === "guide",
+          framework: framework.value,
+        }),
       };
     });
 
@@ -180,7 +199,11 @@ export const PortalApp = defineComponent({
 
       if (!kw) return pageItems.slice(0, 10);
 
-      const apiHits = searchApiEntries(kw, "all", "all")
+      const apiHits = searchApiEntries(
+        kw,
+        "all",
+        framework.value === "vue" ? "vue-compat" : "native-compat",
+      )
         .slice(0, 14)
         .map<SearchPaletteItem>((entry) => ({
           key: `api:${entry.id}`,
@@ -594,10 +617,10 @@ export const PortalApp = defineComponent({
                     h("span", { class: "page-subtitle-pill" }, activePage.value.subtitle),
                   ]),
                   h("p", { class: "page-summary" }, activePage.value.summary),
-                  activePage.value.apiNames.length > 0
+                  visibleApiPills.value.length > 0
                     ? h("div", { class: "page-api-pills" }, [
                         h("span", { class: "page-api-pill-label" }, "核心 API："),
-                        ...activePage.value.apiNames.slice(0, 8).map((name) =>
+                        ...visibleApiPills.value.map((name) =>
                           h(
                             "button",
                             {
@@ -629,6 +652,7 @@ export const PortalApp = defineComponent({
                         ? h(ApiExplorer, {
                             mode: "scoped",
                             theme: theme.value,
+                            framework: framework.value,
                             entries: scopedApis.value,
                             scopedHighlightApi: scopedHighlightApi.value,
                             onInspectApi: (apiName: string) =>
@@ -690,6 +714,7 @@ export const PortalApp = defineComponent({
                         ? h(ApiExplorer, {
                             mode: "scoped",
                             theme: theme.value,
+                            framework: framework.value,
                             entries: scopedApis.value,
                             scopedHighlightApi: scopedHighlightApi.value,
                             onInspectApi: (apiName: string) =>
@@ -704,6 +729,7 @@ export const PortalApp = defineComponent({
                   ? h(ApiExplorer, {
                       mode: "full",
                       theme: theme.value,
+                      framework: framework.value,
                       highlightApi: highlightedApi.value,
                       onOpenPage: (targetPageId: string) => navigateToPage(targetPageId),
                     })

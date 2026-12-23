@@ -64,7 +64,7 @@ export const DemoRunner = defineComponent({
   setup(props, { emit }) {
     const toolbarRef = ref<HTMLElement | null>(null);
     const stageRef = ref<HTMLElement | null>(null);
-    const codeOpen = ref(false);
+    const codeOpen = ref(true);
     const copied = ref(false);
     const fullscreen = ref(false);
     const logText = ref("正在按需加载示例模块...");
@@ -310,14 +310,14 @@ export const DemoRunner = defineComponent({
               )
             : null,
 
-          codeOpen.value
+          codeOpen.value && activeCode.value
             ? h("div", { class: "gal-code-panel demo-runner-code" }, [
                 h("div", { class: "gal-code-head" }, [
                   h(
                     "span",
                     activeFramework.value === "vue"
-                      ? "Vue 3 Composition API 用法"
-                      : "原生 TypeScript 用法",
+                      ? "示例代码 · Vue 3 Composition API"
+                      : "示例代码 · 原生 TypeScript",
                   ),
                   h(
                     "button",
@@ -327,7 +327,7 @@ export const DemoRunner = defineComponent({
                       style: "height:22px;font-size:11px;",
                       onClick: copyCode,
                     },
-                    copied.value ? "已复制" : "复制代码",
+                    copied.value ? "已复制 ✓" : "复制代码",
                   ),
                 ]),
                 h("pre", { class: "gal-code-pre", innerHTML: highlightedCode.value }),

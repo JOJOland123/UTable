@@ -26,17 +26,19 @@ UTable 对表头交互做了严格的热区防误触隔离：**点击表头标�
 
 - 可通过 `defaultFilters` 传入初始生效的筛选条件；
 - 树形结构下开启筛选会自动保留命中子节点的完整祖先链路（`FilterModel.filterTreeRows`）；
-- 常用 API：`grid.setFilter(colId, value | null)`、`grid.setFilters(map)`、`grid.clearFilters(colId?)`、`grid.getFilters()`。
+- 常用 API：`setFilter(colId, value | null)`、`setFilters(map)`、`clearFilters(colId?)`、`getFilters()`。
 
-### 服务端排序与筛选闭环 (`remoteFilter: true` + Vue `useTable`)
+### 服务端排序与筛选闭环 (`remoteFilter` / `remoteSort`)
 
-若数据需要交由服务端排序过滤，开启 `remoteFilter: true` 后不在本地裁切数据，只需监听 `@filter-change` / `@sort-change` 调用 `tableApi.reload()`（`reload()` 会自动附带当前 `sorts` 与 `filters`）：
+<!-- framework:vue -->
+若数据需要交由服务端排序过滤，开启 `remoteFilter: true` / `remoteSort: true` 后不在本地裁切数据，只需监听 `@filter-change` / `@sort-change` 调用 `tableApi.reload()`（`reload()` 会自动附带当前 `sorts` 与 `filters`）：
 
 ```vue
 <script setup lang="ts">
 const [Table, tableApi] = useTable({
   rowKey: "id",
   remoteFilter: true,
+  remoteSort: true,
   columns: [
     { field: "dept", title: "部门", width: 140, filter: { type: "select" }, sortable: true },
   ],
@@ -46,15 +48,39 @@ const [Table, tableApi] = useTable({
 
 <template>
   <Table
-    @filter-change="() => tableApi.reload({ currentPage: 1 })"
-    @sort-change="() => tableApi.reload({ currentPage: 1 })"
+    @filter-change="() => tableApi.reload(undefined, { resetPage: true })"
+    @sort-change="() => tableApi.reload(undefined, { resetPage: true })"
   />
 </template>
 ```
+<!-- /framework -->
+
+<!-- framework:native -->
+若数据需要交由服务端排序过滤，开启 `remoteFilter: true` / `remoteSort: true` 后不在本地裁切数据，监听 `filter-change` / `sort-change` 主动拉取接口并调用 `grid.setData(rows)`：
+
+```ts
+const grid = createGrid(container, {
+  rowKey: "id",
+  remoteFilter: true,
+  remoteSort: true,
+  columns: [
+    { field: "dept", title: "部门", width: 140, filter: { type: "select" }, sortable: true },
+  ],
+  data: initialRows,
+});
+
+const reloadRemote = async () => {
+  const rows = await fetchList({ sorts: grid.getSorts(), filters: grid.getFilters() });
+  grid.setData(rows);
+};
+grid.on("filter-change", reloadRemote);
+grid.on("sort-change", reloadRemote);
+```
+<!-- /framework -->
 
 ## 3. 表内查找与批量替换 (`search`)
 
-开启 `search: true` 后，焦点在表格内部按 `Ctrl+F`（或调用 `grid.openSearch(initialQuery?)`）打开右上角悬浮查找条：
+开启 `search: true` 后，焦点在表格内部按 `Ctrl+F`（或调用 `openSearch(initialQuery?)`）打开右上角悬浮查找条：
 
 - **后台分段检索不卡输入**：超过 `2,000` 行时自动防抖，超过 `5,000` 行切换为每次 6ms 的时间片后台分段扫描，输入新关键字会立刻取消旧任务，在 50,000 × 500 大表里打字依然流畅。
 - 支持高亮命中格与当前激活命中格、`Enter` / `Shift+Enter` 上下跳转；支持 **单格替换 (`replaceActive`)** 与 **全表批量替换 (`replaceAll`)**，全部纳入 `Ctrl+Z` 原子撤销栈。

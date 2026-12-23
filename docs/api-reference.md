@@ -183,16 +183,21 @@ createGrid(el, { columns, data, rowKey: "id" });
 
 **单元格渲染参数 `CellRenderParams<Row>`**（`cellRenderer` / Vue `slots.default` 收到的参数）：
 
-| 字段                                | 说明                                                                  |
-| :---------------------------------- | :-------------------------------------------------------------------- |
-| `row` / `rowKey` / `rowIndex` | 当前行数据、主键、展平视图下标                                        |
-| `column` / `colId` / `value`  | 当前列定义、列 ID、字段值                                             |
-| `setValue(field, value)`          | 写入单字段，自动处理脏标、消红与 `row-change`                       |
-| `setValues(patch)`                | 批量写入多字段，只触发一次 `row-change`                             |
-| `errors`                          | 当前行 `{ 字段: 错误信息 }`，用于一格多表单精确标红                 |
-| `grid`                            | 表格实例                                                              |
-| `checked` / `disabled`          | 仅多选/单选列插槽：勾选态、禁用态                                     |
-| `treeMeta`                        | 仅树形：`{ level, parentKey, hasChildren, isExpanded, childCount }` |
+| 字段 | 说明 |
+| :--- | :--- |
+| `row` | 当前行数据对象 |
+| `rowKey` | 当前行主键 |
+| `rowIndex` | 当前行在展平视图中的下标 |
+| `column` | 当前列定义对象 |
+| `colId` | 当前列唯一标识 |
+| `value` | 当前单元格字段值 |
+| `setValue(field, value)` | 写入单字段，自动处理脏标、消红与 `row-change` |
+| `setValues(patch)` | 批量写入多字段，只触发一次 `row-change` |
+| `errors` | 当前行 `{ 字段: 错误信息 }`，用于一格多表单精确标红 |
+| `grid` | 表格实例 |
+| `checked` | 仅多选/单选列插槽：当前行勾选态 |
+| `disabled` | 仅多选/单选列插槽：当前行禁用态 |
+| `treeMeta` | 仅树形：`{ level, parentKey, hasChildren, isExpanded, childCount }` |
 
 > 一格内放多个输入控件时，给控件加 `data-field="字段名"`，校验出错时会自动加 `is-field-invalid` 类并显示该字段的错误提示。
 
@@ -464,8 +469,11 @@ createGrid(el, { columns, data, rowKey: "id" });
 | 插槽 | 参数 | 说明 |
 | :-------------------------------- | :------------------------ | :------------------------------------------------------- |
 | `#empty` | `{ filtered, grid }` | 空状态；`filtered=true` 表示筛选后为空 |
-| `#expand` / `#expand-content` | `FullWidthRenderParams` | 展开行内容 |
-| `#row-before` / `#row-after` | `FullWidthRenderParams` | 前置 / 后置附属行内容 |
+| `#expand` | `FullWidthRenderParams` | 展开行内容（别名 `#expand-content`） |
+| `#row-before` | `FullWidthRenderParams` | 前置附属通栏行内容 |
+| `#row-after` | `FullWidthRenderParams` | 后置附属通栏行内容 |
+| `#action` | `CellRenderParams` | 快捷操作列单元格插槽（配合 `showAction` 使用） |
+| `#action_header` | `HeaderRenderParams` | 快捷操作列表头插槽（配合 `showAction` 使用） |
 | `#tooltip` | `CellTooltipRenderParams` | 全局默认 Tooltip 气泡自定义插槽（可在其中复用单元格同一业务组件） |
 | `#pagination` | `VuePaginationSlotProps` | 自定义分页条插槽（提供后自动隐藏内置分页 UI 并继承吸底容器） |
 | `#列插槽名` | `CellRenderParams` | 列配置 `slots: { default: "插槽名" }` 指定的单元格插槽 |
@@ -520,106 +528,147 @@ createGrid(el, { columns, data, rowKey: "id" });
 
 ### 7.1 Vue `UTableApi` 专属
 
-| 成员                                                                      | 说明                                                              |
-| :------------------------------------------------------------------------ | :---------------------------------------------------------------- |
-| `loading`                                                               | `Ref<boolean>`，加载状态                                        |
-| `pagination`                                                            | `ShallowRef<PaginationState>`，当前分页状态镜像，自动同步         |
-| `selectedKeys` / `selectedRows`                                       | `ShallowRef`，勾选主键 / 行数据镜像，选中变化时自动同步         |
-| `radioRowKey` / `radioRow`                                            | `Ref` / `ShallowRef`，单选选中主键 / 行数据镜像，自动同步         |
-| `reload(params?)`                                                       | 配置了 `api` 时重新请求（自动带当前排序与筛选），否则刷新可见行 |
-| `setProps(props)` / `setState(patch)`                                 | 更新配置并同步到表格                                              |
-| `setLoading(loading)`                                                   | 设置加载状态                                                      |
-| `getData()` / `getDisplayData()` / `setData(rows)`                    | 读取全量最新数据 / 筛选排序视图数据 / 整体替换数据                |
-| `insert(records)` / `remove(rowKeys)`                                 | 增量新增 / 按主键删除                                             |
-| `setTableColumns(columns)`                                              | 更新列定义（支持 Vue 插槽配置）                                   |
-| `getSelectedRowKeys()` / `getSelectedRows()`                          | 读取勾选主键 / 行数据                                             |
-| `setSelectedRowKeys(keys, checked = true)` / `clearSelectedRowKeys()` | 批量设置 / 清空勾选                                               |
-| `getRadioRowKey()` / `getRadioRow()` / `setRadioRowKey()` / `clearRadio()` | 读取 / 设置 / 清空单选选中行                                 |
-| `getGrid()` / `getTableInstance()`                                    | 获取原生 `GridInstance`                                         |
+| 成员 | 说明 |
+| :--- | :--- |
+| `loading` | `Ref<boolean>`，加载状态 |
+| `pagination` | `ShallowRef<PaginationState>`，当前分页状态镜像，自动同步 |
+| `selectedKeys` | `ShallowRef<RowKey[]>`，多选勾选主键镜像，选中变化时自动同步 |
+| `selectedRows` | `ShallowRef<Row[]>`，多选勾选行数据镜像，选中变化时自动同步 |
+| `radioRowKey` | `Ref<RowKey \| null>`，单选选中主键镜像，自动同步 |
+| `radioRow` | `ShallowRef<Row \| null>`，单选选中行数据镜像，自动同步 |
+| `reload(params?, opts?)` | 配置了 `api` 时重新请求（自动带当前排序与筛选），否则刷新可见行 |
+| `setProps(props)` | 增量更新配置并同步到表格 |
+| `setState(patch)` | 更新内部状态配置并同步到表格（`setProps` 底层方法） |
+| `insert(records)` | 增量新增一条或多条行数据 |
+| `remove(rowKeys)` | 按主键增量删除行数据 |
+| `setTableColumns(columns)` | 更新列定义（支持 Vue 插槽配置） |
+| `getSelectedRowKeys()` | 读取当前勾选主键数组 |
+| `setSelectedRowKeys(keys, checked?)` | 批量设置勾选主键 |
+| `clearSelectedRowKeys()` | 清空全部多选勾选态 |
+| `clearRadio()` | 清空单选选中态 |
+| `getGrid()` | 获取底层原生 `GridInstance` 实例 |
 
 ### 7.2 数据与事务
 
-| 方法                                             | 说明                                                          |
-| :----------------------------------------------- | :------------------------------------------------------------ |
-| `getData()` / `getDisplayData()` / `setData(rows)` | 读取全量最新数据 / 当前筛选排序视图数据 / 整体替换            |
-| `updateRow(rowKey, patch, source?)`            | 按主键局部更新字段                                            |
-| `applyTransaction({ add?, update?, remove? })` | 增量新增、更新、删除，不丢失输入焦点                          |
-| `refreshRows(rowKeys?)`                        | 刷新指定行或全部可见行                                        |
-| `getRecordset()`                               | 获取 `{ insertRecords, updateRecords, removeRecords }` 差量 |
-| `revertData(rowKeys?)`                         | 回滚未保存修改                                                |
-| `getExportData()`                              | 按当前可见列和筛选结果导出 `{ headers, rows }`              |
+| 方法 | 说明 |
+| :--- | :--- |
+| `getData()` | 读取全量最新源数据 |
+| `getDisplayData()` | 读取当前筛选、排序后的展示视图数据 |
+| `setData(rows)` | 整体替换表格数据源 |
+| `updateRow(rowKey, patch, source?)` | 按主键局部更新字段 |
+| `applyTransaction({ add?, update?, remove? })` | 增量新增、更新、删除，不丢失输入焦点 |
+| `refreshRows(rowKeys?)` | 刷新指定行或全部可见行 |
+| `getRecordset()` | 获取 `{ insertRecords, updateRecords, removeRecords }` 差量集 |
+| `revertData(rowKeys?)` | 回滚指定行或全部未保存修改 |
+| `getExportData()` | 按当前可见列和筛选结果导出 `{ headers, rows }` |
 
 ### 7.3 列与状态
 
-| 方法                                                  | 说明                                        |
-| :---------------------------------------------------- | :------------------------------------------ |
-| `setColumns(columns)`                               | 更新列定义                                  |
-| `getColumnState()` / `applyColumnState(state)`    | 导出 / 恢复列宽、显隐、固定、顺序、排序状态 |
-| `reorderColumn(sourceColId, targetColId, position)` | 调整列顺序                                  |
+| 方法 | 说明 |
+| :--- | :--- |
+| `setColumns(columns)` | 更新列定义 |
+| `getColumnState()` | 导出列宽、显隐、固定、顺序、排序状态快照 |
+| `applyColumnState(state)` | 恢复列配置状态快照 |
+| `reorderColumn(sourceColId, targetColId, position)` | 调整列顺序 |
 
 ### 7.4 选择与框选
 
-| 方法                                                                  | 说明                      |
-| :-------------------------------------------------------------------- | :------------------------ |
-| `isRowSelected(rowKey)` / `toggleRowSelection(rowKey, checked?)`  | 判断 / 切换某行勾选       |
-| `toggleAllSelection(checked?)` / `clearSelection()`               | 一键全选 / 清空           |
-| `getSelectionState()` / `getSelectedRows()`                       | 选择状态快照 / 已选行数据 |
-| `getRadioRowKey()` / `getRadioRow()` / `setRadioRowKey(rowKey)` | 单选读写                  |
-| `getSelectedRange()` / `setSelectedRange(range)`                  | 框选范围读写              |
-| `copySelection({ copyMode?, includeHeaders? })`                     | 复制当前选区并返回文本    |
-| `setClipboardConfig(config)`                                        | 动态更新剪贴板配置        |
+| 方法 | 说明 |
+| :--- | :--- |
+| `isRowSelected(rowKey)` | 判断指定行是否已勾选 |
+| `toggleRowSelection(rowKey, checked?)` | 切换指定行勾选状态 |
+| `toggleAllSelection(checked?)` | 一键全选或取消全选 |
+| `clearSelection()` | 清空全部勾选状态 |
+| `getSelectionState()` | 获取选择状态快照 |
+| `getSelectedRows()` | 读取已选行数据数组 |
+| `getRadioRowKey()` | 读取当前单选行主键 |
+| `getRadioRow()` | 读取当前单选行数据对象 |
+| `setRadioRowKey(rowKey)` | 设置当前单选选中行 |
+| `getSelectedRange()` | 获取当前框选区域范围 |
+| `setSelectedRange(range)` | 设置当前框选区域范围 |
+| `copySelection({ copyMode?, includeHeaders? })` | 复制当前选区并返回文本 |
+| `setClipboardConfig(config)` | 动态更新剪贴板配置 |
 
 ### 7.5 排序与筛选
 
-| 方法                                                         | 说明                |
-| :----------------------------------------------------------- | :------------------ |
-| `getSorts()`                                               | 当前排序条件        |
-| `setFilter(colId, value \| null)` / `setFilters(filters)` | 设置单列 / 全部筛选 |
-| `clearFilters(colId?)` / `getFilters()`                  | 清除 / 读取筛选     |
+| 方法 | 说明 |
+| :--- | :--- |
+| `getSorts()` | 读取当前排序条件列表 |
+| `setFilter(colId, value \| null)` | 设置或清除单列筛选条件 |
+| `setFilters(filters)` | 批量设置多列筛选条件 |
+| `clearFilters(colId?)` | 清除指定列或全部筛选条件 |
+| `getFilters()` | 读取当前生效的筛选条件映射 |
 
 ### 7.6 校验与历史
 
-| 方法                                                      | 说明                                                  |
-| :-------------------------------------------------------- | :---------------------------------------------------- |
-| `validate(rowKeys?, { scrollToError?, showTooltip? })`  | 校验全表或指定行，失败返回错误映射，通过返回 `null` |
-| `clearValidation(rowKeys?)` / `getValidationErrors()` | 清除 / 读取校验错误                                   |
-| `setShowErrorTooltip(show)`                           | 动态开启或关闭校验失败后自动弹出首个错误提示气泡      |
-| `undo()` / `redo()`                                   | 撤销 / 重做                                           |
-| `getHistoryState()` / `clearHistory()`                | 撤销栈快照 / 清空历史与脏标                           |
+| 方法 | 说明 |
+| :--- | :--- |
+| `validate(rowKeys?, { scrollToError?, showTooltip? })` | 校验全表或指定行，失败返回错误映射，通过返回 `null` |
+| `clearValidation(rowKeys?)` | 清除指定行或全表校验错误 |
+| `getValidationErrors()` | 读取当前全表校验错误映射 |
+| `setShowErrorTooltip(show)` | 动态开启或关闭校验失败后自动弹出首个错误提示气泡 |
+| `undo()` | 撤销上一步编辑/粘贴/替换 |
+| `redo()` | 重做已撤销的操作 |
+| `getHistoryState()` | 读取撤销栈与脏标快照 |
+| `clearHistory()` | 清空撤销栈历史与脏标 |
 
 ### 7.7 树、分组、展开、查找
 
 | 方法 | 说明 |
-| :------------------------------------------------------------------------------------------------------------------------ | :------------------ |
-| `toggleRowExpand(rowKey, expanded?)` / `expandAllRows()` / `collapseAllRows()` / `getExpandedRowKeys()` | 展开行 |
-| `toggleTreeNode(rowKey, expanded?)` / `expandAllTreeNodes()` / `collapseAllTreeNodes()` / `getExpandedTreeKeys()` | 树形节点 |
-| `setGrouping(config \| null)` / `toggleGroup(groupKey, expanded?)` / `expandAllGroups()` / `collapseAllGroups()` | 分组 |
-| `openSearch(query?)` / `closeSearch()` | 打开 / 关闭查找面板 |
-| `find(query, { caseSensitive?, jumpToFirst? })` / `findNext()` / `findPrev()` | 查找 |
-| `replaceActive(text)` / `replaceAll(text)` | 替换当前 / 全部命中 |
+| :--- | :--- |
+| `toggleRowExpand(rowKey, expanded?)` | 展开或收起指定展开行 |
+| `expandAllRows()` | 展开全部展开行 |
+| `collapseAllRows()` | 收起全部展开行 |
+| `getExpandedRowKeys()` | 读取当前已展开行主键列表 |
+| `toggleTreeNode(rowKey, expanded?)` | 展开或收起指定树节点 |
+| `expandAllTreeNodes()` | 展开全部树节点 |
+| `collapseAllTreeNodes()` | 收起全部树节点 |
+| `getExpandedTreeKeys()` | 读取当前已展开树节点主键列表 |
+| `setGrouping(config \| null)` | 设置或关闭多级分组配置 |
+| `toggleGroup(groupKey, expanded?)` | 展开或收起指定分组 |
+| `expandAllGroups()` | 展开全部分组 |
+| `collapseAllGroups()` | 收起全部分组 |
+| `openSearch(query?)` | 打开表内查找替换条 |
+| `closeSearch()` | 关闭表内查找替换条 |
+| `find(query, { caseSensitive?, jumpToFirst? })` | 执行表内查找 |
+| `findNext()` | 跳转到下一个查找命中格 |
+| `findPrev()` | 跳转到上一个查找命中格 |
+| `replaceActive(text)` | 替换当前激活命中格文本 |
+| `replaceAll(text)` | 批量替换全部命中格文本 |
 
 ### 7.8 滚动、外观与生命周期
 
 | 方法 | 说明 |
-| :--------------------------------------------------------------------------- | :----------------------- |
-| `scrollToCell(rowKey?, colId?)` | 滚动到指定单元格 |
-| `getScrollPosition()` / `setScrollPosition({ scrollTop?, scrollLeft? })` | 滚动位置读写 |
-| `setPinnedTopRows(rows)` / `setPinnedBottomRows(rows)` | 动态更新置顶 / 置底行 |
-| `setTheme(theme)` / `getTheme()` | 主题 |
-| `setLoading(loading)` / `isLoading()` | 控制/读取内置加载遮罩状态 |
+| :--- | :--- |
+| `scrollToCell(rowKey?, colId?)` | 滚动定位到指定单元格 |
+| `getScrollPosition()` | 读取当前滚动坐标 `{ scrollTop, scrollLeft }` |
+| `setScrollPosition({ scrollTop?, scrollLeft? })` | 设置滚动位置 |
+| `setPinnedTopRows(rows)` | 动态更新置顶固定行 |
+| `setPinnedBottomRows(rows)` | 动态更新置底固定行 |
+| `setTheme(theme)` | 切换主题（`"light" \| "dark"`） |
+| `getTheme()` | 读取当前主题 |
+| `setLoading(loading)` | 控制内置加载遮罩显隐 |
+| `isLoading()` | 读取当前加载状态 |
 | `setDensity(density)` | 切换布局密度预设（`"compact" \| "default" \| "comfortable"`） |
 | `setThemeTokens(tokens \| null)` | 覆盖或清空样式 `--ut-*` CSS 变量 Token |
-| `setHeight(height)` / `setStickyHeader(cfg?)` / `setStripe(enabled)` / `setBorder(border)` | 高度、整页吸顶表头、斑马纹、边框 |
-| `setShowOverflow(mode)` / `setShowHeaderOverflow(mode)` | 动态切换单元格 / 表头溢出省略模式（支持 `number` 与 `OverflowConfig`） |
-| `setShowHeader(show)` / `setEditIcon(editIcon)` / `setColumnDefaults(defaults)` | 动态显隐表头行 / 开关表头可编辑图标 / 批量更新全局列默认配置 |
+| `setHeight(height)` | 动态切换表格高度（数字像素或 `"auto"`） |
+| `setStickyHeader(cfg?)` | 动态开关或更新整页吸顶表头配置 |
+| `setStripe(enabled)` | 动态开关斑马纹 |
+| `setBorder(border)` | 动态切换边框模式 |
+| `setShowOverflow(mode)` | 动态切换单元格溢出省略模式（支持 `number` 与 `OverflowConfig`） |
+| `setShowHeaderOverflow(mode)` | 动态切换表头标题溢出省略模式 |
+| `setShowHeader(show)` | 动态显隐表头行 |
+| `setEditIcon(editIcon)` | 动态开关表头可编辑铅笔图标 |
+| `setColumnDefaults(defaults)` | 批量更新全局列默认配置 |
 | `setLocale(locale)` | 合并更新国际化文案 |
-| `setHighlightCrosshair(enabled)` / `setScrollbarXPosition(pos)` | 十字高亮、横向滚动条位置 |
-| `toggleMaximize(force?)` | 全屏 |
-| `flashCells([{ rowKey, colId }])` | 让指定单元格闪烁 |
-| `getStatusBarSummary()` | 状态栏统计快照 |
-| `on(event, handler)` | 订阅事件，返回取消函数 |
-| `use(plugin)` | 挂载插件 |
-| `destroy()` | 销毁并释放全部监听与资源 |
+| `setHighlightCrosshair(enabled)` | 动态开关十字行列引导线 |
+| `setScrollbarXPosition(pos)` | 动态切换横向滚动条位置（`"bottom" \| "top"`） |
+| `toggleMaximize(force?)` | 切换全屏沉浸模式 |
+| `flashCells([{ rowKey, colId }])` | 让指定单元格短暂高亮闪烁 |
+| `getStatusBarSummary()` | 获取状态栏聚合统计快照 |
+| `on(event, handler)` | 订阅表格事件，返回取消订阅函数（原生专用） |
+| `use(plugin)` | 挂载扩展插件 |
+| `destroy()` | 销毁实例并释放全部监听与资源 |
 
 ### 7.9 分页 (`pagination`)
 

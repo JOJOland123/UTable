@@ -9,6 +9,37 @@ export interface TocHeading {
 export interface MarkdownRenderOptions {
   /** 是否忽略一级标题 `# ...`（当页面头部已独立渲染 H1 时设为 true） */
   omitH1?: boolean;
+  /** 按当前文档框架裁切 `<!-- framework:vue|native --> ... <!-- /framework -->` 条件块 */
+  framework?: "vue" | "native";
+}
+
+const FRAMEWORK_BLOCK_RE =
+  /<!--\s*framework:(vue|native)\s*-->\n?([\s\S]*?)<!--\s*\/framework\s*-->\n?/g;
+
+/**
+ * 按目标框架裁切 Markdown 中的条件内容块，保持原生 Markdown 在 GitHub 中无痕可读
+ * @param markdown 原始 Markdown 文本
+ * @param framework 目标框架（不传时仅移除注释标记并保留全部内容）
+ * @returns 裁切后的 Markdown 文本
+ */
+export function filterMarkdownByFramework(
+  markdown: string,
+  framework?: "vue" | "native",
+): string {
+  const normalized = markdown.replace(/\r\n?/g, "\n");
+  if (!normalized.includes("<!-- framework:") && !normalized.includes("<!--framework:")) {
+    return normalized;
+  }
+  const filtered = normalized.replace(
+    FRAMEWORK_BLOCK_RE,
+    (_match, blockFw: string, body: string) => {
+      if (!framework || blockFw === framework) {
+        return body;
+      }
+      return "";
+    },
+  );
+  return filtered.replace(/\n{3,}/g, "\n\n");
 }
 
 export function escapeHtml(raw: string): string {
@@ -114,7 +145,7 @@ export function renderMarkdown(
   markdown: string,
   options?: MarkdownRenderOptions,
 ): { html: string; toc: TocHeading[] } {
-  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+  const lines = filterMarkdownByFramework(markdown, options?.framework).split("\n");
   const slugSeen = new Map<string, number>();
   const toc: TocHeading[] = [];
   const out: string[] = [];

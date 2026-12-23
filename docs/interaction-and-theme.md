@@ -8,23 +8,36 @@
 - **编辑态聚焦自动扩宽**：窄列内的 `<input>` / `<select>` / `<textarea>` / `[role="combobox"]` 获取焦点时自动向周围扩宽至清晰可编辑尺寸，失去焦点自动还原。
 - **不挡固定列、不串行**：放大期间只提升当前单元格的显示层级，同行的其他普通滚动列依然严格压在左右固定列与合并单元格下方，不会压盖或错乱。
 
-## 2. 溢出省略、可移入自定义 Tooltip 与弹框适配
+## 2. 溢出省略、Tooltip 与弹框层级自适应
 
-- **全表 / 列级溢出控制 (`showOverflow` / `showHeaderOverflow`)**：支持 `"tooltip"`（默认，单行省略并悬停弹窗）、`"ellipsis"`（单行省略号截断）、`false`（自动折行撑开行高），以及传入**数字（如 `2`）或 `{ lines: 2, tooltip?: boolean }`** 控制**最多显示 N 行再省略**；现代浏览器下使用单层 `.ut-cell--text` 直出文本（减少 DOM 节点），老版本浏览器（如 Chrome < 123）自动兼容回退为 `.ut-cell-text`。
-- **可移入 4 级自定义 Tooltip (`tooltip`)**：
-  - 默认开启 `enterable: true` 与 `150ms hideDelay` + 悬停桥接，鼠标滑入 Tooltip 内部时不会闪烁关闭，可直接选中复制或点击内部操作按钮；
-  - 支持四级内容优先级（由高到低）：`slots.tooltip` / `tooltipRenderer` > `tooltipFormatter`（返回 `null` 或空串可按行抑制） > 单元格内节点声明 `[data-ut-tooltip]` > 默认可读文本采集（自动跳过按钮与第三方选择控件外壳）。
-- **弹框与全屏层级自适应 (`popupContainer` / `popupZIndex`)**：当 `<UTable>` 嵌套在 `el-dialog`、`a-modal`、`z-index: 30000` 自定义弹窗或原生 `<dialog open>` / 全屏节点内时，所有内置浮层（Tooltip、校验报错气泡、列筛选弹窗、右键菜单、列设置面板）会自动探测最近弹框的 `z-index` 并顺延抬升覆盖，且优先挂载到激活的 `<dialog open>` 或全屏宿主中，也可通过 `popupContainer` / `popupZIndex` 手动指定。
+- **溢出策略 (`showOverflow` / `showHeaderOverflow`)**：支持 `"tooltip"`（默认，单行省略并悬停提示）、`"ellipsis"`（仅省略）、`false`（自动折行），以及数字 `N` 或 `{ lines: N, tooltip?: boolean }`（超过 N 行省略）。
+- **可移入 Tooltip (`tooltip`)**：默认 `enterable: true`，鼠标移入气泡可直接选中复制或点按钮。
+<!-- framework:vue -->
+  - 内容优先级：列级 `slots.tooltip` / 全局 `#tooltip` > `tooltipFormatter`（返回 `null` 或空串可禁用） > 节点 `data-ut-tooltip` > 单元格默认文本。
+- **弹框层级自适应**：嵌套在 `el-dialog`、`a-modal` 或自定义高 `z-index` 弹窗内时，所有内置浮层自动抬升层级不被遮挡；也可传 `popupContainer` / `popupZIndex` 手动指定。
 
-## 3. 与主流 UI 组件库混用规范（Element Plus / Ant Design Vue）
+## 3. 与 Element Plus / Ant Design Vue 混用要点
 
-- **body 传送下拉框防误折叠**：当单元格内嵌 `el-select`、`el-date-picker`、`el-cascader`、`a-select`、`a-picker` 等挂载至 `document.body` 的弹出层时，点选下拉选项会触发 `pointerdown` 后紧接无 `relatedTarget` 的 `focusout` 与行数据变更渲染。UTable 默认内置白名单（`.el-popper`、`.el-select-dropdown`、`.el-picker-panel`、`.el-popover`、`.ant-select-dropdown`、`.ant-picker-dropdown`、`.ant-dropdown` 等）并结合保护窗口拦截机制，选值过程中 `FocusExpand` 不会提前收起，点击外部区域后正常恢复原宽。
-- **样式作用域零污染**：所有内置样式严格限定在 `.ut-root` / `.ut-popup*` / `--ut-*` 变量命名空间内，绝不覆盖宿主页或 Element Plus / Ant Design Vue 全局控件样式；通过 `package.json` 的 `"sideEffects": ["**/*.css"]` 确保构建工具不会误裁剪 `utable-grid/style.css`。
+- 单元格内嵌 `el-select` / `el-date-picker` / `a-select` 等下拉组件并开启 `focusExpand` 时，已内置常见浮层白名单，选值过程不会误收起；自研弹层可加 `data-ut-focus-keep` 属性。
+- 内置样式均限定在 `.ut-root` / `.ut-popup*` 作用域，不污染业务或 UI 库样式。
+<!-- /framework -->
 
-## 4. 空状态占位、国际化文案 (`locale`) 与单例错误气泡
+<!-- framework:native -->
+  - 内容优先级：列级 `tooltipRenderer` / 全局 `tooltip.renderer` > `tooltipFormatter`（返回 `null` 或空串可禁用） > 节点 `data-ut-tooltip` > 单元格默认文本。
+- **弹框层级自适应**：嵌套在高 `z-index` 弹窗或原生 `<dialog open>` / 全屏容器内时，所有内置浮层自动抬升层级不被遮挡；也可传 `popupContainer` / `popupZIndex` 手动指定。
+<!-- /framework -->
 
-- **空状态占位**：当原始数据为空或筛选后无匹配行时，表体自动展示 `.ut-empty` 居中提示（区分 `emptyText` 与 `emptyFilteredText`），并支持通过 `emptyRenderer` 或 Vue `#empty` 插槽完全自定义空态视图。
+## 空状态占位、国际化文案 (`locale`) 与单例错误气泡
+
+<!-- framework:vue -->
+- **空状态占位**：当原始数据为空或筛选后无匹配行时，表体自动展示 `.ut-empty` 居中提示（区分 `emptyText` 与 `emptyFilteredText`），并支持通过 `#empty="{ filtered }"` 插槽完全自定义空态视图。
+- **完整国际化 (`locale`)**：内置导出 `ZH_CN_LOCALE` 与 `EN_US_LOCALE`，覆盖空状态、加载提示、表头排序/筛选弹窗、查找替换条、状态栏统计及全屏退出按钮全部文案，支持初始化传入 `locale`、响应式 `:locale` 或调用 `tableApi.setLocale(...)` 动态切换。
+<!-- /framework -->
+
+<!-- framework:native -->
+- **空状态占位**：当原始数据为空或筛选后无匹配行时，表体自动展示 `.ut-empty` 居中提示（区分 `emptyText` 与 `emptyFilteredText`），并支持通过 `emptyRenderer` 完全自定义空态视图。
 - **完整国际化 (`locale`)**：内置导出 `ZH_CN_LOCALE` 与 `EN_US_LOCALE`，覆盖空状态、加载提示、表头排序/筛选弹窗、查找替换条、状态栏统计及全屏退出按钮全部文案，支持初始化传入 `locale` 或运行时调用 `grid.setLocale(...)` 动态切换。
+<!-- /framework -->
 - **全局共用的错误提示气泡**：全表共用一个错误气泡节点，悬停或聚焦报错单元格时即时弹出提示、滚动页面自动隐藏，同时适配浅色/暗黑主题。
 
 ## 5. 整页粘性表头与吸底横向滚动条 (`stickyHeader` + `OverlayScrollbar`)

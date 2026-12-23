@@ -18,7 +18,7 @@ import {
   API_RAW_MARKDOWN,
   searchApiEntries,
   type ApiEntry,
-  type ApiFramework,
+  type ApiFrameworkFilter,
   type ApiKind,
 } from "./apiCatalog";
 import { findFeaturePageForApi } from "./docCatalog";
@@ -48,6 +48,10 @@ export const ApiExplorer = defineComponent({
       type: String as PropType<GridTheme>,
       default: "light",
     },
+    framework: {
+      type: String as PropType<"vue" | "native">,
+      default: "vue",
+    },
     entries: {
       type: Array as PropType<readonly ApiEntry[]>,
       default: () => [],
@@ -65,12 +69,34 @@ export const ApiExplorer = defineComponent({
   setup(props, { emit }) {
     const query = ref("");
     const activeKind = ref<ApiKind | "all">("all");
-    const activeFramework = ref<ApiFramework | "all">("all");
+    /** 全量 API 视图下的端过滤范围：current = 当前端可用（通用+当前端专属），only = 仅当前端专属，all = 两端全部 */
+    const scopeMode = ref<"current" | "only" | "all">("current");
     const expandedCount = ref(0);
     const copiedId = ref<string>("");
     const activeHighlightKey = ref<string>("");
     const viewRawMarkdown = ref(false);
     const tableRef = shallowRef<UTableExposed<Record<string, unknown>> | null>(null);
+
+    const effectiveFrameworkFilter = computed<ApiFrameworkFilter>(() => {
+      if (scopeMode.value === "all") return "all";
+      if (scopeMode.value === "only") return props.framework;
+      return props.framework === "vue" ? "vue-compat" : "native-compat";
+    });
+
+    const visibleKindTabs = computed(() =>
+      props.framework === "native" && scopeMode.value !== "all"
+        ? API_KIND_TABS.filter((tab) => tab.id !== "vue")
+        : API_KIND_TABS,
+    );
+
+    watch(
+      () => [props.framework, scopeMode.value] as const,
+      ([fw, mode]) => {
+        if (fw === "native" && mode !== "all" && activeKind.value === "vue") {
+          activeKind.value = "all";
+        }
+      },
+    );
 
     const copyApiName = (id: string, text: string) => {
       if (navigator.clipboard) {
@@ -95,7 +121,7 @@ export const ApiExplorer = defineComponent({
             Boolean(entry.children?.some((c) => c.name.toLowerCase().includes(kw))),
         );
       }
-      return searchApiEntries(query.value, activeKind.value, activeFramework.value);
+      return searchApiEntries(query.value, activeKind.value, effectiveFrameworkFilter.value);
     });
 
     const expandableEntries = computed(() =>
@@ -121,14 +147,19 @@ export const ApiExplorer = defineComponent({
     const tabCounts = computed<Record<string, number>>(() => {
       const kw = query.value.trim();
       const map: Record<string, number> = {};
-      for (const tab of API_KIND_TABS) {
-        map[tab.id] = searchApiEntries(kw, tab.id, activeFramework.value).length;
+      for (const tab of visibleKindTabs.value) {
+        map[tab.id] = searchApiEntries(kw, tab.id, effectiveFrameworkFilter.value).length;
       }
       return map;
     });
 
     const rawMarkdownHtml = computed(() =>
-      viewRawMarkdown.value ? renderMarkdown(API_RAW_MARKDOWN, { omitH1: true }).html : "",
+      viewRawMarkdown.value
+        ? renderMarkdown(API_RAW_MARKDOWN, {
+            omitH1: true,
+            framework: scopeMode.value === "all" ? undefined : props.framework,
+          }).html
+        : "",
     );
 
     const tableRows = computed<ApiTableRow[]>(() => {
@@ -243,7 +274,7 @@ export const ApiExplorer = defineComponent({
         if (props.mode !== "full" || !target) return;
         viewRawMarkdown.value = false;
         activeKind.value = "all";
-        activeFramework.value = "all";
+        scopeMode.value = "current";
         query.value = "";
         const clean = target.replace(/^#/, "").trim().toLowerCase();
         activeHighlightKey.value = clean;
@@ -266,24 +297,42 @@ export const ApiExplorer = defineComponent({
             default: ({ row }) => {
               const r = row as unknown as ApiTableRow;
               const entry = r.entry;
-              const primaryToken = entry.aliases[0] ?? entry.name;
+              const nameParts = entry.name
+                .split(/\s*\/\s*/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+              const tokens =
+                nameParts.length > 1
+                  ? nameParts.map((label, idx) => ({
+                      label,
+                      copyText: entry.aliases[idx] ?? label.replace(/\([^)]*\)/g, "").trim(),
+                      key: `${entry.id}:${idx}`,
+                    }))
+                  : [
+                      {
+                        label: entry.name,
+                        copyText: entry.aliases[0] ?? entry.name,
+                        key: entry.id,
+                      },
+                    ];
+
               return h("div", { class: "api-name-cell" }, [
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    class: "api-name-code",
-                    title: `点击复制 ${primaryToken}`,
-                    onClick: (e: MouseEvent) => {
-                      e.stopPropagation();
-                      copyApiName(entry.id, primaryToken);
+                ...tokens.map((tok) =>
+                  h(
+                    "button",
+                    {
+                      key: tok.key,
+                      type: "button",
+                      class: "api-name-code",
+                      title: `点击复制 ${tok.copyText}`,
+                      onClick: (e: MouseEvent) => {
+                        e.stopPropagation();
+                        copyApiName(tok.key, tok.copyText);
+                      },
                     },
-                  },
-                  entry.name,
+                    copiedId.value === tok.key ? `${tok.label} ✓` : tok.label,
+                  ),
                 ),
-                copiedId.value === entry.id
-                  ? h("span", { class: "api-copied-tag" }, "已复制")
-                  : null,
                 r.hasChildren
                   ? h(
                       "span",
@@ -507,18 +556,30 @@ export const ApiExplorer = defineComponent({
               h(
                 "div",
                 { class: "api-fw-group" },
-                (["all", "both", "vue", "native"] as const).map((fw) =>
+                (
+                  [
+                    {
+                      id: "current",
+                      label: props.framework === "vue" ? "Vue 3 适用" : "原生 TS 适用",
+                    },
+                    {
+                      id: "only",
+                      label: props.framework === "vue" ? "仅 Vue 专属" : "仅原生专属",
+                    },
+                    { id: "all", label: "两端全部" },
+                  ] as const
+                ).map((item) =>
                   h(
                     "button",
                     {
-                      key: fw,
+                      key: item.id,
                       type: "button",
-                      class: `api-fw-pill${activeFramework.value === fw ? " is-active" : ""}`,
+                      class: `api-fw-pill${scopeMode.value === item.id ? " is-active" : ""}`,
                       onClick: () => {
-                        activeFramework.value = fw;
+                        scopeMode.value = item.id;
                       },
                     },
-                    fw === "all" ? "全部端" : API_FRAMEWORK_LABELS[fw],
+                    item.label,
                   ),
                 ),
               ),
@@ -552,7 +613,7 @@ export const ApiExplorer = defineComponent({
             ? h(
                 "div",
                 { class: "api-kind-tabs" },
-                API_KIND_TABS.map((tab) =>
+                visibleKindTabs.value.map((tab) =>
                   h(
                     "button",
                     {

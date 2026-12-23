@@ -4,9 +4,36 @@
 
 支持嵌套 `children` 树状结构展平虚拟化，折叠/展开仅局部重组展平索引，依然享受双向虚拟滚动，同时支持多选父子联动（`cascadeSelection`）与节点跨级拖拽放置。
 
+<!-- framework:vue -->
 ```ts
-{
+const [Table, tableApi] = useTable<OrgRow>({
+  rowKey: "id",
+  showCheckbox: true,
+  showDrag: true,
+  columns: [{ field: "orgName", title: "组织/成员", width: 220 }],
+  data: treeData,
+  tree: {
+    childrenField: "children",
+    treeColId: "orgName",
+    indentSize: 18,
+    defaultExpandAll: false,
+    defaultExpandedKeys: ["root-1"],
+    cascadeSelection: true,
+    hasChildren: (row) => Boolean(row.hasChild || row.children?.length),
+  },
+  rowDrag: {
+    allowTreeDrop: true,
+    canDrop: ({ position }) => position !== "inside" || true,
+  },
+});
+```
+<!-- /framework -->
+
+<!-- framework:native -->
+```ts
+createGrid(container, {
   columns: [
+    { type: "drag", title: "", fixed: "left" },
     { type: "checkbox", title: "", width: 42, fixed: "left" },
     { field: "orgName", title: "组织/成员", width: 220 },
   ],
@@ -21,13 +48,13 @@
     cascadeSelection: true,
     hasChildren: (row) => Boolean(row.hasChild || row.children?.length),
   },
-  // 配合 `{ type: "drag", title: "", fixed: "left" }` 列支持节点跨级拖入
   rowDrag: {
     allowTreeDrop: true,
     canDrop: ({ position }) => position !== "inside" || true,
   },
-}
+});
 ```
+<!-- /framework -->
 
 - 常用 API：`toggleTreeNode(rowKey, expanded?)`、`expandAllTreeNodes()`、`collapseAllTreeNodes()`、`getExpandedTreeKeys()`
 - 事件监听：`tree-expand-change`
@@ -55,8 +82,35 @@ grouping: {
 
 展开行在虚拟列表层中作为独立通道插入，默认采用自适应高度，展开/收起原地向下方顺延，不影响目标数据行自身位置与固定列高度隔离。
 
+<!-- framework:vue -->
+```vue
+<script setup lang="ts">
+const [Table, tableApi] = useTable<PersonRow>({
+  rowKey: "id",
+  showExpand: true,
+  columns,
+  data,
+  expandable: {
+    height: "auto",
+    accordion: false,
+    rowExpandable: (row) => !row.archived,
+  },
+});
+</script>
+
+<template>
+  <Table>
+    <template #expand="{ row }">
+      <div style="padding: 8px 16px;">档案详情：{{ row.fullName }}（{{ row.bio }}）</div>
+    </template>
+  </Table>
+</template>
+```
+<!-- /framework -->
+
+<!-- framework:native -->
 ```ts
-{
+createGrid(container, {
   columns: [
     { type: "expand", title: "详情", width: 52, fixed: "left" },
     // ...
@@ -71,11 +125,11 @@ grouping: {
       },
     },
   },
-}
+});
 ```
+<!-- /framework -->
 
 - 常用 API：`toggleRowExpand(rowKey, expanded?)`、`expandAllRows()`、`collapseAllRows()`、`getExpandedRowKeys()`
-- Vue 3 中只需使用 `#expand-content="{ row }"` 模板插槽即可自动挂载。
 
 ## 4. 左/中/右三区各自独立的合并单元格 (`spanMethod`)
 

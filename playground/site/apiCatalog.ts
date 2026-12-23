@@ -3,6 +3,7 @@ import { isTableSeparator, splitTableRow } from "./markdownRenderer";
 
 export type ApiKind = "props" | "column" | "vue" | "events" | "methods" | "types";
 export type ApiFramework = "both" | "vue" | "native";
+export type ApiFrameworkFilter = ApiFramework | "all" | "vue-compat" | "native-compat";
 
 export interface ApiEntry {
   id: string;
@@ -72,20 +73,54 @@ function inferFramework(
   sectionTitle: string,
   name: string,
   description: string,
+  parentType?: string,
 ): ApiFramework {
   if (kind === "vue" || sectionTitle.includes("7.1")) return "vue";
   if (
+    parentType === "CustomMountAdapter" ||
     name === "emptyRenderer" ||
     name === "cellRenderer" ||
     name === "headerRenderer" ||
     name === "tooltipRenderer" ||
     name === "renderer" ||
-    description.includes("原生专用")
+    name === "createGrid" ||
+    name === "getGrid" ||
+    description.includes("原生专用") ||
+    description.includes("仅原生")
   ) {
     return "native";
   }
-  if (description.includes("仅 Vue")) return "vue";
+  if (
+    name === "slots" ||
+    name === "showCheckbox" ||
+    name === "showRadio" ||
+    name === "showSeq" ||
+    name === "showExpand" ||
+    name === "showDrag" ||
+    name === "showAction" ||
+    name === "showErrorTooltip" ||
+    name === "setShowErrorTooltip" ||
+    description.includes("仅 Vue") ||
+    description.includes("Vue 专属")
+  ) {
+    return "vue";
+  }
   return "both";
+}
+
+/**
+ * 判断某条 API 是否匹配指定的框架过滤模式
+ * @param entryFramework API 自身所属端（both / vue / native）
+ * @param filter 过滤模式（vue-compat 表示 Vue 适用即 both+vue，native-compat 表示原生适用即 both+native）
+ */
+export function matchesApiFramework(
+  entryFramework: ApiFramework,
+  filter: ApiFrameworkFilter,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "vue-compat") return entryFramework === "both" || entryFramework === "vue";
+  if (filter === "native-compat") return entryFramework === "both" || entryFramework === "native";
+  return entryFramework === filter;
 }
 
 function detectKind(h2: string, h3: string, tableIdxInH2: number): ApiKind {
@@ -205,7 +240,13 @@ function parseMarkdownApiCatalog(md: string): {
           aliases: aliases.length > 0 ? aliases : [displayName],
           kind: meta.kind,
           categoryLabel: meta.categoryLabel,
-          framework: inferFramework(meta.kind, currentH3 || currentH2, primaryName, descStr),
+          framework: inferFramework(
+            meta.kind,
+            currentH3 || currentH2,
+            primaryName,
+            descStr,
+            meta.parentType,
+          ),
           type: typeStr || "—",
           required: requiredStr || "否",
           defaultValue: defaultStr || "—",
@@ -255,21 +296,33 @@ export const ALL_API_ENTRIES: readonly ApiEntry[] = PARSED.entries;
 export const API_SUB_CONFIG_MAP: ReadonlyMap<string, readonly ApiEntry[]> = PARSED.subConfigMap;
 export const API_RAW_MARKDOWN: string = apiReferenceMd;
 
-/** 依据规范名称列表查找匹配的 API 条目（支持分组斜杠项，如 rowKey / showCheckbox） */
-export function findApiEntries(names: readonly string[]): ApiEntry[] {
+/** 依据规范名称列表查找匹配的 API 条目（支持按目标框架过滤不兼容条目与子配置） */
+export function findApiEntries(
+  names: readonly string[],
+  framework?: "vue" | "native",
+): ApiEntry[] {
   const seen = new Set<string>();
   const result: ApiEntry[] = [];
+  const fwFilter: ApiFrameworkFilter =
+    framework === "vue" ? "vue-compat" : framework === "native" ? "native-compat" : "all";
 
   for (const rawTarget of names) {
     const target = rawTarget.trim().toLowerCase();
     for (const entry of ALL_API_ENTRIES) {
       if (seen.has(entry.id)) continue;
+      if (!matchesApiFramework(entry.framework, fwFilter)) continue;
       const hitAlias = entry.aliases.some((a) => a.toLowerCase() === target);
       const hitParent = entry.parentType?.toLowerCase() === target;
       const hitName = entry.name.toLowerCase() === target;
       if (hitAlias || hitParent || hitName) {
         seen.add(entry.id);
-        result.push(entry);
+        const filteredChildren =
+          entry.children && fwFilter !== "all"
+            ? entry.children.filter((c) => matchesApiFramework(c.framework, fwFilter))
+            : entry.children;
+        result.push(
+          filteredChildren !== entry.children ? { ...entry, children: filteredChildren } : entry,
+        );
       }
     }
   }
@@ -280,29 +333,36 @@ export function findApiEntries(names: readonly string[]): ApiEntry[] {
 export function searchApiEntries(
   query: string,
   kindFilter: ApiKind | "all" = "all",
-  frameworkFilter: ApiFramework | "all" = "all",
+  frameworkFilter: ApiFrameworkFilter = "all",
 ): ApiEntry[] {
   const kw = query.trim().toLowerCase();
   const out: ApiEntry[] = [];
 
   for (const entry of ALL_API_ENTRIES) {
     if (kindFilter !== "all" && entry.kind !== kindFilter) continue;
-    if (frameworkFilter !== "all" && entry.framework !== frameworkFilter) continue;
+    if (!matchesApiFramework(entry.framework, frameworkFilter)) continue;
+
+    const visibleChildren =
+      entry.children && frameworkFilter !== "all"
+        ? entry.children.filter((c) => matchesApiFramework(c.framework, frameworkFilter))
+        : entry.children;
+    const effectiveEntry =
+      visibleChildren !== entry.children ? { ...entry, children: visibleChildren } : entry;
 
     if (!kw) {
-      out.push(entry);
+      out.push(effectiveEntry);
       continue;
     }
 
     const selfMatched =
-      entry.name.toLowerCase().includes(kw) ||
-      entry.type.toLowerCase().includes(kw) ||
-      entry.description.toLowerCase().includes(kw) ||
-      entry.categoryLabel.toLowerCase().includes(kw) ||
-      entry.aliases.some((a) => a.toLowerCase().includes(kw));
+      effectiveEntry.name.toLowerCase().includes(kw) ||
+      effectiveEntry.type.toLowerCase().includes(kw) ||
+      effectiveEntry.description.toLowerCase().includes(kw) ||
+      effectiveEntry.categoryLabel.toLowerCase().includes(kw) ||
+      effectiveEntry.aliases.some((a) => a.toLowerCase().includes(kw));
 
-    const matchedChildren = entry.children
-      ? entry.children
+    const matchedChildren = effectiveEntry.children
+      ? effectiveEntry.children
           .filter(
             (c) =>
               c.name.toLowerCase().includes(kw) ||
@@ -314,7 +374,9 @@ export function searchApiEntries(
 
     if (selfMatched || matchedChildren.length > 0) {
       out.push(
-        matchedChildren.length > 0 ? { ...entry, matchedChildNames: matchedChildren } : entry,
+        matchedChildren.length > 0
+          ? { ...effectiveEntry, matchedChildNames: matchedChildren }
+          : effectiveEntry,
       );
     }
   }
