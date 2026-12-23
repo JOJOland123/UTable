@@ -268,6 +268,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   // 缓存的容器几何尺寸（仅在初始化和 ResizeObserver 中更新，滚动热路径零 DOM 几何读取）
   let viewportWidth = 0;
+  let viewportTopOffset = 0;
   let viewportHeight = 0;
   let headerHeight = 42;
   let pinnedTopHeight = 0;
@@ -1642,7 +1643,6 @@ export function createGrid<Row = Record<string, unknown>>(
         ? Math.max(pinnedBottomHeight + bottomBarsH + 3, bottomStickyInset + 3)
         : Math.max(pinnedBottomHeight + bottomBarsH + 3, xBottomOffset + (hasX ? 16 : 3));
 
-    const viewportTopOffset = viewportEl.offsetTop;
     scrollbarY.update({
       scrollOffset: virtualScrollTop,
       contentSize: virtualHeight,
@@ -2213,6 +2213,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const syncViewportMetrics = (): boolean => {
     const nextWidth = viewportEl.clientWidth || rootEl.clientWidth;
+    const nextViewportTop = viewportEl.offsetTop;
     const nextHeader = showHeaderEnabled ? (headerEl.offsetHeight || headerHeight) : 0;
     const nextPinnedTop = pinnedRowRenderer.getTopHeight();
     const nextPinnedBottom = pinnedRowRenderer.getBottomHeight();
@@ -2226,6 +2227,10 @@ export function createGrid<Row = Record<string, unknown>>(
         : viewportEl.clientHeight || rootEl.clientHeight;
 
     let changed = false;
+    if (nextViewportTop !== viewportTopOffset) {
+      viewportTopOffset = nextViewportTop;
+      changed = true;
+    }
     if (nextWidth > 0 && nextWidth !== viewportWidth) {
       viewportWidth = nextWidth;
       rootEl.style.setProperty("--ut-viewport-w", `${nextWidth}px`);
@@ -2877,6 +2882,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   // 初始化尺寸缓存、列模型、树形展平索引、行高树并执行首屏渲染（零首屏回流）
   viewportWidth = viewportEl.clientWidth || rootEl.clientWidth || 1000;
+  viewportTopOffset = viewportEl.offsetTop;
   renderPaginationBar();
   viewportHeight =
     viewportEl.clientHeight ||
