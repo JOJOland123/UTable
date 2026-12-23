@@ -76,11 +76,12 @@
 }
 
 .ut-selector-slot {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+  display: block;
   min-width: 0;
   flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ut-selector-hit {
@@ -316,23 +317,6 @@
   text-align: right;
 }
 
-.ut-cell.ut-cell--wrap > .ut-cell-content {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  word-break: break-word;
-}
-
-.ut-cell.ut-cell--clamp > .ut-cell-content {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--ut-line-clamp, 2);
-  line-clamp: var(--ut-line-clamp, 2);
-  white-space: normal;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-}
-
 /* Excel 风格单元格框选矩形区与复制脉冲动画 */
 .ut-root.is-range-dragging {
   user-select: none;
@@ -526,11 +510,7 @@
   text-overflow: clip;
 }
 
-.ut-cell--clamp .ut-cell-content {
-  white-space: normal;
-  word-break: break-word;
-}
-
+.ut-cell--clamp .ut-cell-content,
 .ut-cell--clamp .ut-cell-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;

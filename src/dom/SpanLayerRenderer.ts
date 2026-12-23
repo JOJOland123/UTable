@@ -24,6 +24,7 @@ interface SpanSlot<Row> {
   lastAriaColIndex: string;
   mountedKey: string | null;
   mountedAdapter: CustomMountAdapter<CellRenderParams<Row>> | null;
+  mountedContainer: HTMLElement | null;
   visible: boolean;
   boundRowStart: number;
   boundRowEnd: number;
@@ -113,6 +114,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       lastAriaColIndex: "",
       mountedKey: null,
       mountedAdapter: null,
+      mountedContainer: null,
       visible: true,
       boundRowStart: -1,
       boundRowEnd: -1,
@@ -126,8 +128,9 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
 
   private unmountSlot(slot: SpanSlot<Row>): void {
     if (slot.mountedAdapter) {
-      slot.mountedAdapter.unmount?.(slot.el);
+      slot.mountedAdapter.unmount?.(slot.mountedContainer ?? slot.el);
       slot.mountedAdapter = null;
+      slot.mountedContainer = null;
       slot.mountedKey = null;
       slot.el.textContent = "";
       slot.textEl = null;
@@ -476,7 +479,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
         cls += " ut-cell--wrap";
       } else if (clampLines > 1) {
         cls += " ut-cell--clamp";
-      } else if (useBlockEllipsis && !col.def.cellRenderer) {
+      } else if (useBlockEllipsis) {
         cls += " ut-cell--text";
       }
       if (slot.lastBaseClassName !== cls) {
@@ -516,6 +519,18 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       const rawVal = col.def.field ? getValueByPath(row, col.def.field) : undefined;
       const renderer = col.def.cellRenderer;
       if (renderer) {
+        const useLegacyHost = !useBlockEllipsis && overflowSpec.mode !== "none";
+        let mountTarget: HTMLElement = slot.el;
+        if (useLegacyHost) {
+          let host = slot.el.firstElementChild as HTMLElement | null;
+          if (!host || !host.classList.contains("ut-cell-content")) {
+            this.unmountSlot(slot);
+            host = document.createElement("div");
+            host.className = "ut-cell-content";
+            slot.el.appendChild(host);
+          }
+          mountTarget = host;
+        }
         const nextKey = `${String(rowKey)}:${col.colId}`;
         const cellParams: CellRenderParams<Row> = {
           row,
@@ -532,15 +547,20 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
         };
         const canReuse =
           slot.mountedAdapter === renderer &&
+          slot.mountedContainer === mountTarget &&
           (slot.mountedKey === nextKey || Boolean(renderer.reuseOnRecycle && renderer.update));
         if (canReuse) {
           slot.mountedKey = nextKey;
-          renderer.update?.(slot.el, cellParams);
+          renderer.update?.(mountTarget, cellParams);
         } else {
           this.unmountSlot(slot);
+          if (useLegacyHost && mountTarget.parentElement !== slot.el) {
+            slot.el.appendChild(mountTarget);
+          }
           slot.mountedKey = nextKey;
           slot.mountedAdapter = renderer;
-          renderer.mount(slot.el, cellParams);
+          slot.mountedContainer = mountTarget;
+          renderer.mount(mountTarget, cellParams);
         }
       } else {
         this.unmountSlot(slot);
