@@ -110,8 +110,11 @@ export class OverlayScrollbar {
   update(metrics: ScrollbarMetrics): void {
     if (this.destroyed || this.dragging) return;
 
+    const hostSize = metrics.trackSize ?? metrics.viewportSize;
+    const availableTrack = hostSize - metrics.insetStart - metrics.insetEnd;
     const maxScroll = Math.max(0, metrics.contentSize - metrics.viewportSize);
-    const shouldShow = maxScroll > 1 && metrics.viewportSize > 0;
+    const shouldShow =
+      maxScroll > 1 && metrics.viewportSize > 0 && availableTrack >= this.minThumbSize;
     if (!shouldShow) {
       this.lastMaxScroll = 0;
       if (this.visible) {
@@ -128,11 +131,7 @@ export class OverlayScrollbar {
       this.trackEl.classList.remove("is-hidden");
     }
 
-    const hostSize = metrics.trackSize ?? metrics.viewportSize;
-    const trackLength = Math.max(
-      this.minThumbSize,
-      hostSize - metrics.insetStart - metrics.insetEnd,
-    );
+    const trackLength = availableTrack;
     const thumbSize = Math.min(
       trackLength,
       Math.max(

@@ -1642,13 +1642,15 @@ export function createGrid<Row = Record<string, unknown>>(
         ? Math.max(pinnedBottomHeight + bottomBarsH + 3, bottomStickyInset + 3)
         : Math.max(pinnedBottomHeight + bottomBarsH + 3, xBottomOffset + (hasX ? 16 : 3));
 
+    const viewportTopOffset = viewportEl.offsetTop;
     scrollbarY.update({
       scrollOffset: virtualScrollTop,
       contentSize: virtualHeight,
       viewportSize: autoHeightMode ? virtualHeight : bodyViewportHeight,
-      insetStart: yStart + (scrollbarXPosition === "top" && hasX ? 14 : 3) + stickyTopOffset,
+      insetStart:
+        viewportTopOffset + yStart + (scrollbarXPosition === "top" && hasX ? 14 : 3) + stickyTopOffset,
       insetEnd: yInsetEnd,
-      trackSize: yStart + bodyViewportHeight + pinnedBottomHeight + bottomBarsH,
+      trackSize: viewportTopOffset + yStart + bodyViewportHeight + pinnedBottomHeight + bottomBarsH,
     });
 
     scrollbarX.update({
