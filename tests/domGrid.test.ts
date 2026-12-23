@@ -2008,4 +2008,45 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
 
     grid.destroy();
   });
+
+  it("anchors scroll position and preserves unchanged row heights across setData() insertions", () => {
+    const container = createContainer();
+    const initialRows = Array.from({ length: 40 }, (_, i) => ({
+      id: i + 1,
+      name: `Row-${i + 1}`,
+    }));
+    const grid = createGrid<{ id: number; name: string }>(container, {
+      columns: [{ field: "name", title: "名称", width: 200 }],
+      data: initialRows,
+      rowKey: "id",
+      rowHeight: 40,
+      height: 240,
+    });
+    activeGrids.push(grid);
+
+    // Scroll down to row 15 (scrollTop = 560 -> row index 14 at top)
+    grid.setScrollPosition({ scrollTop: 560 });
+    expect(grid.getScrollPosition().scrollTop).toBe(560);
+
+    // Prepend 3 new rows above the current viewport via setData() while keeping existing row references
+    const prepended = [
+      { id: 1001, name: "New-1" },
+      { id: 1002, name: "New-2" },
+      { id: 1003, name: "New-3" },
+    ];
+    grid.setData([...prepended, ...initialRows]);
+
+    // Scroll position should shift by +120px (3 * 40px) so row 15 stays anchored at the exact same viewport Y
+    expect(grid.getScrollPosition().scrollTop).toBe(680);
+
+    // Replacing with a completely disjoint dataset must not anchor to a missing key
+    const freshRows = Array.from({ length: 5 }, (_, i) => ({
+      id: 2000 + i,
+      name: `Fresh-${i}`,
+    }));
+    grid.setData(freshRows);
+    expect(grid.getScrollPosition().scrollTop).toBe(0);
+
+    grid.destroy();
+  });
 });

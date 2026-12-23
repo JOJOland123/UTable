@@ -2932,6 +2932,37 @@ export function createGrid<Row = Record<string, unknown>>(
     setData(nextRows: Row[]) {
       const prevRowsForSelection = treeModel.isActive() ? lastTreeAllNodes : sourceRows;
       focusExpandController.close();
+
+      // 仅淘汰已删除或行对象引用已变更的实测行高，保留未变更行的行高缓存以防视口跳动
+      if (measuredHeightByKey.size > 0) {
+        const survivingKeys = new Set<RowKey>();
+        for (let i = 0; i < nextRows.length; i++) {
+          const nextRow = nextRows[i]!;
+          const key = getRowKey(nextRow, i);
+          if (!measuredHeightByKey.has(key)) continue;
+          const prevIdx = sourceIndexMap.get(key);
+          if (prevIdx !== undefined && sourceRows[prevIdx] === nextRow) {
+            survivingKeys.add(key);
+          }
+        }
+        for (const key of measuredHeightByKey.keys()) {
+          if (!survivingKeys.has(key)) {
+            measuredHeightByKey.delete(key);
+          }
+        }
+      }
+
+      // 若当前处于滚动状态且首个可视锚点行在新数据中仍存在，重建后保持该行视口位置不跳动
+      let anchorKey: RowKey | null = null;
+      let anchorLocalY = 0;
+      if (!isAutoHeightMode() && virtualScrollTop > 0) {
+        const anchorItem = getDataAtRenderIndex(lastAnchorRowIndex);
+        if (anchorItem) {
+          anchorKey = getRowKey(anchorItem.row, anchorItem.dataIndex);
+          anchorLocalY = virtualEngine.getRowLocalY(lastAnchorRowIndex, virtualScrollTop);
+        }
+      }
+
       sourceRows = [...nextRows];
       insertedKeys.clear();
       updatedRowMap.clear();
@@ -2941,7 +2972,6 @@ export function createGrid<Row = Record<string, unknown>>(
       validationModel.clear();
       expandedRowKeys.clear();
       manualRowHeightKeys.clear();
-      measuredHeightByKey.clear();
       historyModel.clear();
       if (undoRedoEnabled) emitHistoryChange();
       if (searchEnabled) {
@@ -2958,6 +2988,16 @@ export function createGrid<Row = Record<string, unknown>>(
       initDefaultExpandedRows();
       if (expandedRowKeys.size > 0) {
         rebuildBodyEntries(false);
+      }
+      if (anchorKey !== null) {
+        const afterIdx = rowIndexMap.get(anchorKey);
+        if (afterIdx !== undefined) {
+          virtualScrollTop = clamp(
+            virtualEngine.getRowTop(afterIdx) - anchorLocalY,
+            0,
+            getMaxScrollTop(),
+          );
+        }
       }
       renderSync();
       refreshStatusBar();

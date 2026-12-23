@@ -4,10 +4,13 @@ import {
   h,
   nextTick,
   ref,
+  shallowRef,
   watch,
   type PropType,
   type VNode,
 } from "vue";
+import type { GridTheme } from "../../src";
+import { UTable, type UTableExposed, type VueColumnDef } from "../../src/vue";
 import {
   ALL_API_ENTRIES,
   API_FRAMEWORK_LABELS,
@@ -21,12 +24,29 @@ import {
 import { findFeaturePageForApi } from "./docCatalog";
 import { renderInline, renderMarkdown } from "./markdownRenderer";
 
+interface ApiTableRow {
+  rowKey: string;
+  entry: ApiEntry;
+  isChild: boolean;
+  hasChildren: boolean;
+  demoPageId: string | null;
+  name: string;
+  type: string;
+  defaultValue: string;
+  description: string;
+  children?: ApiTableRow[];
+}
+
 export const ApiExplorer = defineComponent({
   name: "ApiExplorer",
   props: {
     mode: {
       type: String as PropType<"full" | "scoped">,
       default: "full",
+    },
+    theme: {
+      type: String as PropType<GridTheme>,
+      default: "light",
     },
     entries: {
       type: Array as PropType<readonly ApiEntry[]>,
@@ -46,10 +66,11 @@ export const ApiExplorer = defineComponent({
     const query = ref("");
     const activeKind = ref<ApiKind | "all">("all");
     const activeFramework = ref<ApiFramework | "all">("all");
-    const expandedIds = ref<Set<string>>(new Set());
+    const expandedCount = ref(0);
     const copiedId = ref<string>("");
     const activeHighlightKey = ref<string>("");
     const viewRawMarkdown = ref(false);
+    const tableRef = shallowRef<UTableExposed<Record<string, unknown>> | null>(null);
 
     const copyApiName = (id: string, text: string) => {
       if (navigator.clipboard) {
@@ -60,36 +81,6 @@ export const ApiExplorer = defineComponent({
           }, 1200);
         });
       }
-    };
-
-    const toggleExpand = (id: string) => {
-      const next = new Set(expandedIds.value);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      expandedIds.value = next;
-    };
-
-    const expandableEntries = computed(() =>
-      filteredEntries.value.filter((entry) => Boolean(entry.children && entry.children.length > 0)),
-    );
-
-    const allSubConfigsExpanded = computed(
-      () =>
-        expandableEntries.value.length > 0 &&
-        expandableEntries.value.every((entry) => expandedIds.value.has(entry.id)),
-    );
-
-    const toggleAllSubConfigs = () => {
-      const next = new Set(expandedIds.value);
-      if (allSubConfigsExpanded.value) {
-        for (const entry of expandableEntries.value) next.delete(entry.id);
-      } else {
-        for (const entry of expandableEntries.value) next.add(entry.id);
-      }
-      expandedIds.value = next;
     };
 
     const filteredEntries = computed<readonly ApiEntry[]>(() => {
@@ -107,6 +98,26 @@ export const ApiExplorer = defineComponent({
       return searchApiEntries(query.value, activeKind.value, activeFramework.value);
     });
 
+    const expandableEntries = computed(() =>
+      filteredEntries.value.filter((entry) => Boolean(entry.children && entry.children.length > 0)),
+    );
+
+    const allSubConfigsExpanded = computed(
+      () =>
+        expandableEntries.value.length > 0 &&
+        expandedCount.value >= expandableEntries.value.length,
+    );
+
+    const toggleAllSubConfigs = () => {
+      const api = tableRef.value?.tableApi;
+      if (!api) return;
+      if (allSubConfigsExpanded.value) {
+        api.collapseAllTreeNodes();
+      } else {
+        api.expandAllTreeNodes();
+      }
+    };
+
     const tabCounts = computed<Record<string, number>>(() => {
       const kw = query.value.trim();
       const map: Record<string, number> = {};
@@ -120,16 +131,85 @@ export const ApiExplorer = defineComponent({
       viewRawMarkdown.value ? renderMarkdown(API_RAW_MARKDOWN, { omitH1: true }).html : "",
     );
 
-    const scrollAndHighlightToken = (tokenLower: string, scopeSelector: string) => {
-      void nextTick(() => {
-        const rows = Array.from(
-          document.querySelectorAll<HTMLElement>(`${scopeSelector} [data-api-tokens]`),
-        );
-        const matchedEl = rows.find((el) => {
-          const tokens = (el.dataset.apiTokens ?? "").split("|");
-          return tokens.some((t) => t.toLowerCase() === tokenLower);
+    const tableRows = computed<ApiTableRow[]>(() => {
+      const isFull = props.mode === "full";
+
+      const buildRow = (entry: ApiEntry, isChild: boolean, parentId?: string): ApiTableRow => {
+        const hasChildren = !isChild && Boolean(entry.children && entry.children.length > 0);
+        const demoPageId =
+          isFull && !isChild ? findFeaturePageForApi(entry.aliases, entry.parentType) : null;
+        return {
+          rowKey: parentId ? `${parentId}::${entry.id}` : entry.id,
+          entry,
+          isChild,
+          hasChildren,
+          demoPageId,
+          name: entry.name,
+          type: entry.type,
+          defaultValue: entry.defaultValue,
+          description: entry.description,
+          children: hasChildren
+            ? entry.children!.map((child) => buildRow(child, true, entry.id))
+            : undefined,
+        };
+      };
+
+      return filteredEntries.value.map((entry) => buildRow(entry, false));
+    });
+
+    // 搜索命中子配置时自动展开对应父节点，保持用户一眼可见匹配子项
+    watch(
+      () => filteredEntries.value,
+      (entries) => {
+        expandedCount.value = 0;
+        const autoKeys = entries
+          .filter((e) => Boolean(e.matchedChildNames && e.matchedChildNames.length > 0))
+          .map((e) => e.id);
+        if (autoKeys.length === 0) return;
+        void nextTick(() => {
+          const api = tableRef.value?.tableApi;
+          if (!api) return;
+          for (const key of autoKeys) {
+            api.toggleTreeNode(key, true);
+          }
         });
-        matchedEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+      },
+    );
+
+    const scrollAndHighlightToken = (tokenLower: string) => {
+      void nextTick(() => {
+        const api = tableRef.value?.tableApi;
+        if (!api) return;
+        let targetKey: string | null = null;
+        let parentKeyToExpand: string | null = null;
+
+        for (const row of tableRows.value) {
+          if (
+            row.entry.aliases.some((t) => t.toLowerCase() === tokenLower) ||
+            (row.entry.parentType ?? "").toLowerCase() === tokenLower
+          ) {
+            targetKey = row.rowKey;
+            break;
+          }
+          if (row.children) {
+            const matchedChild = row.children.find((child) =>
+              child.entry.aliases.some((t) => t.toLowerCase() === tokenLower),
+            );
+            if (matchedChild) {
+              parentKeyToExpand = row.rowKey;
+              targetKey = matchedChild.rowKey;
+              break;
+            }
+          }
+        }
+
+        if (parentKeyToExpand) {
+          api.toggleTreeNode(parentKeyToExpand, true);
+        }
+        api.refreshRows();
+        if (targetKey) {
+          api.getGrid()?.scrollToCell(targetKey);
+        }
       });
     };
 
@@ -152,11 +232,11 @@ export const ApiExplorer = defineComponent({
         query.value = "";
         const clean = target.replace(/^#/, "").trim().toLowerCase();
         activeHighlightKey.value = clean;
-        scrollAndHighlightToken(clean, ".scoped-api-card");
+        scrollAndHighlightToken(clean);
       },
     );
 
-    // 外部定位指定 API（如从 Ctrl+K 或功能页跳入）时自动展开并高亮滚动到目标行
+    // 外部定位指定 API（如从 Ctrl+K 或功能页跳入）时自动高亮并滚动到目标行
     watch(
       () => props.highlightApi,
       (target) => {
@@ -167,140 +247,192 @@ export const ApiExplorer = defineComponent({
         query.value = "";
         const clean = target.replace(/^#/, "").trim().toLowerCase();
         activeHighlightKey.value = clean;
-        scrollAndHighlightToken(clean, ".full-api-explorer");
+        scrollAndHighlightToken(clean);
       },
       { immediate: true },
     );
 
-    const renderEntryRow = (entry: ApiEntry, isChild: boolean, parentId?: string): VNode => {
-      const hasChildren = !isChild && Boolean(entry.children && entry.children.length > 0);
-      const autoExpanded = Boolean(entry.matchedChildNames && entry.matchedChildNames.length > 0);
-      const isExpanded = hasChildren && (expandedIds.value.has(entry.id) || autoExpanded);
-      const primaryToken = entry.aliases[0] ?? entry.name;
-      const tokensAttr = [...entry.aliases, entry.parentType ?? ""].filter(Boolean).join("|");
-      const isHighlighted =
-        Boolean(activeHighlightKey.value) &&
-        entry.aliases.some((a) => a.toLowerCase() === activeHighlightKey.value);
-      const demoPageId =
-        props.mode === "full" && !isChild
-          ? findFeaturePageForApi(entry.aliases, entry.parentType)
-          : null;
-
-      return h(
-        "tr",
+    const tableColumns = computed<VueColumnDef<Record<string, unknown>>[]>(() => {
+      const cols: VueColumnDef<Record<string, unknown>>[] = [
         {
-          key: parentId ? `${parentId}::${entry.id}` : entry.id,
-          "data-api-tokens": tokensAttr,
-          class: [
-            isChild ? "api-child-row" : "api-parent-row",
-            isHighlighted ? "is-api-highlighted" : "",
-          ],
+          field: "name",
+          title: "属性 / 方法 / 事件",
+          width: 270,
+          minWidth: 210,
+          fixed: "left",
+          resizable: true,
+          showOverflow: false,
+          slots: {
+            default: ({ row }) => {
+              const r = row as unknown as ApiTableRow;
+              const entry = r.entry;
+              const primaryToken = entry.aliases[0] ?? entry.name;
+              return h("div", { class: "api-name-cell" }, [
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "api-name-code",
+                    title: `点击复制 ${primaryToken}`,
+                    onClick: (e: MouseEvent) => {
+                      e.stopPropagation();
+                      copyApiName(entry.id, primaryToken);
+                    },
+                  },
+                  entry.name,
+                ),
+                copiedId.value === entry.id
+                  ? h("span", { class: "api-copied-tag" }, "已复制")
+                  : null,
+                r.hasChildren
+                  ? h(
+                      "span",
+                      {
+                        class: "api-sub-count",
+                        onClick: (e: MouseEvent) => {
+                          e.stopPropagation();
+                          tableRef.value?.tableApi.toggleTreeNode(r.rowKey);
+                        },
+                      },
+                      `${entry.children!.length} 项配置`,
+                    )
+                  : null,
+                entry.framework !== "both"
+                  ? h(
+                      "span",
+                      {
+                        class: `api-fw-tag ${entry.framework === "vue" ? "is-vue" : "is-native"}`,
+                      },
+                      entry.framework === "vue" ? "Vue" : "原生",
+                    )
+                  : null,
+              ]);
+            },
+          },
         },
-        [
-          h("td", { class: "api-col-name" }, [
-            h("div", { class: "api-name-cell" }, [
-              hasChildren
+        {
+          field: "type",
+          title: "类型",
+          width: 240,
+          minWidth: 160,
+          resizable: true,
+          showOverflow: false,
+          slots: {
+            default: ({ row }) => {
+              const r = row as unknown as ApiTableRow;
+              return h("code", { class: "api-type-code" }, r.entry.type);
+            },
+          },
+        },
+        {
+          field: "defaultValue",
+          title: "默认值",
+          width: 112,
+          minWidth: 90,
+          align: "center",
+          resizable: true,
+          showOverflow: false,
+          slots: {
+            default: ({ row }) => {
+              const r = row as unknown as ApiTableRow;
+              return h("span", { class: "api-default-pill" }, r.entry.defaultValue);
+            },
+          },
+        },
+        {
+          field: "description",
+          title: "说明",
+          minWidth: 280,
+          flex: 1,
+          resizable: true,
+          showOverflow: false,
+          slots: {
+            default: ({ row }) => {
+              const r = row as unknown as ApiTableRow;
+              return h("div", { class: "api-desc-cell" }, [
+                h("span", { innerHTML: renderInline(r.entry.rawDescription) }),
+                props.mode === "full" && !r.isChild
+                  ? h("span", { class: "api-cat-hint" }, ` · ${r.entry.categoryLabel}`)
+                  : null,
+              ]);
+            },
+          },
+        },
+      ];
+
+      if (props.mode === "full") {
+        cols.push({
+          field: "action",
+          title: "交互示例",
+          width: 96,
+          minWidth: 84,
+          align: "center",
+          fixed: "right",
+          showOverflow: false,
+          slots: {
+            default: ({ row }) => {
+              const r = row as unknown as ApiTableRow;
+              return r.demoPageId
                 ? h(
                     "button",
                     {
                       type: "button",
-                      class: "api-expand-btn",
-                      title: isExpanded ? "收起子配置" : "展开子配置",
-                      onClick: () => toggleExpand(entry.id),
-                    },
-                    isExpanded ? "▾" : "▸",
-                  )
-                : h("span", { class: isChild ? "api-child-indent" : "api-expand-spacer" }, isChild ? "└" : ""),
-              h(
-                "button",
-                {
-                  type: "button",
-                  class: "api-name-code",
-                  title: `点击复制 ${primaryToken}`,
-                  onClick: () => copyApiName(entry.id, primaryToken),
-                },
-                entry.name,
-              ),
-              copiedId.value === entry.id ? h("span", { class: "api-copied-tag" }, "已复制") : null,
-              hasChildren
-                ? h(
-                    "span",
-                    { class: "api-sub-count", onClick: () => toggleExpand(entry.id) },
-                    `${entry.children!.length} 项配置`,
-                  )
-                : null,
-              entry.framework !== "both"
-                ? h(
-                    "span",
-                    {
-                      class: `api-fw-tag ${entry.framework === "vue" ? "is-vue" : "is-native"}`,
-                    },
-                    entry.framework === "vue" ? "Vue" : "原生",
-                  )
-                : null,
-            ]),
-          ]),
-          h("td", { class: "api-col-type" }, [h("code", { class: "api-type-code" }, entry.type)]),
-          h("td", { class: "api-col-default" }, [
-            h("span", { class: "api-default-pill" }, entry.defaultValue),
-          ]),
-          h("td", { class: "api-col-desc" }, [
-            h("span", { innerHTML: renderInline(entry.rawDescription) }),
-            props.mode === "full" && !isChild
-              ? h("span", { class: "api-cat-hint" }, ` · ${entry.categoryLabel}`)
-              : null,
-          ]),
-          props.mode === "full"
-            ? h("td", { class: "api-col-action" }, [
-                demoPageId
-                  ? h(
-                      "button",
-                      {
-                        type: "button",
-                        class: "api-demo-link",
-                        onClick: () => emit("open-page", demoPageId),
+                      class: "api-demo-link",
+                      onClick: (e: MouseEvent) => {
+                        e.stopPropagation();
+                        emit("open-page", r.demoPageId);
                       },
-                      "示例 →",
-                    )
-                  : h("span", { class: "api-action-empty" }, "—"),
-              ])
-            : null,
-        ],
-      );
+                    },
+                    "示例 →",
+                  )
+                : h("span", { class: "api-action-empty" }, "—");
+            },
+          },
+        });
+      }
+
+      return cols;
+    });
+
+    const getApiRowClassName = (row: Record<string, unknown>): string => {
+      const r = row as unknown as ApiTableRow;
+      const cls: string[] = [r.isChild ? "api-child-row" : "api-parent-row"];
+      const hl = activeHighlightKey.value;
+      if (hl && r.entry.aliases.some((a) => a.toLowerCase() === hl)) {
+        cls.push("is-api-highlighted");
+      }
+      return cls.join(" ");
     };
 
-    const renderApiTable = (rows: readonly ApiEntry[]): VNode => {
-      if (rows.length === 0) {
-        return h("div", { class: "api-empty-state" }, "未匹配到符合条件的 API，请更换关键字或清空筛选");
-      }
-
-      const tbodyRows: VNode[] = [];
-      for (const entry of rows) {
-        tbodyRows.push(renderEntryRow(entry, false));
-        const hasChildren = Boolean(entry.children && entry.children.length > 0);
-        const autoExpanded = Boolean(entry.matchedChildNames && entry.matchedChildNames.length > 0);
-        if (hasChildren && (expandedIds.value.has(entry.id) || autoExpanded)) {
-          for (const child of entry.children!) {
-            tbodyRows.push(renderEntryRow(child, true, entry.id));
-          }
-        }
-      }
-
-      return h("div", { class: "api-table-wrap" }, [
-        h("table", { class: "api-table" }, [
-          h("thead", [
-            h("tr", [
-              h("th", { class: "api-col-name" }, "属性 / 方法 / 事件"),
-              h("th", { class: "api-col-type" }, "类型"),
-              h("th", { class: "api-col-default" }, "默认值"),
-              h("th", { class: "api-col-desc" }, "说明"),
-              props.mode === "full" ? h("th", { class: "api-col-action" }, "交互示例") : null,
-            ]),
-          ]),
-          h("tbody", tbodyRows),
-        ]),
+    const renderApiTable = (): VNode =>
+      h("div", { class: "api-utable-wrap" }, [
+        h(
+          UTable,
+          {
+            ref: tableRef,
+            rowKey: "rowKey",
+            rowHeight: "auto",
+            height: props.mode === "full" ? 620 : "auto",
+            theme: props.theme,
+            border: "inner",
+            tree: { childrenField: "children", treeColId: "name", indentSize: 18 },
+            columns: tableColumns.value,
+            data: tableRows.value as unknown as Record<string, unknown>[],
+            rowClassName: getApiRowClassName,
+            onTreeExpandChange: (payload: { expandedKeys: unknown[] }) => {
+              expandedCount.value = payload.expandedKeys.length;
+            },
+          },
+          {
+            empty: () =>
+              h(
+                "div",
+                { class: "api-empty-state" },
+                "未匹配到符合条件的 API，请更换关键字或清空筛选",
+              ),
+          },
+        ),
       ]);
-    };
 
     return () => {
       if (props.mode === "scoped") {
@@ -337,11 +469,11 @@ export const ApiExplorer = defineComponent({
               ),
             ]),
           ]),
-          renderApiTable(filteredEntries.value),
+          renderApiTable(),
         ]);
       }
 
-      // 全量 API 交互中心（VXE-Table 风格）
+      // 全量 API 交互中心（使用 UTable 自身渲染）
       return h("section", { class: "full-api-explorer" }, [
         h("div", { class: "api-sticky-controls" }, [
           h("div", { class: "api-toolbar" }, [
@@ -446,9 +578,7 @@ export const ApiExplorer = defineComponent({
               class: "doc-article api-raw-md",
               innerHTML: rawMarkdownHtml.value,
             })
-          : h("div", { class: "api-explorer-body" }, [
-              renderApiTable(filteredEntries.value),
-            ]),
+          : h("div", { class: "api-explorer-body" }, [renderApiTable()]),
       ]);
     };
   },

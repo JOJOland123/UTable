@@ -628,6 +628,7 @@ export const PortalApp = defineComponent({
                       scopedApis.value.length > 0
                         ? h(ApiExplorer, {
                             mode: "scoped",
+                            theme: theme.value,
                             entries: scopedApis.value,
                             scopedHighlightApi: scopedHighlightApi.value,
                             onInspectApi: (apiName: string) =>
@@ -688,6 +689,7 @@ export const PortalApp = defineComponent({
                       scopedApis.value.length > 0
                         ? h(ApiExplorer, {
                             mode: "scoped",
+                            theme: theme.value,
                             entries: scopedApis.value,
                             scopedHighlightApi: scopedHighlightApi.value,
                             onInspectApi: (apiName: string) =>
@@ -701,6 +703,7 @@ export const PortalApp = defineComponent({
                 activePage.value.kind === "api"
                   ? h(ApiExplorer, {
                       mode: "full",
+                      theme: theme.value,
                       highlightApi: highlightedApi.value,
                       onOpenPage: (targetPageId: string) => navigateToPage(targetPageId),
                     })

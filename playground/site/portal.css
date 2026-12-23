@@ -759,84 +759,38 @@ body,
   color: var(--doc-text-secondary);
 }
 
-.api-table-wrap {
+.api-utable-wrap {
   width: 100%;
-  overflow-x: auto;
+  --ut-cell-padding-x: 12px;
+  --ut-cell-padding-y: 8px;
+  --ut-font-size: 13px;
+  --ut-line-height: 1.55;
+  --ut-row-min-height: 42px;
+  --ut-header-height: 40px;
 }
 
-.full-api-explorer .api-table-wrap {
-  max-height: calc(100vh - 280px);
-  overflow: auto;
-  border-radius: 0 0 12px 12px;
+.api-utable-wrap .ut-cell {
+  align-items: center;
 }
 
-.full-api-explorer .api-table th {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-}
-
-.api-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.api-table th {
-  text-align: left;
-  padding: 10px 12px;
-  background: var(--doc-subtle);
-  border-bottom: 1px solid var(--doc-border);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--doc-text-secondary);
-  white-space: nowrap;
-}
-
-.api-table td {
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--doc-border);
-  vertical-align: top;
-  line-height: 1.55;
-}
-
-.api-parent-row:hover {
-  background: var(--doc-subtle);
-}
-
-.api-child-row {
+.api-utable-wrap .ut-row.api-child-row {
   background: rgba(37, 99, 235, 0.025);
 }
 
-.api-child-row td {
-  padding-top: 7px;
-  padding-bottom: 7px;
+.api-utable-wrap .ut-row.api-child-row .ut-cell {
   font-size: 12.5px;
 }
 
-.api-parent-row.is-api-highlighted,
-.api-child-row.is-api-highlighted {
+.api-utable-wrap .ut-row.is-api-highlighted {
   background: var(--doc-primary-soft);
   box-shadow: inset 3px 0 0 var(--doc-primary);
 }
 
-.api-col-name {
-  min-width: 220px;
-}
-
-.api-col-type {
-  min-width: 180px;
-  max-width: 440px;
-}
-
-.api-col-default {
-  min-width: 96px;
-  white-space: nowrap;
-}
-
-.api-col-action {
-  min-width: 82px;
-  white-space: nowrap;
+.api-desc-cell {
+  width: 100%;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.55;
 }
 
 .api-name-cell {
@@ -844,36 +798,6 @@ body,
   flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-}
-
-.api-expand-btn {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border-radius: 4px;
-  border: 1px solid var(--doc-border);
-  background: var(--doc-surface);
-  color: var(--doc-text-secondary);
-  cursor: pointer;
-  font-size: 11px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.api-expand-btn:hover {
-  border-color: var(--doc-primary);
-  color: var(--doc-primary);
-}
-
-.api-expand-spacer,
-.api-child-indent {
-  width: 20px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--doc-text-secondary);
-  font-size: 11px;
 }
 
 .api-name-code {
