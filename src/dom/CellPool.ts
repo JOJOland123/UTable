@@ -525,7 +525,7 @@ export class CellPool<Row = Record<string, unknown>> {
       className += " ut-cell--wrap";
     } else if (nextClampLines > 1) {
       className += " ut-cell--clamp";
-    } else if (useBlockEllipsis && !isSelector && !col.def.cellRenderer && treeMeta === null) {
+    } else if (useBlockEllipsis && !isSelector && treeMeta === null) {
       className += " ut-cell--text";
     }
     if (isSelector) {
@@ -938,7 +938,28 @@ export class CellPool<Row = Record<string, unknown>> {
         slot.treeToggleBtn = null;
         slot.treeSpacerEl = null;
       }
-      if (slot.contentHost) {
+      if (col.def.cellRenderer && cellCtx && !useBlockEllipsis && overflowSpec.mode !== "none") {
+        // 仅不支持 display:block + align-content:center 的老内核回退创建 .ut-cell-content；现代浏览器由 .ut-cell--text 零额外 DOM 直接生效省略号
+        if (!slot.contentHost) {
+          if (slot.mountedAdapter) {
+            this.unmountSlot(slot);
+          }
+          if (slot.textEl) {
+            slot.textEl.remove();
+            slot.textEl = null;
+          }
+          if (slot.textNode) {
+            slot.textNode.remove();
+            slot.textNode = null;
+            slot.lastText = "";
+          }
+          const host = document.createElement("div");
+          host.className = "ut-cell-content";
+          slot.contentHost = host;
+          el.appendChild(host);
+        }
+        renderTarget = slot.contentHost;
+      } else if (slot.contentHost) {
         this.unmountSlot(slot);
         if (slot.textEl) {
           slot.textEl.remove();

@@ -308,6 +308,31 @@
   white-space: nowrap;
 }
 
+.ut-cell.is-align-center > .ut-cell-content {
+  text-align: center;
+}
+
+.ut-cell.is-align-right > .ut-cell-content {
+  text-align: right;
+}
+
+.ut-cell.ut-cell--wrap > .ut-cell-content {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: break-word;
+}
+
+.ut-cell.ut-cell--clamp > .ut-cell-content {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--ut-line-clamp, 2);
+  line-clamp: var(--ut-line-clamp, 2);
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
 /* Excel 风格单元格框选矩形区与复制脉冲动画 */
 .ut-root.is-range-dragging {
   user-select: none;
