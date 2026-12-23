@@ -110,6 +110,8 @@ export interface UTableProps<Row = Record<string, unknown>>
   showExpand?: VueUtilityColumnOption<Row>;
   /** 快捷前置行拖拽手柄列（true 或局部列配置；columns 已手写同 type 列时自动去重） */
   showDrag?: VueUtilityColumnOption<Row>;
+  /** 快捷后置操作列（true 或局部列配置，默认 field: 'action'、title: '操作'、width: 140、fixed: 'right'、align: 'center'，配合 #action 插槽使用；columns 已手写同 field/colId 列时自动去重） */
+  showAction?: VueUtilityColumnOption<Row>;
   /** 单向数据源（支持传普通数组或 ref/computed/getter） */
   data?: MaybeRefOrGetter<Row[]>;
   /** 行展开配置（内容通过 #expand 插槽渲染） */
@@ -186,6 +188,10 @@ export interface UTableSlots<Row = Record<string, unknown>> {
   tooltip?: (props: CellTooltipRenderParams<Row>) => VNodeChild;
   /** 自定义分页条插槽（提供后自动隐藏内置分页条并继承吸底容器） */
   pagination?: (props: VuePaginationSlotProps) => VNodeChild;
+  /** 快捷操作列单元格插槽（配合 showAction 使用） */
+  action?: (props: CellRenderParams<Row>) => VNodeChild;
+  /** 快捷操作列表头插槽（配合 showAction 使用） */
+  action_header?: (props: HeaderRenderParams<Row>) => VNodeChild;
   /** 按列名 / slotName / colId_header / colId_tooltip 动态匹配的列插槽 */
   [slotName: string]:
     | ((

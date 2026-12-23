@@ -115,16 +115,16 @@ const openUserPicker = (targetRowKey: RowKey) => {
 };
 ```
 
-常用动态 Props（`data`、`columns`、`showCheckbox`、`showRadio`、`showSeq`、`showExpand`、`showDrag`、`theme`、`height`、`stripe`、`border`、`locale`、`highlightCrosshair`、`scrollbarXPosition`、`grouping`、`pinnedTopRows`、`pinnedBottomRows`）均支持响应式同步生效：
+常用动态 Props（`data`、`columns`、`showCheckbox`、`showRadio`、`showSeq`、`showExpand`、`showDrag`、`showAction`、`theme`、`height`、`stripe`、`border`、`locale`、`highlightCrosshair`、`scrollbarXPosition`、`grouping`、`pinnedTopRows`、`pinnedBottomRows`）均支持响应式同步生效：
 
 ### 内置非业务功能列快捷 Props
 
-Vue 层将复选框、单选框、序号、展开行、行拖拽手柄抽离为独立的表格级 Props（均支持传 `boolean` 或对象覆写标题/宽度/`seqStartIndex`/`fixed` 等），让业务 `columns` 保持纯粹：
+Vue 层将复选框、单选框、序号、展开行、行拖拽手柄与右侧操作列抽离为独立的表格级 Props（均支持传 `boolean` 或对象覆写标题/宽度/`seqStartIndex`/`fixed` 等），让业务 `columns` 保持纯粹：
 
-- `showCheckbox` / `showRadio` / `showSeq` / `showExpand` / `showDrag`（类型：`VueUtilityColumnOption`）
-- **固定前置顺序**：`drag` → `expand` → `checkbox` → `radio` → `seq` → 业务 `columns`
-- **智能左固定**：当业务列中存在 `fixed: "left"` 时，快捷功能列默认自动继承 `fixed: "left"`（对象中显式传 `fixed: undefined` 可关闭）
-- **兼容与自动去重**：`columns` 中仍可直接手写 `{ type: "seq" }` 等功能列以自定义插入位置；若 `columns` 已包含同 `type` 列，对应快捷开关会自动跳过不重复生成
+- `showCheckbox` / `showRadio` / `showSeq` / `showExpand` / `showDrag` / `showAction`（类型：`VueUtilityColumnOption`）
+- **固定位置**：`drag` → `expand` → `checkbox` → `radio` → `seq` → 业务 `columns` → `action`（`showAction` 默认 `field: "action"`、`title: "操作"`、`width: 140`、`fixed: "right"`、`align: "center"`，配合 `#action` 插槽使用，且默认关闭排序/筛选/编辑图标/框选）
+- **智能固定**：前置功能列在业务列存在 `fixed: "left"` 时默认继承 `fixed: "left"`；`showAction` 默认 `fixed: "right"`（对象中显式传 `fixed: undefined` 可关闭）
+- **兼容与自动去重**：`columns` 中仍可直接手写 `{ type: "seq" }` 或 `{ field: "action" }` 以自定义插入位置；若 `columns` 已包含同 `type` 或同 `field`/`colId` 列，对应快捷开关会自动跳过不重复生成
 
 ```vue
 <UTable

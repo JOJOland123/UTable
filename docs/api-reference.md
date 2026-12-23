@@ -420,6 +420,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `showSeq`     | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置序号列（`true` 或 `{ title, seqStartIndex, ... }`，支持自动左固定与去重） |
 | `showExpand`  | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置展开箭头列（`true` 或局部分配，支持自动左固定与去重） |
 | `showDrag`    | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置行拖拽手柄列（`true` 或局部分配，支持自动左固定与去重） |
+| `showAction`  | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷后置操作列（`true` 或 `{ title, width, fixed, ... }`，默认 `field: 'action'`、右固定、配合 `#action` 插槽，支持自动去重） |
 | `data`        | `MaybeRefOrGetter<Row[]>`                                   | 否   | —        | **单向**数据源（不支持 `v-model`），修改数据请用 `tableApi`                                                        |
 | `api`         | `(params: UTableFetchParams) => Promise<unknown> \| unknown` | 否   | —        | 远程请求函数，配合 `reload()`                                                                                              |
 | `immediate`   | `boolean`                                                   | 否   | `true`  | 配置了 `api` 时挂载后立即请求                                                                                              |
@@ -441,7 +442,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | :--------------------------------------- | :-------------------------------------- | :------------------------------------- |
 | `data`                                 | `Row[] \| Ref \| getter`                | 数据源（仅按引用变化浅监听刷新）    |
 | `columns`                              | `VueColumnDef[] \| Ref \| getter`       | 列定义                                 |
-| `showCheckbox` / `showRadio` / `showSeq` / `showExpand` / `showDrag` | `VueUtilityColumnOption` | 动态开关或微调前置功能列（支持对象与响应式切换） |
+| `showCheckbox` / `showRadio` / `showSeq` / `showExpand` / `showDrag` / `showAction` | `VueUtilityColumnOption` | 动态开关或微调前置功能列与后置操作列（支持对象与响应式切换） |
 | `rowKey` / `getRowKey`               | 见第 1 节                               | 行主键                                 |
 | `height`                               | `number \| "auto"`                     | 高度                                   |
 | `stickyHeader`                         | `boolean \| StickyHeaderConfig`        | 整页滚动时表头吸顶、横向滚动条吸底       |

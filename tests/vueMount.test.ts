@@ -602,6 +602,96 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     ).toBe(false);
   });
 
+  it("supports showAction shortcut prop with #action slot, default right-fixed, deduplication, and reactive toggling", async () => {
+    const showActionRef = ref<boolean | Record<string, unknown>>(true);
+    const [Table, tableApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      sortable: true,
+      editIcon: true,
+      columns: [
+        { field: "name", title: "姓名", width: 120 },
+        { field: "role", title: "角色", width: 140 },
+      ],
+      data: [
+        { id: 1, name: "张伟", role: "架构师" },
+        { id: 2, name: "李娜", role: "前端" },
+      ],
+    });
+
+    const { host } = mountVue(() =>
+      createApp({
+        render: () =>
+          h(
+            Table,
+            {
+              showAction: showActionRef.value,
+            },
+            {
+              action: ({ row }: { row: EmployeeRow }) =>
+                h("button", { class: "action-btn" }, `编辑:${row.name}`),
+            },
+          ),
+      }),
+    );
+    await nextTick();
+    await nextTick();
+
+    const getVisibleColOrder = () =>
+      Array.from(host.querySelectorAll<HTMLElement>(".ut-header-cell"))
+        .filter((el) => el.style.display !== "none")
+        .map((el) => el.dataset.colId!);
+
+    // 1. 默认追加在最右侧、右固定、标题为「操作」、渲染 #action 插槽，且不继承表级 sortable / editIcon
+    expect(getVisibleColOrder()).toEqual(["name", "role", "action"]);
+    const actionHeader = host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="action"]')!;
+    expect(actionHeader.querySelector(".ut-header-title")?.textContent).toBe("操作");
+    expect(actionHeader.classList.contains("is-fixed-right")).toBe(true);
+    expect(actionHeader.classList.contains("is-sortable")).toBe(false);
+    expect(actionHeader.classList.contains("is-editable")).toBe(false);
+    expect(
+      host.querySelector('.ut-body .ut-row[data-row-index="0"] .action-btn')?.textContent,
+    ).toBe("编辑:张伟");
+
+    const flushFrame = () => new Promise<void>((r) => setTimeout(r, 32));
+
+    // 2. 支持对象覆写标题/宽度并显式 fixed: undefined 取消右固定
+    showActionRef.value = { title: "管理", width: 180, fixed: undefined };
+    await nextTick();
+    await nextTick();
+    await flushFrame();
+    const updatedHeader = host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="action"]')!;
+    expect(updatedHeader.querySelector(".ut-header-title")?.textContent).toBe("管理");
+    expect(updatedHeader.classList.contains("is-fixed-right")).toBe(false);
+
+    // 3. 响应式关闭与 tableApi.setProps 重新开启
+    showActionRef.value = false;
+    await nextTick();
+    await nextTick();
+    await flushFrame();
+    expect(getVisibleColOrder()).toEqual(["name", "role"]);
+
+    showActionRef.value = true;
+    await nextTick();
+    await nextTick();
+    await flushFrame();
+    expect(getVisibleColOrder()).toEqual(["name", "role", "action"]);
+
+    // 4. columns 已手写同 field 操作列时自动去重，不重复追加
+    tableApi.setTableColumns([
+      { field: "name", title: "姓名", width: 120 },
+      { field: "action", title: "自定义操作", width: 160 },
+    ]);
+    await nextTick();
+    await flushFrame();
+    const visibleActionHeaders = Array.from(
+      host.querySelectorAll<HTMLElement>('.ut-header-cell[data-col-id="action"]'),
+    ).filter((el) => el.style.display !== "none");
+    expect(visibleActionHeaders.length).toBe(1);
+    expect(visibleActionHeaders[0]?.querySelector(".ut-header-title")?.textContent).toBe(
+      "自定义操作",
+    );
+  });
+
   it("supports showErrorTooltip prop and tableApi.setShowErrorTooltip in Vue useTable", async () => {
     const showErrorTooltipRef = ref(true);
     const [Table, tableApi] = useTable<EmployeeRow>({

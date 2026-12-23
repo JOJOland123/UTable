@@ -144,37 +144,62 @@ function convertVueColumns<Row>(
   return result;
 }
 
+/**
+ * 递归扫描列配置元信息，收集已声明的功能列类型与字段名并判断是否存在左固定列
+ * @param cols 待扫描的 Vue 列配置列表
+ * @param existingTypes 用于记录已存在的功能列 type 集合（防重复前置）
+ * @param existingFields 用于记录已存在的列 field 集合（防重复追加操作列）
+ * @returns 是否存在任意左固定列
+ */
 function scanColumnMeta<Row>(
   cols: readonly VueColumnDef<Row>[],
   existingTypes: Set<string>,
+  existingFields: Set<string>,
 ): boolean {
   let hasLeftFixed = false;
   for (let i = 0; i < cols.length; i++) {
     const col = cols[i]!;
     if (col.fixed === "left") hasLeftFixed = true;
     if (col.type) existingTypes.add(col.type);
-    if (col.children && col.children.length > 0 && scanColumnMeta(col.children, existingTypes)) {
+    if (col.field) existingFields.add(col.field);
+    if (
+      col.children &&
+      col.children.length > 0 &&
+      scanColumnMeta(col.children, existingTypes, existingFields)
+    ) {
       hasLeftFixed = true;
     }
   }
   return hasLeftFixed;
 }
 
-function prependUtilityColumns(
+/**
+ * 合并前置快捷功能列（showDrag/showExpand/showCheckbox/showRadio/showSeq）与后置快捷操作列（showAction）
+ * @param columns 业务传入的原始列配置列表
+ * @param opts 合并后的 Vue 表格配置项
+ * @returns 合并并去重后的最终列配置列表
+ */
+function mergeUtilityColumns(
   columns: VueColumnDef<Record<string, unknown>>[],
   opts: UTableProps<Record<string, unknown>>,
 ): VueColumnDef<Record<string, unknown>>[] {
-  let hasAnyShortcut = false;
-  for (let i = 0; i < UTILITY_SHORTCUT_SPECS.length; i++) {
-    if (opts[UTILITY_SHORTCUT_SPECS[i]!.key]) {
-      hasAnyShortcut = true;
-      break;
+  let hasAnyShortcut = Boolean(opts.showAction);
+  if (!hasAnyShortcut) {
+    for (let i = 0; i < UTILITY_SHORTCUT_SPECS.length; i++) {
+      if (opts[UTILITY_SHORTCUT_SPECS[i]!.key]) {
+        hasAnyShortcut = true;
+        break;
+      }
     }
   }
   if (!hasAnyShortcut) return columns;
 
+  /** 已手写的功能列 type 集合，用于自动跳过重复前置 */
   const existingTypes = new Set<string>();
-  const hasLeftFixed = scanColumnMeta(columns, existingTypes);
+  /** 已手写的业务列 field 集合，用于自动跳过重复追加操作列 */
+  const existingFields = new Set<string>();
+  const hasLeftFixed = scanColumnMeta(columns, existingTypes, existingFields);
+  /** 待前置的功能列列表 */
   const prepended: VueColumnDef<Record<string, unknown>>[] = [];
 
   for (let i = 0; i < UTILITY_SHORTCUT_SPECS.length; i++) {
@@ -193,7 +218,35 @@ function prependUtilityColumns(
     prepended.push(col);
   }
 
-  return prepended.length > 0 ? [...prepended, ...columns] : columns;
+  /** 待追加到最右侧的快捷操作列 */
+  let appendedAction: VueColumnDef<Record<string, unknown>> | null = null;
+  const actionOpt = opts.showAction;
+  if (actionOpt) {
+    const overrides = isObject(actionOpt)
+      ? (actionOpt as Omit<Partial<VueColumnDef<Record<string, unknown>>>, "type" | "children">)
+      : undefined;
+    const targetField = overrides?.field ?? "action";
+    if (!existingFields.has(targetField)) {
+      const actionCol: VueColumnDef<Record<string, unknown>> = {
+        field: targetField,
+        title: "操作",
+        width: 140,
+        align: "center",
+        sortable: false,
+        filter: false,
+        editIcon: false,
+        rangeSelection: false,
+        ...overrides,
+      };
+      if (!(overrides && "fixed" in overrides)) {
+        actionCol.fixed = "right";
+      }
+      appendedAction = actionCol;
+    }
+  }
+
+  if (prepended.length === 0 && !appendedAction) return columns;
+  return appendedAction ? [...prepended, ...columns, appendedAction] : [...prepended, ...columns];
 }
 
 function buildRowKeyGetter<Row>(
@@ -323,6 +376,11 @@ export const UTable = defineComponent({
     },
     /** 快捷前置行拖拽手柄列（true 或局部列配置；columns 已手写同 type 列时自动去重） */
     showDrag: {
+      type: [Boolean, Object] as PropType<VueUtilityColumnOption<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 快捷后置操作列（true 或局部列配置，默认右固定、配合 #action 插槽使用；columns 已手写同 field/colId 列时自动去重） */
+    showAction: {
       type: [Boolean, Object] as PropType<VueUtilityColumnOption<Record<string, unknown>>>,
       default: undefined,
     },
@@ -532,6 +590,7 @@ export const UTable = defineComponent({
       if (props.showSeq !== undefined) merged.showSeq = props.showSeq;
       if (props.showExpand !== undefined) merged.showExpand = props.showExpand;
       if (props.showDrag !== undefined) merged.showDrag = props.showDrag;
+      if (props.showAction !== undefined) merged.showAction = props.showAction;
       if (props.rowKey !== undefined) merged.rowKey = props.rowKey;
       if (props.getRowKey !== undefined) merged.getRowKey = props.getRowKey;
       if (props.height !== undefined) merged.height = props.height;
@@ -607,6 +666,7 @@ export const UTable = defineComponent({
         showSeq: _ss,
         showExpand: _se,
         showDrag: _sd,
+        showAction: _sa,
         data: _d,
         api: _api,
         immediate: _imm,
@@ -621,7 +681,7 @@ export const UTable = defineComponent({
       } = opts;
 
       const vueCols = rawCols ? toValue(rawCols) : [];
-      const effectiveCols = prependUtilityColumns(vueCols, opts);
+      const effectiveCols = mergeUtilityColumns(vueCols, opts);
       const columns = convertVueColumns(effectiveCols, portalPool, slots, tooltipPortalPool);
 
       const expandSlot = slots.expand ?? slots["expand-content"];
@@ -731,7 +791,7 @@ export const UTable = defineComponent({
       const opts = getMergedOptions();
       if (rawCols === undefined && !opts.columns) return;
       const baseCols = rawCols ?? (opts.columns ? toValue(opts.columns) : []);
-      const effectiveCols = prependUtilityColumns(baseCols, opts);
+      const effectiveCols = mergeUtilityColumns(baseCols, opts);
       grid.setColumns(convertVueColumns(effectiveCols, portalPool, slots, tooltipPortalPool));
     };
 
@@ -798,7 +858,8 @@ export const UTable = defineComponent({
       activeApi.mount(instance, {
         applyProps(patch) {
           if (!grid) return;
-          const hasShortcutPatch = UTILITY_SHORTCUT_SPECS.some((spec) => spec.key in patch);
+          const hasShortcutPatch =
+            "showAction" in patch || UTILITY_SHORTCUT_SPECS.some((spec) => spec.key in patch);
           if (patch.columns !== undefined || hasShortcutPatch) {
             applyVueColumns(
               patch.columns !== undefined ? toValue(patch.columns) : undefined,
@@ -940,6 +1001,7 @@ export const UTable = defineComponent({
           props.showCheckbox,
           props.showRadio,
           props.showSeq,
+          props.showAction,
         ] as const;
       },
       ([nextCols]) => {
