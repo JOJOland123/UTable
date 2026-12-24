@@ -2,6 +2,18 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.7.2 (2026-12-24)
+
+### 新特性
+- 支持 horizontal/vertic al 边框模式、stickyHeader 隐式自适应高度与
+
+### 问题修复
+- 修复吸底到底部横向滚动条残留、自适应高度 loading 视口居中及表头文字可选中复制
+- 修复 WeakMap 行键 Vue Proxy 解包、选择态幽灵键/全选删行、树形事务回滚及 reload 重复 setData
+
+### 其他变更
+- 内置分页条升级为 Element Plus 背景块风格并统一上下边距
+
 ## v0.7.1 (2026-12-24)
 
 ### 性能优化
