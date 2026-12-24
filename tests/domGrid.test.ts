@@ -2183,4 +2183,125 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     grid1.destroy();
     grid2.destroy();
   });
+
+  it("scopes .ut-dragging-scrollbar to .ut-root without mutating document.body", () => {
+    const container = createContainer();
+    const rows = Array.from({ length: 40 }, (_, i) => ({
+      id: i + 1,
+      name: `Row-${i + 1}`,
+    }));
+    const grid = createGrid<{ id: number; name: string }>(container, {
+      columns: [
+        { field: "id", title: "ID", width: 80 },
+        { field: "name", title: "名称", width: 200 },
+      ],
+      data: rows,
+      rowKey: "id",
+      rowHeight: 40,
+      height: 240,
+    });
+    activeGrids.push(grid);
+
+    const rootEl = container.querySelector<HTMLElement>(".ut-root")!;
+    const thumbEl = container.querySelector<HTMLElement>(".ut-scrollbar--y .ut-scrollbar-thumb")!;
+    expect(thumbEl).not.toBeNull();
+
+    thumbEl.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 1,
+        clientY: 20,
+        button: 0,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(rootEl.classList.contains("ut-dragging-scrollbar")).toBe(true);
+    expect(document.body.classList.contains("ut-dragging-scrollbar")).toBe(false);
+
+    thumbEl.dispatchEvent(
+      new PointerEvent("pointerup", {
+        pointerId: 1,
+        clientY: 80,
+        button: 0,
+        bubbles: true,
+      }),
+    );
+    expect(rootEl.classList.contains("ut-dragging-scrollbar")).toBe(false);
+    expect(document.body.classList.contains("ut-dragging-scrollbar")).toBe(false);
+
+    grid.destroy();
+  });
+
+  it("reuses isomorphic row slots for tree branch and leaf rows during scrolling", () => {
+    interface TreeRow {
+      id: string;
+      name: string;
+      isBranch?: boolean;
+      children?: TreeRow[];
+    }
+    const container = createContainer();
+    const data: TreeRow[] = Array.from({ length: 20 }, (_, i) => ({
+      id: `dept-${i}`,
+      name: `Dept ${i}`,
+      isBranch: true,
+      children: [
+        { id: `user-${i}-a`, name: `User ${i}A` },
+        { id: `user-${i}-b`, name: `User ${i}B` },
+        { id: `user-${i}-c`, name: `User ${i}C` },
+      ],
+    }));
+
+    const shapeSwaps: number[] = [];
+    const slotKindMap = new WeakMap<HTMLElement, boolean>();
+    const grid = createGrid<TreeRow>(container, {
+      columns: [
+        {
+          field: "name",
+          title: "名称",
+          width: 240,
+          cellRenderer: {
+            reuseOnRecycle: true,
+            mount(el, { row }) {
+              slotKindMap.set(el, Boolean(row.isBranch));
+              el.textContent = row.name;
+            },
+            update(el, { row }) {
+              const prev = slotKindMap.get(el);
+              const next = Boolean(row.isBranch);
+              if (prev !== undefined && prev !== next) {
+                shapeSwaps.push(1);
+              }
+              slotKindMap.set(el, next);
+              el.textContent = row.name;
+            },
+          },
+        },
+      ],
+      data,
+      rowKey: "id",
+      rowHeight: 40,
+      height: 240,
+      tree: {
+        childrenField: "children",
+        treeColId: "name",
+        defaultExpandAll: true,
+      },
+    });
+    activeGrids.push(grid);
+
+    // 记录首屏分支行与叶节点行所在的 DOM 槽位引用
+    const branchRowEl = container.querySelector<HTMLElement>('.ut-row[data-row-key="dept-0"]')!;
+    const leafRowEl = container.querySelector<HTMLElement>('.ut-row[data-row-key="user-0-a"]')!;
+    expect(branchRowEl).not.toBeNull();
+    expect(leafRowEl).not.toBeNull();
+
+    // 滚动 640px（4 个完整部门块 / 16 行），使首屏分支行与叶节点行离屏并被后续同形态行复用
+    grid.setScrollPosition({ scrollTop: 640 });
+
+    expect(branchRowEl.dataset.rowKey?.startsWith("dept-")).toBe(true);
+    expect(branchRowEl.dataset.rowKey).not.toBe("dept-0");
+    expect(shapeSwaps.length).toBe(0);
+
+    grid.destroy();
+  });
 });

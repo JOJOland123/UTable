@@ -44,6 +44,7 @@ export interface ScrollbarMetrics {
  */
 export class OverlayScrollbar {
   private readonly axis: "x" | "y";
+  private readonly container: HTMLElement;
   private readonly minThumbSize: number;
   private readonly fadeDelayMs: number;
   private readonly onScroll: (nextOffset: number, fromDrag: boolean) => void;
@@ -81,6 +82,7 @@ export class OverlayScrollbar {
 
   constructor(options: OverlayScrollbarOptions) {
     this.axis = options.axis;
+    this.container = options.container;
     this.minThumbSize = options.minThumbSize ?? 32;
     this.fadeDelayMs = options.fadeDelayMs ?? 900;
     this.onScroll = options.onScroll;
@@ -237,7 +239,7 @@ export class OverlayScrollbar {
     if (this.dragging) {
       this.dragging = false;
       this.activePointerId = null;
-      document.body.classList.remove("ut-dragging-scrollbar");
+      this.container.classList.remove("ut-dragging-scrollbar");
     }
 
     this.thumbEl.removeEventListener("pointerdown", this.handleThumbPointerDown);
@@ -296,7 +298,7 @@ export class OverlayScrollbar {
     this.clearFadeTimer();
     this.active = true;
     this.trackEl.classList.add("is-dragging", "is-active");
-    document.body.classList.add("ut-dragging-scrollbar");
+    this.container.classList.add("ut-dragging-scrollbar");
 
     try {
       this.thumbEl.setPointerCapture(event.pointerId);
@@ -331,7 +333,7 @@ export class OverlayScrollbar {
     this.activePointerId = null;
 
     this.trackEl.classList.remove("is-dragging");
-    document.body.classList.remove("ut-dragging-scrollbar");
+    this.container.classList.remove("ut-dragging-scrollbar");
 
     if (pointerId !== null) {
       try {

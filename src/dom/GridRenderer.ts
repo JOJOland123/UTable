@@ -1526,10 +1526,10 @@ export function createGrid<Row = Record<string, unknown>>(
       36,
       virtualEngine.getVirtualHeight() / Math.max(1, getRenderCount()),
     );
-    const overscan = Math.max(
-      2,
-      Math.min(autoHeightMode ? 5 : 4, Math.ceil(220 / avgRowHeight)),
-    );
+    const overscan =
+      isYDragging() && !options.spanMethod
+        ? 1
+        : Math.max(2, Math.min(autoHeightMode ? 5 : 4, Math.ceil(220 / avgRowHeight)));
     const autoWindow = autoHeightMode
       ? (externalAutoWindow ?? scrollController.getAutoViewportWindow(totalVirtualHeight))
       : null;
@@ -1953,6 +1953,7 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const applyVerticalScroll = (nextTop: number, fromDrag: boolean, immediate = true): void => {
     const clampedTop = clamp(nextTop, 0, getMaxScrollTop());
+    if (clampedTop === virtualScrollTop && !immediate) return;
     const deltaY = Math.abs(clampedTop - virtualScrollTop);
     virtualScrollTop = clampedTop;
 
@@ -1996,10 +1997,19 @@ export function createGrid<Row = Record<string, unknown>>(
         }
         return;
       }
-      if (!virtualEngine.isDynamicHeight) return;
+      if (!virtualEngine.isDynamicHeight) {
+        if (!destroyed) {
+          forceRender = true;
+          scheduleRender();
+        }
+        return;
+      }
       suppressAnchorCompensationUntil = performance.now() + 120;
       if (scrollIdleTimer === null && !destroyed) {
         handleScrollIdle();
+      } else if (!destroyed) {
+        forceRender = true;
+        scheduleRender();
       }
     },
   });

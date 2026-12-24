@@ -249,9 +249,21 @@
   cursor: grabbing;
 }
 
-body.ut-dragging-scrollbar {
+/* 仅作用于表格根容器避免切换 body class 引发整页样式重算；拖拽期间屏蔽悬停重绘与第三方子组件过渡动画，松手即刻恢复 */
+.ut-root.ut-dragging-scrollbar {
   user-select: none !important;
   cursor: grabbing !important;
+}
+
+.ut-root.ut-dragging-scrollbar .ut-body {
+  pointer-events: none;
+}
+
+.ut-root.ut-dragging-scrollbar .ut-body *,
+.ut-root.ut-dragging-scrollbar .ut-body *::before,
+.ut-root.ut-dragging-scrollbar .ut-body *::after {
+  transition-duration: 0s !important;
+  animation-duration: 0s !important;
 }
 
 

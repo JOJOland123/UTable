@@ -53,6 +53,49 @@ export interface PooledRow<Row> {
   boundGroupKey: RowKey | null;
   resizerEl: HTMLDivElement | null;
   lastResizerVisible: boolean;
+  /** 行结构形态分类：0 普通/叶节点行，1 树分支节点行，2 分组头行，3 通栏/展开行 */
+  lastShapeKind: number;
+}
+
+/**
+ * 判定待渲染行的结构形态分类，供行池优先执行同构槽位复用
+ * @param entry 当前行渲染入口项（普通列表模式为 undefined）
+ * @param rowKey 当前行唯一主键
+ * @param bridge 单元格渲染桥接器
+ * @returns 形态编码：0 普通/叶节点，1 树分支，2 分组头，3 通栏/展开
+ */
+function getRowShapeKind<Row>(
+  entry: RenderEntry<Row> | undefined,
+  rowKey: RowKey,
+  bridge: CellRenderBridge<Row>,
+): number {
+  if (entry?.kind === "group") return 2;
+  if (entry?.kind === "full-width" || entry?.kind === "expand") return 3;
+  if (bridge.getTreeMeta(rowKey)?.hasChildren) return 1;
+  return 0;
+}
+
+/**
+ * 从池尾部查找并 O(1) swap-pop 弹出首个同形态槽位
+ * @param pool 候选槽位池
+ * @param shapeKind 目标行形态编码
+ * @returns 命中的槽位，未命中返回 undefined
+ */
+function pickMatchingSlot<Row>(
+  pool: PooledRow<Row>[],
+  shapeKind: number,
+): PooledRow<Row> | undefined {
+  for (let i = pool.length - 1; i >= 0; i--) {
+    const slot = pool[i]!;
+    if (slot.lastShapeKind === shapeKind) {
+      const last = pool.pop()!;
+      if (i < pool.length) {
+        pool[i] = last;
+      }
+      return slot;
+    }
+  }
+  return undefined;
 }
 
 /** 行池初始化与交互回调 */
@@ -294,6 +337,7 @@ export class RowPool<Row = Record<string, unknown>> {
       boundGroupKey: null,
       resizerEl: null,
       lastResizerVisible: false,
+      lastShapeKind: 0,
     };
     this.allSlots.push(slot);
     this.elToSlot.set(el, slot);
@@ -487,9 +531,15 @@ export class RowPool<Row = Record<string, unknown>> {
 
       let slot = this.activeByKey.get(rowKey);
       let isNewSlot = false;
+      const shapeKind = getRowShapeKind(entry, rowKey, bridge);
       if (!slot) {
         isNewSlot = true;
-        slot = leavingSlots.pop() ?? this.freeSlots.pop() ?? this.createSlot();
+        slot =
+          pickMatchingSlot(leavingSlots, shapeKind) ??
+          pickMatchingSlot(this.freeSlots, shapeKind) ??
+          leavingSlots.pop() ??
+          this.freeSlots.pop() ??
+          this.createSlot();
         this.activeByKey.set(rowKey, slot);
         if (!slot.visible) {
           slot.el.style.display = "flex";
@@ -778,6 +828,9 @@ export class RowPool<Row = Record<string, unknown>> {
       }
 
       const rowIsDirty = this.allDirty || this.dirtyKeys.has(rowKey);
+      if (isNewSlot || rowIsDirty) {
+        slot.lastShapeKind = shapeKind;
+      }
       if (isNewSlot || colsChanged || rowIsDirty) {
         slot.cells.render(
           row,

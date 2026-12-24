@@ -896,7 +896,9 @@ export class CellPool<Row = Record<string, unknown>> {
       }
 
       if (treeMeta.hasChildren) {
-        if (slot.treeSpacerEl) slot.treeSpacerEl.style.display = "none";
+        if (slot.treeSpacerEl && slot.treeSpacerEl.style.display !== "none") {
+          slot.treeSpacerEl.style.display = "none";
+        }
         if (!slot.treeToggleBtn) {
           const btn = document.createElement("button");
           btn.type = "button";
@@ -913,17 +915,23 @@ export class CellPool<Row = Record<string, unknown>> {
           slot.treeToggleBtn = btn;
           slot.treePrefixEl.appendChild(btn);
         }
-        slot.treeToggleBtn.style.display = "";
+        if (slot.treeToggleBtn.style.display !== "") {
+          slot.treeToggleBtn.style.display = "";
+        }
         slot.treeToggleBtn.classList.toggle("is-expanded", treeMeta.isExpanded);
       } else {
-        if (slot.treeToggleBtn) slot.treeToggleBtn.style.display = "none";
+        if (slot.treeToggleBtn && slot.treeToggleBtn.style.display !== "none") {
+          slot.treeToggleBtn.style.display = "none";
+        }
         if (!slot.treeSpacerEl) {
           const sp = document.createElement("span");
           sp.className = "ut-tree-leaf-spacer";
           slot.treeSpacerEl = sp;
           slot.treePrefixEl.appendChild(sp);
         }
-        slot.treeSpacerEl.style.display = "";
+        if (slot.treeSpacerEl.style.display !== "") {
+          slot.treeSpacerEl.style.display = "";
+        }
       }
 
       if (!slot.contentHost) {
