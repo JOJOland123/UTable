@@ -1,6 +1,13 @@
 import type { Slots, VNodeChild } from "vue";
 import type { ColumnDef, PaginationConfig, RowKey } from "../core";
-import { getValueByPath, isFunction, isObject, isRowKey, isString } from "../core/utils";
+import {
+  getOrCreateAutoRowKey,
+  getValueByPath,
+  isFunction,
+  isObject,
+  isRowKey,
+  isString,
+} from "../core/utils";
 import type { VuePortalPool } from "./portal";
 import type { UTableProps, VueColumnDef } from "./types";
 
@@ -215,7 +222,7 @@ export function mergeUtilityColumns(
 }
 
 /**
- * 根据 getRowKey 或 rowKey 字段路径构造统一的行主键读取函数
+ * 根据 getRowKey 或 rowKey 字段路径构造统一的行主键读取函数；缺失时回退 WeakMap 隐式稳定键
  * @param opts 合并后的 Vue 表格配置项
  * @returns 行主键提取函数
  */
@@ -228,10 +235,10 @@ export function buildRowKeyGetter<Row>(
     return (row, index) => {
       const val = getValueByPath(row, keyPath);
       if (isRowKey(val)) return val;
-      return index;
+      return getOrCreateAutoRowKey(row, index);
     };
   }
-  return (_row, index) => index;
+  return (row, index) => getOrCreateAutoRowKey(row, index);
 }
 
 /**

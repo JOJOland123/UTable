@@ -152,4 +152,40 @@ describe("SelectionModel", () => {
     });
     expect(model.getState().selectedKeys).toEqual([1, 2]);
   });
+
+  it("ignores unknown ghost keys and emits selectionChanged when pruning in selectAllMode", () => {
+    const rows: DemoRow[] = [{ id: 1 }, { id: 2 }];
+    const model = new SelectionModel<DemoRow>();
+    model.syncRows(rows, (r) => r.id);
+
+    // 传入不存在的幽灵键不得写入 selectedKeys，也不得假晋升 selectAllMode
+    expect(model.toggleRow(999, true)).toBe(false);
+    expect(model.setRadioKey(999)).toBe(false);
+    expect(model.getState()).toMatchObject({
+      selectedCount: 0,
+      selectAllMode: false,
+      headerState: "none",
+    });
+    expect(model.toggleRow(1, true)).toBe(true);
+    expect(model.getState()).toMatchObject({
+      selectedCount: 1,
+      selectAllMode: false,
+      headerState: "indeterminate",
+    });
+
+    // 全选态下删除已选行应返回 selectionChanged: true 并同步递减计数
+    expect(model.toggleAll(true)).toBe(true);
+    expect(model.pruneKeys([1]).selectionChanged).toBe(true);
+    expect(model.getState()).toMatchObject({
+      selectedCount: 1,
+      selectAllMode: true,
+      headerState: "all",
+    });
+    expect(model.pruneKeys([2]).selectionChanged).toBe(true);
+    expect(model.getState()).toMatchObject({
+      selectedCount: 0,
+      selectAllMode: false,
+      headerState: "none",
+    });
+  });
 });

@@ -26,7 +26,9 @@ export { DEFAULT_ROW_HEIGHT, MAX_DOM_HEIGHT, VirtualEngine } from "./VirtualEngi
 export type { MeasuredHeightResult, VisibleYRange } from "./VirtualEngine";
 export {
   clamp,
+  getOrCreateAutoRowKey,
   getValueByPath,
+  inheritAutoRowKey,
   isArray,
   isBoolean,
   isFunction,

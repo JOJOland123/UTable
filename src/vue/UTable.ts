@@ -738,6 +738,7 @@ export const UTable = defineComponent({
       },
       (nextRows) => {
         if (!grid || nextRows === undefined) return;
+        if (nextRows === activeApi.consumeSyncedDataRef()) return;
         grid.setData(nextRows);
         activeApi.syncSelectionFromGrid();
       },

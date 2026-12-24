@@ -215,6 +215,18 @@ export class GridHistoryController<Row> {
   }
 
   /**
+   * 清理指定行集合关联的历史批次与脏格状态，有变更时同步视觉高亮与通知
+   * @param rowKeys 需要清理历史记录的行主键列表
+   */
+  clearRows(rowKeys: readonly RowKey[]): void {
+    if (!this.model.clearRows(rowKeys)) return;
+    this.opts.syncAllVisualHighlights();
+    if (this.enabled) {
+      this.emitHistoryChange();
+    }
+  }
+
+  /**
    * 清空历史栈与脏格状态，可选同步视觉高亮与派发事件
    * @param options 清理后的联动控制项（syncVisuals 同步高亮、emit 派发变更事件）
    */

@@ -84,6 +84,11 @@ describe("UTable scaffold exports", () => {
     expect(isObject(123)).toBe(false);
     expect(isRowKey("k1")).toBe(true);
     expect(isRowKey(100)).toBe(true);
+    expect(isRowKey(0)).toBe(true);
+    expect(isRowKey("")).toBe(false);
+    expect(isRowKey(Number.NaN)).toBe(false);
+    expect(isRowKey(Number.POSITIVE_INFINITY)).toBe(false);
+    expect(isRowKey(Number.NEGATIVE_INFINITY)).toBe(false);
     expect(isRowKey(null)).toBe(false);
   });
 });

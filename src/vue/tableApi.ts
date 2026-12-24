@@ -22,7 +22,14 @@ import type {
   StickyHeaderConfig,
   ValidationErrorMap,
 } from "../core";
-import { getValueByPath, isArray, isFunction, isObject, isRowKey } from "../core/utils";
+import {
+  getOrCreateAutoRowKey,
+  getValueByPath,
+  isArray,
+  isFunction,
+  isObject,
+  isRowKey,
+} from "../core/utils";
 import type {
   UTableApiCallbacks,
   UTableFetchParams,
@@ -149,6 +156,14 @@ export class UTableApi<Row = Record<string, unknown>> {
   private grid: GridInstance<Row> | null = null;
   private callbacks: UTableApiCallbacks<Row> | null = null;
   private requestSeq = 0;
+  private pendingSyncedDataRef: Row[] | null = null;
+
+  /** 消费并清空 reload() 刚刚同步下发给 grid 的数据数组引用，防止 watch 重复调用 setData */
+  consumeSyncedDataRef(): Row[] | null {
+    const refVal = this.pendingSyncedDataRef;
+    this.pendingSyncedDataRef = null;
+    return refVal;
+  }
 
   constructor(options: UTableProps<Row> = {}) {
     this.state = shallowRef<UTableProps<Row>>({ ...options });
@@ -271,6 +286,7 @@ export class UTableApi<Row = Record<string, unknown>> {
           this.grid?.setPagination({ total: extractedTotal });
         }
       }
+      this.pendingSyncedDataRef = rows;
       this.setState({ data: rows });
       this.grid?.setData(rows);
       this.syncSelectionFromGrid();
@@ -337,22 +353,29 @@ export class UTableApi<Row = Record<string, unknown>> {
     const state = this.grid.getSelectionState();
     if (state.selectAllMode) {
       const rows = this.grid.getSelectedRows();
-      const stateVal = this.state.value;
-      const getRowKey = stateVal.getRowKey;
-      const rowKeyField = stateVal.rowKey;
       this.selectedRows.value = rows;
-      this.selectedKeys.value = rows.map((row, idx) => {
-        if (getRowKey) return getRowKey(row, idx);
-        if (rowKeyField) {
-          const val = getValueByPath(row, rowKeyField);
-          if (isRowKey(val)) return val;
-        }
-        return idx;
-      });
+      this.selectedKeys.value = rows.map((row, idx) => this.grid!.getRowKey(row, idx));
       return;
     }
     this.selectedKeys.value = state.selectedKeys.slice();
     this.selectedRows.value = this.grid.getSelectedRows();
+  }
+
+  /**
+   * 获取指定行对象当前生效的唯一主键（优先 getRowKey / rowKey，缺省时返回内置 WeakMap 稳定键）。
+   * @param row 目标行数据对象
+   * @param index 可选行下标（默认 -1）
+   * @returns 行唯一主键
+   */
+  getRowKey(row: Row, index = -1): RowKey {
+    if (this.grid) return this.grid.getRowKey(row, index);
+    const stateVal = this.state.value;
+    if (stateVal.getRowKey) return stateVal.getRowKey(row, index);
+    if (stateVal.rowKey) {
+      const val = getValueByPath(row, stateVal.rowKey);
+      if (isRowKey(val)) return val;
+    }
+    return getOrCreateAutoRowKey(row, index);
   }
 
   /** 获取当前全量行数据（含未保存编辑与被筛选隐藏的行） */

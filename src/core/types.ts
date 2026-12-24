@@ -1125,7 +1125,7 @@ export interface GridOptions<Row = Record<string, unknown>> {
   fit?: boolean;
   /** 初始数据源 */
   data?: Row[];
-  /** 行主键字段名（支持点路径如 'meta.uid'；与 getRowKey 均可省略，不传回退为行下标） */
+  /** 行主键字段名（支持点路径如 'meta.uid'；与 getRowKey 均可省略，缺失时按 WeakMap 自动分配不污染原对象的稳定键） */
   rowKey?: string;
   /** 行主键提取函数（优先于 rowKey；不传时回退为 rowKey 或行下标） */
   getRowKey?: (row: Row, index: number) => RowKey;
@@ -1296,6 +1296,13 @@ export interface GridInstance<Row = Record<string, unknown>> {
    * @returns 用于取消本次订阅的清理函数
    */
   on<K extends keyof GridEventMap<Row>>(event: K, handler: GridEventMap<Row>[K]): () => void;
+  /**
+   * 获取指定行对象当前生效的唯一主键（优先 getRowKey / rowKey，缺省时返回内置 WeakMap 稳定键）。
+   * @param row 目标行数据对象
+   * @param index 可选行下标（供自定义 getRowKey 或非对象兜底使用，默认 -1）
+   * @returns 行唯一主键
+   */
+  getRowKey(row: Row, index?: number): RowKey;
   /** 获取当前全量行数据浅拷贝数组（含未保存编辑与被筛选隐藏的行） */
   getData(): Row[];
   /** 获取当前筛选与排序后的视图行数据浅拷贝数组 */
@@ -1319,6 +1326,7 @@ export interface GridInstance<Row = Record<string, unknown>> {
   refreshRows(rowKeys?: RowKey[]): void;
   /**
    * 应用增量事务变更（新增、更新、删除）且不丢失当前输入焦点。
+   * 注意：无 `rowKey`（隐式键）模式下，`update` 需传入原行对象引用；如需按主键传入局部字段补丁请使用 `updateRow(rowKey, patch)`。
    * @param tx 事务变更描述对象
    */
   applyTransaction(tx: { add?: Row[]; update?: Row[]; remove?: RowKey[] }): void;

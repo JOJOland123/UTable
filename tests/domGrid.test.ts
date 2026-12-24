@@ -391,11 +391,14 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     pop.querySelector<HTMLButtonElement>(".ut-col-settings-reset")?.click();
     expect(grid.getColumnState().find((c) => c.id === "dept")?.visible).toBe(true);
 
-    // 4. Completely omitted rowKey & getRowKey falls back to row index
+    // 4. Completely omitted rowKey & getRowKey allocates stable WeakMap keys (no index fallback)
     const c2 = createContainer();
-    const noKeyGrid = createGrid<Employee>(c2, { columns, data: makeRows(2) });
+    const noKeyRows = makeRows(2);
+    const noKeyGrid = createGrid<Employee>(c2, { columns, data: noKeyRows });
     activeGrids.push(noKeyGrid);
-    noKeyGrid.toggleRowSelection(0, true);
+    const firstKey = noKeyGrid.getRowKey(noKeyRows[0]!);
+    expect(String(firstKey).startsWith("__ut_row_")).toBe(true);
+    noKeyGrid.toggleRowSelection(firstKey, true);
     expect(noKeyGrid.getSelectionState().selectedCount).toBe(1);
 
     grid.destroy();
@@ -2303,5 +2306,161 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(shapeSwaps.length).toBe(0);
 
     grid.destroy();
+  });
+
+  it("assigns stable WeakMap row keys without mutating rows and preserves keys across delete/CoW update", () => {
+    interface DraftRow {
+      name: string;
+      amount: number;
+    }
+    const rowA: DraftRow = { name: "新增项A", amount: 100 };
+    const rowB: DraftRow = { name: "新增项B", amount: 200 };
+    const rowC: DraftRow = { name: "新增项C", amount: 300 };
+
+    const container = createContainer();
+    const grid = createGrid<DraftRow>(container, {
+      columns: [
+        { type: "checkbox", title: "", width: 44 },
+        { field: "name", title: "名称", width: 160 },
+        { field: "amount", title: "金额", width: 100 },
+      ],
+      data: [rowA, rowB, rowC],
+      height: 240,
+    });
+    activeGrids.push(grid);
+
+    const keyA = grid.getRowKey(rowA);
+    const keyB = grid.getRowKey(rowB);
+    const keyC = grid.getRowKey(rowC);
+    expect(String(keyA).startsWith("__ut_row_")).toBe(true);
+    expect(new Set([keyA, keyB, keyC]).size).toBe(3);
+    expect(Object.keys(rowA)).toEqual(["name", "amount"]);
+    expect(Object.keys(rowC)).toEqual(["name", "amount"]);
+
+    // 勾选第 3 行后删除第 1 行，主键与选中态不得因下标前移而串行
+    grid.toggleRowSelection(keyC, true);
+    grid.applyTransaction({ remove: [keyA] });
+    expect(grid.getRowKey(rowC)).toBe(keyC);
+    expect(grid.isRowSelected(keyC)).toBe(true);
+    expect(grid.isRowSelected(keyB)).toBe(false);
+    expect(grid.getSelectedRows()).toEqual([rowC]);
+
+    // CoW 更新无 id 行后，新行对象继承同一隐式主键，脏记录集与回滚均准确
+    grid.updateRow(keyC, { amount: 350 });
+    const updatedRowC = grid.getData().find((r) => r.name === "新增项C")!;
+    expect(updatedRowC).not.toBe(rowC);
+    expect(rowC.amount).toBe(300);
+    expect(grid.getRowKey(updatedRowC)).toBe(keyC);
+    expect(grid.getRecordset().updateRecords.length).toBe(1);
+    expect(grid.getRecordset().updateRecords[0]).toBe(updatedRowC);
+
+    grid.revertData([keyC]);
+    expect(grid.getData().find((r) => r.name === "新增项C")?.amount).toBe(300);
+    expect(grid.getRecordset().updateRecords.length).toBe(0);
+
+    grid.destroy();
+  });
+
+  it("keeps real rowKey values while giving missing or empty-string keys unique WeakMap keys", () => {
+    interface MixedRow {
+      id?: string | number;
+      name: string;
+    }
+    const existing: MixedRow = { id: 101, name: "老数据" };
+    const draftNoId: MixedRow = { name: "无id新行" };
+    const draftEmptyId: MixedRow = { id: "", name: "空串id新行" };
+
+    const container = createContainer();
+    const grid = createGrid<MixedRow>(container, {
+      columns: [{ field: "name", title: "名称", width: 160 }],
+      data: [existing, draftNoId, draftEmptyId],
+      rowKey: "id",
+      height: 200,
+    });
+    activeGrids.push(grid);
+
+    const k1 = grid.getRowKey(existing);
+    const k2 = grid.getRowKey(draftNoId);
+    const k3 = grid.getRowKey(draftEmptyId);
+    expect(k1).toBe(101);
+    expect(String(k2).startsWith("__ut_row_")).toBe(true);
+    expect(String(k3).startsWith("__ut_row_")).toBe(true);
+    expect(new Set([k1, k2, k3]).size).toBe(3);
+
+    grid.destroy();
+  });
+
+  it("rekeys tracking on draft id backfill, supports tree child tx/revert, and clears single-row history", () => {
+    interface DraftNode {
+      id?: string | number;
+      name: string;
+      amount: number;
+      children?: DraftNode[];
+    }
+    const container1 = createContainer();
+    const grid1 = createGrid<DraftNode>(container1, {
+      columns: [
+        { field: "name", title: "名称", width: 140 },
+        { field: "amount", title: "金额", width: 100 },
+      ],
+      data: [{ name: "老行", amount: 10, id: 1 }],
+      rowKey: "id",
+      undoRedo: true,
+      height: 220,
+    });
+    activeGrids.push(grid1);
+
+    // S2.2: 草稿行原地回填真实 id 时迁移脏追踪，getRecordset 不归零
+    const draft: DraftNode = { name: "草稿", amount: 20 };
+    grid1.applyTransaction({ add: [draft] });
+    const oldDraftKey = grid1.getRowKey(draft);
+    grid1.updateRow(oldDraftKey, { id: 999 });
+    expect(grid1.getRecordset().insertRecords.length).toBe(1);
+    expect(grid1.getRecordset().insertRecords[0]?.id).toBe(999);
+    expect(grid1.getRecordset().updateRecords.length).toBe(0);
+
+    // S1.4: 单行 revertData([rowKey]) 同步清理 HistoryModel 中对应批次
+    const cellEl = container1.querySelector<HTMLElement>(
+      '.ut-row[data-row-key="1"] .ut-cell[data-col-id="amount"]',
+    );
+    expect(cellEl).not.toBeNull();
+    grid1.updateRow(1, { amount: 50 });
+    grid1.revertData([1]);
+    expect(grid1.getData().find((r) => r.id === 1)?.amount).toBe(10);
+    expect(grid1.getHistoryState().canUndo).toBe(false);
+    grid1.destroy();
+
+    // S3.4 + S4.2: 树形模式支持子节点事务更新，以及收起后 revertData 回滚子节点
+    const container2 = createContainer();
+    const child: DraftNode = { name: "子行", amount: 10 };
+    const parent: DraftNode = { name: "父行", amount: 0, children: [child] };
+    const grid2 = createGrid<DraftNode>(container2, {
+      columns: [
+        { field: "name", title: "名称", width: 160 },
+        { field: "amount", title: "金额", width: 100 },
+      ],
+      data: [parent],
+      tree: { childrenField: "children", treeColId: "name", defaultExpandAll: true },
+      height: 220,
+    });
+    activeGrids.push(grid2);
+
+    const parentKey = grid2.getRowKey(parent);
+    const childKey = grid2.getRowKey(child);
+    // 事务更新嵌套子节点（同引用）
+    child.amount = 333;
+    grid2.applyTransaction({ update: [child] });
+    const updatedChild = grid2.getDisplayData().find((r) => r.name === "子行")!;
+    expect(updatedChild.amount).toBe(333);
+
+    // 编辑后收起父行再回滚子节点，重新展开后应恢复至 updateRow 之前的快照值 333
+    grid2.updateRow(childKey, { amount: 888 });
+    grid2.toggleTreeNode(parentKey, false);
+    grid2.revertData([childKey]);
+    grid2.toggleTreeNode(parentKey, true);
+    expect(grid2.getDisplayData().find((r) => r.name === "子行")?.amount).toBe(333);
+    expect(grid2.getRecordset().updateRecords.length).toBe(0);
+
+    grid2.destroy();
   });
 });

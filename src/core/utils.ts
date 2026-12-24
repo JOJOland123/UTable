@@ -30,9 +30,65 @@ export function isArray(val: unknown): val is unknown[] {
   return Array.isArray(val);
 }
 
-/** 判断值是否为合法行主键（string | number） */
+/** 行对象隐式稳定键弱引用表（零对象污染，随行对象自动 GC 释放） */
+const autoRowKeyMap = new WeakMap<object, string>();
+let autoRowKeySeq = 0;
+
+/**
+ * 沿 Vue 3 等响应式 Proxy 的 `__v_raw` 链解包至底层原始对象（零框架依赖，兼容 ref/reactive/readonly 多层代理）。
+ * @param obj 可能是 Proxy 的对象引用
+ * @returns 底层原始对象引用
+ */
+function unwrapRawObject(obj: object): object {
+  let current: object = obj;
+  // Vue 3 Proxy 的 has 拦截不暴露 __v_raw，需直接读取属性才能触发 get 拦截解包
+  while (true) {
+    const raw = (current as { __v_raw?: unknown }).__v_raw;
+    if (!isObject(raw) || raw === current) break;
+    current = raw;
+  }
+  return current;
+}
+
+/**
+ * 判断值是否为合法行主键（非空 string 或有限 number，保留 0 合法并排除 NaN/Infinity）。
+ * 空字符串 `""` 视为缺失，避免新建空白表单行彼此撞键。
+ */
 export function isRowKey(val: unknown): val is RowKey {
-  return typeof val === "string" || typeof val === "number";
+  return (typeof val === "string" && val !== "") || (typeof val === "number" && Number.isFinite(val));
+}
+
+/**
+ * 为缺失业务主键的行对象惰性分配单调递增稳定键（非对象回退下标；自动解包 Proxy）。
+ * @param row 目标行数据
+ * @param fallbackIndex 非对象场景的回退下标
+ * @returns 稳定行主键
+ */
+export function getOrCreateAutoRowKey(row: unknown, fallbackIndex: number): RowKey {
+  if (!isObject(row)) return fallbackIndex;
+  const raw = unwrapRawObject(row);
+  let key = autoRowKeyMap.get(raw);
+  if (key === undefined) {
+    key = `__ut_row_${++autoRowKeySeq}`;
+    autoRowKeyMap.set(raw, key);
+  }
+  return key;
+}
+
+/**
+ * 行级写时复制（CoW）或事务合并产生新行对象时，将旧对象的隐式稳定键继承给新对象（自动解包 Proxy）。
+ * @param prevRow 变更前旧行对象
+ * @param nextRow 变更后新行对象
+ */
+export function inheritAutoRowKey(prevRow: unknown, nextRow: unknown): void {
+  if (!isObject(prevRow) || !isObject(nextRow)) return;
+  const rawPrev = unwrapRawObject(prevRow);
+  const rawNext = unwrapRawObject(nextRow);
+  if (rawPrev === rawNext) return;
+  const existing = autoRowKeyMap.get(rawPrev);
+  if (existing !== undefined && !autoRowKeyMap.has(rawNext)) {
+    autoRowKeyMap.set(rawNext, existing);
+  }
 }
 
 /**

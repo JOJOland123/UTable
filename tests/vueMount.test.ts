@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
-import { createApp, h, nextTick, ref, type App } from "vue";
+import { createApp, h, nextTick, reactive, ref, toRaw, type App } from "vue";
 import { EN_US_LOCALE, type ColumnFilterMap, type SortItem } from "../src/core";
 import { useTable, type VueColumnDef } from "../src/vue";
 
@@ -732,5 +732,68 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     await tableApi.validate();
     expect(tipEl?.hidden).toBe(false);
     expect(tipEl?.textContent).toBe("请输入姓名");
+  });
+
+  it("unwraps Vue ref/reactive Proxy keys consistently and avoids double setData on reload()", async () => {
+    interface DraftRow {
+      name: string;
+      amount: number;
+    }
+    const rawA: DraftRow = { name: "Alpha", amount: 10 };
+    const rawB: DraftRow = { name: "Beta", amount: 20 };
+    const dataRef = ref<DraftRow[]>([rawA, rawB]);
+    const reactiveArr = reactive<DraftRow[]>([{ name: "Gamma", amount: 30 }]);
+
+    const [Table1, api1] = useTable<DraftRow>({
+      columns: [
+        { type: "checkbox", title: "", width: 44 },
+        { field: "name", title: "名称", width: 120 },
+      ],
+      data: dataRef,
+      height: 220,
+    });
+    mountVue(() => createApp({ render: () => h(Table1) }));
+    await nextTick();
+    await nextTick();
+
+    const kProxy = api1.getRowKey(dataRef.value[0]!);
+    const kRaw = api1.getRowKey(rawA);
+    const kToRaw = api1.getRowKey(toRaw(dataRef.value[0]!));
+    expect(kProxy).toBe(kRaw);
+    expect(kRaw).toBe(kToRaw);
+
+    const kReactiveProxy = api1.getRowKey(reactiveArr[0]!);
+    const kReactiveRaw = api1.getRowKey(toRaw(reactiveArr[0]!));
+    expect(kReactiveProxy).toBe(kReactiveRaw);
+
+    // 通过原始对象键也能正常选中与删除，且全选态删除会同步更新 selectedKeys
+    api1.toggleAllSelection(true);
+    expect(api1.selectedKeys.value.length).toBe(2);
+    api1.applyTransaction({ remove: [kRaw] });
+    await nextTick();
+    expect(api1.selectedKeys.value.length).toBe(1);
+    expect(api1.selectedKeys.value).not.toContain(kRaw);
+
+    // B4: 无 props.data 时单次 reload() 仅调用 1 次 grid.setData
+    const [Table2, api2] = useTable<DraftRow>({
+      columns: [{ field: "name", title: "名称", width: 120 }],
+      api: async () => [{ name: "Fetched", amount: 99 }],
+      immediate: false,
+      height: 200,
+    });
+    mountVue(() => createApp({ render: () => h(Table2) }));
+    await nextTick();
+    await nextTick();
+
+    const grid = api2.getGrid()!;
+    let setDataCalls = 0;
+    const origSetData = grid.setData.bind(grid);
+    grid.setData = (rows) => {
+      setDataCalls += 1;
+      origSetData(rows);
+    };
+    await api2.reload();
+    await nextTick();
+    expect(setDataCalls).toBe(1);
   });
 });

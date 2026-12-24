@@ -480,6 +480,9 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     emitValidationChange: (payload) => emit("validation-change", payload),
   });
+  let pendingSelectionNotifyAfterTx = false;
+  let pendingRadioNotifyAfterTx = false;
+  let pendingValidationNotifyAfterTx = false;
   const dataStore = new GridDataStore<Row>({
     getRowKey,
     getSourceRows: () => sourceRows,
@@ -518,18 +521,40 @@ export function createGrid<Row = Record<string, unknown>>(
     renderSync: () => renderSync(),
     refreshStatusBar: () => refreshStatusBar(),
     onRowsRemoved: (removedKeys) => {
-      validationController.clear(removedKeys);
+      if (validationController.clear(removedKeys).length > 0) {
+        pendingValidationNotifyAfterTx = true;
+      }
       for (let i = 0; i < removedKeys.length; i++) {
         expandedRowKeys.delete(removedKeys[i]!);
       }
       const pruned = selectionModel.pruneKeys(removedKeys);
-      if (pruned.selectionChanged) emitCheckboxChange();
-      if (pruned.radioChanged) emitRadioChange();
+      if (pruned.selectionChanged) pendingSelectionNotifyAfterTx = true;
+      if (pruned.radioChanged) pendingRadioNotifyAfterTx = true;
     },
     onTransactionCommitted: () => {
       applySortAndRebuild(true);
       renderSync();
       refreshStatusBar();
+      if (pendingSelectionNotifyAfterTx) {
+        pendingSelectionNotifyAfterTx = false;
+        emitCheckboxChange();
+      }
+      if (pendingRadioNotifyAfterTx) {
+        pendingRadioNotifyAfterTx = false;
+        emitRadioChange();
+      }
+      if (pendingValidationNotifyAfterTx) {
+        pendingValidationNotifyAfterTx = false;
+        validationController.emitValidationChange();
+      }
+    },
+    onRowKeyChanged: () => {
+      applySortAndRebuild(true);
+      renderSync();
+      refreshStatusBar();
+    },
+    onRowsReverted: (revertedKeys) => {
+      historyController.clearRows(revertedKeys);
     },
     onFullRevert: () => {
       historyController.clear({ emit: historyController.enabled });
@@ -945,6 +970,7 @@ export function createGrid<Row = Record<string, unknown>>(
   const gridProxy: GridInstance<Row> = {
     use: (p) => instance.use(p),
     on: subscribe,
+    getRowKey: (row, index) => instance.getRowKey(row, index),
     getData: () => instance.getData(),
     getDisplayData: () => instance.getDisplayData(),
     setData: (r) => instance.setData(r),
@@ -2453,6 +2479,9 @@ export function createGrid<Row = Record<string, unknown>>(
       return instance;
     },
     on: subscribe,
+    getRowKey(row: Row, index = -1): RowKey {
+      return getRowKey(row, index);
+    },
     getData() {
       return [...sourceRows];
     },

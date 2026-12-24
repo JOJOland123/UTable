@@ -15,6 +15,10 @@ export class SelectionModel<Row = Record<string, unknown>> {
   private currentSelectedCount = 0;
   private totalCount = 0;
   private radioRowKey: RowKey | null = null;
+  /** 最近一次 syncRows 的源数据与取值器快照，用于按需惰性校验主键合法性以防幽灵键污染 */
+  private lastRows: readonly Row[] = [];
+  private lastGetRowKey: ((row: Row, index: number) => RowKey) | null = null;
+  private knownRowKeySet: Set<RowKey> | null = null;
 
   constructor(config?: SelectionConfig<Row>) {
     this.checkable = config?.checkable;
@@ -36,6 +40,9 @@ export class SelectionModel<Row = Record<string, unknown>> {
    */
   syncRows(rows: readonly Row[], getRowKey: (row: Row, index: number) => RowKey): void {
     this.totalCount = rows.length;
+    this.lastRows = rows;
+    this.lastGetRowKey = getRowKey;
+    this.knownRowKeySet = null;
     this.disabledKeys.clear();
 
     if (!this.checkable && !this.reserveSelection) {
@@ -174,13 +181,25 @@ export class SelectionModel<Row = Record<string, unknown>> {
     return Math.max(0, this.totalCount - this.disabledKeys.size);
   }
 
+  private hasKnownRowKey(rowKey: RowKey): boolean {
+    if (this.reserveSelection || !this.lastGetRowKey) return true;
+    if (!this.knownRowKeySet) {
+      const set = new Set<RowKey>();
+      for (let i = 0; i < this.lastRows.length; i++) {
+        set.add(this.lastGetRowKey(this.lastRows[i]!, i));
+      }
+      this.knownRowKeySet = set;
+    }
+    return this.knownRowKeySet.has(rowKey);
+  }
+
   /**
    * 切换或设置单行多选状态（O(1)），返回是否实际发生变更。
    * @param rowKey 目标行主键
    * @param checked 目标状态（不传则自动取反）
    */
   toggleRow(rowKey: RowKey, checked?: boolean): boolean {
-    if (this.disabledKeys.has(rowKey)) return false;
+    if (this.disabledKeys.has(rowKey) || !this.hasKnownRowKey(rowKey)) return false;
 
     const current = this.isSelected(rowKey);
     const next = checked ?? !current;
@@ -335,25 +354,42 @@ export class SelectionModel<Row = Record<string, unknown>> {
 
   /** 设置单选行主键，返回是否实际变更 */
   setRadioKey(rowKey: RowKey | null): boolean {
-    if (rowKey !== null && this.disabledKeys.has(rowKey)) return false;
+    if (rowKey !== null && (this.disabledKeys.has(rowKey) || !this.hasKnownRowKey(rowKey))) {
+      return false;
+    }
     if (this.radioRowKey === rowKey) return false;
     this.radioRowKey = rowKey;
     return true;
   }
 
-  /** 删除行后清理关联的多选/单选/禁用键 */
+  /** 删除行后清理关联的多选/单选/禁用键（全选态删除未排除的可选行同样标记 selectionChanged） */
   pruneKeys(removedKeys: readonly RowKey[]): { selectionChanged: boolean; radioChanged: boolean } {
     let selectionChanged = false;
     let radioChanged = false;
     for (let i = 0; i < removedKeys.length; i++) {
       const key = removedKeys[i]!;
-      if (this.selectedKeys.delete(key)) selectionChanged = true;
-      if (this.excludedKeys.delete(key)) selectionChanged = true;
-      this.disabledKeys.delete(key);
+      const wasDisabled = this.disabledKeys.delete(key);
+      const wasSelected = this.selectedKeys.delete(key);
+      const wasExcluded = this.excludedKeys.delete(key);
+      const hadKnownSet = this.knownRowKeySet !== null;
+      const wasKnown = hadKnownSet ? this.knownRowKeySet!.delete(key) : true;
+      if (this.currentRowKeySet?.delete(key) && wasSelected) {
+        this.currentSelectedCount = Math.max(0, this.currentSelectedCount - 1);
+      }
+      if (wasSelected || wasExcluded || (this.selectAllMode && !wasDisabled && wasKnown)) {
+        selectionChanged = true;
+      }
+      if (this.selectAllMode && wasKnown && this.totalCount > 0) {
+        this.totalCount -= 1;
+      }
       if (this.radioRowKey === key) {
         this.radioRowKey = null;
         radioChanged = true;
       }
+    }
+    if (this.selectAllMode && this.getSelectableCount() === 0) {
+      this.selectAllMode = false;
+      this.excludedKeys.clear();
     }
     return { selectionChanged, radioChanged };
   }

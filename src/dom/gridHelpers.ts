@@ -1,4 +1,13 @@
-import { clamp, getValueByPath, isArray, isFunction, isNumber, isObject, isRowKey } from "../core";
+import {
+  clamp,
+  getOrCreateAutoRowKey,
+  getValueByPath,
+  isArray,
+  isFunction,
+  isNumber,
+  isObject,
+  isRowKey,
+} from "../core";
 import type {
   CellTooltipConfig,
   ClipboardConfig,
@@ -14,7 +23,7 @@ import type {
   SortItem,
 } from "../core";
 
-/** 构建行主键提取函数：优先级 getRowKey > rowKey（点路径） > 行下标 index */
+/** 构建行主键提取函数：优先级 getRowKey > rowKey（点路径） > WeakMap 隐式稳定键 */
 export function createRowKeyGetter<Row>(
   rowKey?: string,
   getRowKey?: (row: Row, index: number) => RowKey,
@@ -23,10 +32,10 @@ export function createRowKeyGetter<Row>(
   if (rowKey) {
     return (row, index) => {
       const val = getValueByPath(row, rowKey);
-      return isRowKey(val) ? val : index;
+      return isRowKey(val) ? val : getOrCreateAutoRowKey(row, index);
     };
   }
-  return (_row, index) => index;
+  return (row, index) => getOrCreateAutoRowKey(row, index);
 }
 
 const THEME_TOKEN_VAR_MAP: ReadonlyArray<

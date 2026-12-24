@@ -1,4 +1,4 @@
-import { getValueByPath, isArray, setValueByPathImmutable } from "../core";
+import { getValueByPath, inheritAutoRowKey, isArray, setValueByPathImmutable } from "../core";
 import type { FieldChange, RowChangeSource, RowKey } from "../core";
 import type { RenderEntry } from "./RowPool";
 
@@ -80,6 +80,10 @@ export interface GridDataStoreOptions<Row> {
   onRowsRemoved: (removedKeys: RowKey[]) => void;
   /** 事务提交且有变更后重建排序/筛选/分组模型并同步渲染与状态栏 */
   onTransactionCommitted: () => void;
+  /** 单行更新导致主键发生变化（如草稿行原地回填真实 ID）时重建索引并刷新视图 */
+  onRowKeyChanged?: (oldKey: RowKey, newKey: RowKey) => void;
+  /** 局部回滚完成后通知清理关联历史记录 */
+  onRowsReverted?: (revertedKeys: readonly RowKey[]) => void;
   /** 全量 revertData 时清空撤销重做栈、通知历史变更并标记全行脏 */
   onFullRevert: () => void;
 }
@@ -240,6 +244,7 @@ export class GridDataStore<Row> {
       const [field, newValue] = entries[i]!;
       nextRow = setValueByPathImmutable(nextRow, field, newValue);
     }
+    inheritAutoRowKey(currentRow, nextRow);
     this.replaceRowRef(rowKey, currentRow, nextRow);
     return nextRow;
   }
@@ -335,45 +340,171 @@ export class GridDataStore<Row> {
     if (changes.length === 0) return;
 
     const nextRow = this.applyImmutableRowPatch(rowKey, currentRow, fieldUpdates);
-    this.markUpdated(rowKey, nextRow);
-    if (renderIdx !== undefined) {
-      this.opts.invalidateMeasuredRow(renderIdx, rowKey);
-      this.opts.markRowDirty(rowKey);
+    const nextKey = this.opts.getRowKey(nextRow, dataIndex);
+    const keyChanged = nextKey !== rowKey;
+    if (keyChanged) {
+      this.rekeyTracking(rowKey, nextKey, nextRow);
+    }
+    this.markUpdated(nextKey, nextRow);
+    if (keyChanged) {
+      this.opts.onRowKeyChanged?.(rowKey, nextKey);
+    } else if (renderIdx !== undefined) {
+      this.opts.invalidateMeasuredRow(renderIdx, nextKey);
+      this.opts.markRowDirty(nextKey);
     }
     this.opts.onDataMutated();
-    this.opts.emitRowChange({ row: nextRow, rowKey, rowIndex: dataIndex, changes, source });
+    this.opts.emitRowChange({ row: nextRow, rowKey: nextKey, rowIndex: dataIndex, changes, source });
     if (item) {
-      this.opts.revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
+      this.opts.revalidateRowIfNeeded(nextRow, dataIndex, nextKey);
     }
-    this.opts.scheduleRender();
-    this.opts.refreshStatusBar();
+    if (!keyChanged) {
+      this.opts.scheduleRender();
+      this.opts.refreshStatusBar();
+    }
   }
 
   /**
-   * 批量执行行级增删改事务，同步脏追踪、校验、选择态清理与模型重建
+   * 递归收集树形结构中所有节点的容器引用、下标与主键映射
+   * @param nodes 当前层级节点数组
+   * @param childrenField 子节点数组字段名
+   * @param out 输出映射表（key -> { container, index, row }）
+   */
+  private collectTreeNodeIndex(
+    nodes: Row[],
+    childrenField: string,
+    out: Map<RowKey, { container: Row[]; index: number; row: Row }>,
+  ): void {
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i]!;
+      out.set(this.opts.getRowKey(node, i), { container: nodes, index: i, row: node });
+      const children = (node as Record<string, unknown>)[childrenField];
+      if (isArray(children) && children.length > 0) {
+        this.collectTreeNodeIndex(children as Row[], childrenField, out);
+      }
+    }
+  }
+
+  /**
+   * 树形模式下递归过滤被删除的目标节点并同步维护脏追踪集合
+   * @param nodes 当前层级节点数组
+   * @param childrenField 子节点数组字段名
+   * @param removeSet 待删除主键集合
+   * @param removedKeys 实际被删除的主键收集列表
+   * @returns 过滤后的新节点数组
+   */
+  private filterTreeRemoved(
+    nodes: Row[],
+    childrenField: string,
+    removeSet: ReadonlySet<RowKey>,
+    removedKeys: RowKey[],
+  ): Row[] {
+    let mutated = false;
+    const next: Row[] = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i]!;
+      const key = this.opts.getRowKey(node, i);
+      if (removeSet.has(key)) {
+        if (!this.insertedKeys.has(key)) this.removedRows.push(node);
+        this.insertedKeys.delete(key);
+        this.updatedRowMap.delete(key);
+        this.originalRowMap.delete(key);
+        this.originalFieldMap.delete(key);
+        removedKeys.push(key);
+        mutated = true;
+        continue;
+      }
+      const children = (node as Record<string, unknown>)[childrenField];
+      if (isArray(children) && children.length > 0) {
+        const nextChildren = this.filterTreeRemoved(
+          children as Row[],
+          childrenField,
+          removeSet,
+          removedKeys,
+        );
+        if (nextChildren !== children) {
+          const cloned = { ...(node as Record<string, unknown>), [childrenField]: nextChildren } as Row;
+          inheritAutoRowKey(node, cloned);
+          next.push(cloned);
+          mutated = true;
+          continue;
+        }
+      }
+      next.push(node);
+    }
+    return mutated ? next : nodes;
+  }
+
+  /**
+   * 当行主键原地变更（如草稿行回填真实 ID）时，迁移全套脏追踪集合避免产生孤儿记录
+   * @param oldKey 变更前旧主键
+   * @param newKey 变更后新主键
+   * @param nextRow 最新行对象
+   */
+  private rekeyTracking(oldKey: RowKey, newKey: RowKey, nextRow: Row): void {
+    if (this.insertedKeys.delete(oldKey)) {
+      this.insertedKeys.add(newKey);
+    }
+    if (this.updatedRowMap.delete(oldKey)) {
+      this.updatedRowMap.set(newKey, nextRow);
+    }
+    const origRow = this.originalRowMap.get(oldKey);
+    if (origRow !== undefined) {
+      this.originalRowMap.delete(oldKey);
+      this.originalRowMap.set(newKey, origRow);
+    }
+    const origFields = this.originalFieldMap.get(oldKey);
+    if (origFields !== undefined) {
+      this.originalFieldMap.delete(oldKey);
+      this.originalFieldMap.set(newKey, origFields);
+    }
+    const srcIdx = this.sourceIndexMap.get(oldKey);
+    if (srcIdx !== undefined) {
+      this.sourceIndexMap.delete(oldKey);
+      this.sourceIndexMap.set(newKey, srcIdx);
+    }
+  }
+
+  /**
+   * 批量执行行级增删改事务，同步脏追踪、校验、选择态清理与模型重建。
+   * 注意：无 `rowKey`（隐式键）模式下，`update` 需传入原行对象引用；如需按主键传入局部字段补丁请使用 `updateRow(rowKey, patch)`。
    * @param tx 事务载荷（支持 remove / update / add 组合）
    */
   applyTransaction(tx: GridDataTransaction<Row>): void {
     let changed = false;
+    const isTree = this.opts.isTreeActive();
+    const childrenField = this.opts.getTreeChildrenField();
 
     if (tx.remove && tx.remove.length > 0) {
       const removeSet = new Set<RowKey>(tx.remove);
       const removedKeys: RowKey[] = [];
-      const nextSourceRows = this.opts.getSourceRows().filter((row, idx) => {
-        const key = this.opts.getRowKey(row, idx);
-        if (removeSet.has(key)) {
-          if (!this.insertedKeys.has(key)) this.removedRows.push(row);
-          this.insertedKeys.delete(key);
-          this.updatedRowMap.delete(key);
-          this.originalRowMap.delete(key);
-          this.originalFieldMap.delete(key);
-          removedKeys.push(key);
+      if (isTree) {
+        const nextTree = this.filterTreeRemoved(
+          this.opts.getSourceRows(),
+          childrenField,
+          removeSet,
+          removedKeys,
+        );
+        if (removedKeys.length > 0) {
+          this.opts.setSourceRows(nextTree);
           changed = true;
-          return false;
         }
-        return true;
-      });
-      this.opts.setSourceRows(nextSourceRows);
+      } else {
+        const nextSourceRows = this.opts.getSourceRows().filter((row, idx) => {
+          const key = this.opts.getRowKey(row, idx);
+          if (removeSet.has(key)) {
+            if (!this.insertedKeys.has(key)) this.removedRows.push(row);
+            this.insertedKeys.delete(key);
+            this.updatedRowMap.delete(key);
+            this.originalRowMap.delete(key);
+            this.originalFieldMap.delete(key);
+            removedKeys.push(key);
+            changed = true;
+            return false;
+          }
+          return true;
+        });
+        this.opts.setSourceRows(nextSourceRows);
+      }
       if (removedKeys.length > 0) {
         this.opts.onRowsRemoved(removedKeys);
       }
@@ -381,16 +512,26 @@ export class GridDataStore<Row> {
 
     if (tx.update && tx.update.length > 0) {
       const sourceRows = this.opts.getSourceRows();
-      const keyIndexMap = new Map<RowKey, number>();
-      for (let i = 0; i < sourceRows.length; i++) {
-        keyIndexMap.set(this.opts.getRowKey(sourceRows[i]!, i), i);
+      const treeNodeMap = isTree
+        ? new Map<RowKey, { container: Row[]; index: number; row: Row }>()
+        : null;
+      const keyIndexMap = isTree ? null : new Map<RowKey, number>();
+      if (treeNodeMap) {
+        this.collectTreeNodeIndex(sourceRows, childrenField, treeNodeMap);
+      } else if (keyIndexMap) {
+        for (let i = 0; i < sourceRows.length; i++) {
+          keyIndexMap.set(this.opts.getRowKey(sourceRows[i]!, i), i);
+        }
       }
+      const lastTreeAllNodes = isTree ? this.opts.getLastTreeAllNodes() : null;
+
       for (let i = 0; i < tx.update.length; i++) {
         const nextRow = tx.update[i]!;
         const key = this.opts.getRowKey(nextRow, i);
-        const srcIdx = keyIndexMap.get(key);
-        const target = srcIdx !== undefined ? sourceRows[srcIdx] : undefined;
-        if (target && srcIdx !== undefined) {
+        const treeLoc = treeNodeMap?.get(key);
+        const srcIdx = keyIndexMap?.get(key);
+        const target = treeLoc ? treeLoc.row : srcIdx !== undefined ? sourceRows[srcIdx] : undefined;
+        if (target) {
           const nextEntries = Object.entries(nextRow as Record<string, unknown>);
           if (!this.insertedKeys.has(key)) {
             if (!this.originalRowMap.has(key)) {
@@ -408,7 +549,16 @@ export class GridDataStore<Row> {
             ...(target as Record<string, unknown>),
             ...(nextRow as Record<string, unknown>),
           } as Row;
-          sourceRows[srcIdx] = mergedRow;
+          inheritAutoRowKey(target, mergedRow);
+          if (treeLoc) {
+            treeLoc.container[treeLoc.index] = mergedRow;
+            if (lastTreeAllNodes) {
+              const allIdx = lastTreeAllNodes.indexOf(target);
+              if (allIdx !== -1) lastTreeAllNodes[allIdx] = mergedRow;
+            }
+          } else if (srcIdx !== undefined) {
+            sourceRows[srcIdx] = mergedRow;
+          }
           this.markUpdated(key, mergedRow);
           const displayIdx = this.opts.getRenderIndex(key);
           this.opts.invalidateMeasuredRow(displayIdx, key);
@@ -487,7 +637,17 @@ export class GridDataStore<Row> {
         ? rowKeys
         : [...new Set([...this.originalRowMap.keys(), ...this.originalFieldMap.keys()])];
     const invalidatedKeys: RowKey[] = [];
+    const revertedKeys: RowKey[] = [];
     const sourceRows = this.opts.getSourceRows();
+    const isTree = this.opts.isTreeActive();
+    let treeNodeMap: Map<RowKey, { container: Row[]; index: number; row: Row }> | null = null;
+    const ensureTreeNodeMap = (): Map<RowKey, { container: Row[]; index: number; row: Row }> => {
+      if (!treeNodeMap) {
+        treeNodeMap = new Map();
+        this.collectTreeNodeIndex(sourceRows, this.opts.getTreeChildrenField(), treeNodeMap);
+      }
+      return treeNodeMap;
+    };
 
     for (let i = 0; i < targets.length; i++) {
       const rowKey = targets[i]!;
@@ -495,9 +655,21 @@ export class GridDataStore<Row> {
       const renderIdx = this.opts.getRenderIndex(rowKey);
       const item = renderIdx !== undefined ? this.opts.getDataAtRenderIndex(renderIdx) : null;
       const srcIdx = item ? undefined : this.sourceIndexMap.get(rowKey);
-      const currentRow = item ? item.row : srcIdx !== undefined ? sourceRows[srcIdx] : undefined;
+      const treeLoc = !item && srcIdx === undefined && isTree ? ensureTreeNodeMap().get(rowKey) : undefined;
+      const currentRow = item
+        ? item.row
+        : srcIdx !== undefined
+          ? sourceRows[srcIdx]
+          : treeLoc?.row;
       if (origRow && currentRow) {
-        this.replaceRowRef(rowKey, currentRow, origRow);
+        if (treeLoc) {
+          treeLoc.container[treeLoc.index] = origRow;
+          const allNodes = this.opts.getLastTreeAllNodes();
+          const allIdx = allNodes.indexOf(currentRow);
+          if (allIdx !== -1) allNodes[allIdx] = origRow;
+        } else {
+          this.replaceRowRef(rowKey, currentRow, origRow);
+        }
         if (this.opts.invalidateRevertedRowHeight(renderIdx, rowKey)) {
           invalidatedKeys.push(rowKey);
         }
@@ -507,6 +679,7 @@ export class GridDataStore<Row> {
         if (item) {
           this.opts.revalidateRowIfNeeded(origRow, item.dataIndex, rowKey);
         }
+        revertedKeys.push(rowKey);
       }
       this.originalRowMap.delete(rowKey);
       this.originalFieldMap.delete(rowKey);
@@ -521,6 +694,8 @@ export class GridDataStore<Row> {
       this.originalRowMap.clear();
       this.originalFieldMap.clear();
       this.opts.onFullRevert();
+    } else if (revertedKeys.length > 0) {
+      this.opts.onRowsReverted?.(revertedKeys);
     }
     this.opts.onDataMutated();
     this.opts.renderSync();
