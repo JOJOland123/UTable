@@ -26,7 +26,7 @@ export interface PaginationBarOptions {
   onHeightChange?: () => void;
 }
 
-const DEFAULT_PAGINATION_HEIGHT = 44;
+const DEFAULT_PAGINATION_HEIGHT = 48;
 
 const PREV_SVG =
   '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">' +

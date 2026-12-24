@@ -259,15 +259,25 @@
   box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.45);
 }
 
+.ut-root[data-theme="dark"] .ut-pagination-btn {
+  background-color: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+}
+
 .ut-root[data-theme="dark"] .ut-pagination-btn:hover:not(:disabled):not(.is-active) {
-  background-color: rgba(148, 163, 184, 0.12);
-  color: #38bdf8;
+  background-color: rgba(148, 163, 184, 0.22);
+  color: var(--ut-primary-color, #38bdf8);
 }
 
 .ut-root[data-theme="dark"] .ut-pagination-btn.is-active {
-  border-color: #38bdf8;
-  background-color: rgba(56, 189, 248, 0.16);
-  color: #38bdf8;
+  border-color: var(--ut-primary-color, #38bdf8);
+  background-color: var(--ut-primary-color, #38bdf8);
+  color: #ffffff;
+}
+
+.ut-root[data-theme="dark"] .ut-pagination-btn:disabled {
+  background-color: rgba(148, 163, 184, 0.06);
+  color: #64748b;
 }
 
 .ut-pagination-size-menu[data-theme="dark"] {
@@ -287,10 +297,9 @@
 }
 
 .ut-pagination-size-menu[data-theme="dark"] .ut-pagination-size-option.is-selected {
-  background-color: rgba(56, 189, 248, 0.16);
-  color: #38bdf8;
+  color: var(--ut-primary-color, #38bdf8);
 }
 
 .ut-pagination-size-menu[data-theme="dark"] .ut-pagination-size-check-wrap {
-  color: #38bdf8;
+  color: var(--ut-primary-color, #38bdf8);
 }
