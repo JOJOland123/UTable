@@ -65,7 +65,8 @@
     "test:unit": "vitest run --exclude tests/performance.test.ts",
     "test:perf": "vitest run tests/performance.test.ts",
     "test:run": "pnpm run test:unit && pnpm run test:perf",
-    "release": "bumpp package.json src/core/index.ts"
+    "changelog": "node scripts/update-changelog.mjs",
+    "release": "bumpp package.json src/core/index.ts --execute \"node scripts/update-changelog.mjs --stage\""
   },
   "peerDependencies": {
     "vue": ">=3.3.0"

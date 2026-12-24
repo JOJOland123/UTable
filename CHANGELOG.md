@@ -2,6 +2,65 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.6.5 (2026-12-23)
+
+### 性能优化
+- **dom**: 缓存 `viewportTopOffset`，消除滚动热路径每帧强制同步回流。
+
+### 问题修复
+- **dom**: 给 `.ut-root` 增加 `isolation: isolate` 隔离层叠上下文，校准吸顶态竖向滚动条轨道起点与可用长度，避免与表头或外层滚动条互相遮挡。
+
+## v0.6.4 (2026-12-23)
+
+### 问题修复
+- **dom**: 统一 `showOverflow: false` 换行模式、老内核与空态插槽 `.ut-empty` 为块级/纵向布局，修复 Vue Fragment 多 `<div>` 被横向 Flex 排成横排的问题。
+
+## v0.6.3 (2026-12-23)
+
+### 问题修复
+- **dom**: 移除格内表单/按钮获焦触发的外层 `.ut-cell` 蓝框，仅保留单元格自身的 `:focus-visible` 键盘无障碍焦点环。
+
+## v0.6.2 (2026-12-23)
+
+### 问题修复
+- **dom**: 支持自定义 `cellRenderer` 与 Vue 插槽列生效 `showOverflow: N` 多行省略（普通格与合并格均兼容）。
+
+## v0.6.1 (2026-12-23)
+
+### 问题修复
+- **dom**: 补齐自定义表头 `.ut-header-custom`、合并单元格自定义渲染与选择列插槽 `.ut-selector-slot` 的省略号、换行与多行省略样式。
+
+## v0.6.0 (2026-12-23)
+
+### 问题修复
+- **dom**: 自定义单元格在现代浏览器零额外 DOM 启用块级省略号（`.ut-cell--text`），Chrome < 123 等老内核自动回退 `.ut-cell-content`。
+
+## v0.5.9 (2026-12-23)
+
+### 性能优化
+- 优化在屏行池峰值复用保留（树折叠/筛选时不销毁重建行池与 Vue Portal）、缓存 Vue `Teleport` VNode 跳过未变更子树 diff，并支持异步树数据首次到达自动应用 `defaultExpandAll` / `defaultExpandedKeys`。
+
+### 文档
+- 文档站按 Vue 3 / 原生 TS 彻底解耦专题正文与 API 联动过滤，拆分 API 单行条目、收紧页面间距并重写性能与底层实现说明。
+
+## v0.5.8 (2026-12-23)
+
+### 新特性
+- **vue**: 新增 `showAction` 快捷后置操作列配置（默认右固定、配合 `#action` 插槽，自动去重且不继承排序/编辑图标）与 `#action` / `#action_header` 插槽类型。
+
+## v0.5.7 (2026-12-23)
+
+### 新特性
+- `rangeSelection` 默认值调整为 `false`（保留普通业务表格原生拖选文字体验），并支持列级 `ColumnDef.rangeSelection` 双向独立覆盖。
+
+### 问题修复
+- 修复开启区域框选时单元格内双击无法原生选中文字的问题。
+
+## v0.5.5 ~ v0.5.6 (2026-12-23)
+
+### 问题修复
+- **grid**: 优化 `setData()` 行高缓存保留与滚动锚点稳定，并将文档站 API 速查表改用 `<UTable>` 原生树形模式渲染。
+
 ## v0.5.4 (2026-12-22)
 
 ### Features & Enhancements
