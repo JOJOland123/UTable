@@ -288,7 +288,7 @@ export class ColumnModel<Row = Record<string, unknown>> {
         ? Math.max(leaf.minWidth, explicitWidth)
         : leaf.def.type
           ? Math.max(leaf.minWidth, leaf.def.minWidth ?? utilityDefaultWidth)
-          : Math.max(leaf.minWidth, leaf.def.minWidth ?? DEFAULT_COLUMN_WIDTH);
+          : Math.max(leaf.minWidth, leaf.def.minWidth ?? this.defaults.minWidth ?? DEFAULT_COLUMN_WIDTH);
       baseWidths[i] = base;
       totalBaseWidth += base;
       if (!isNumber(explicitWidth) && (!leaf.def.type || isNumber(leaf.def.flex))) {

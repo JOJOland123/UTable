@@ -954,6 +954,7 @@ export function createGrid<Row = Record<string, unknown>>(
       if (isAutoHeightMode()) {
         if (totalScrollDelta !== 0 && shouldCompensateScrollTop()) {
           scrollController.adjustScrollBy(totalScrollDelta);
+          scrollController.adjustStickyTopBy(totalScrollDelta);
           pendingAutoScrollDelta += totalScrollDelta;
           scrollController.scheduleSync();
         }
@@ -1379,9 +1380,11 @@ export function createGrid<Row = Record<string, unknown>>(
     getHeaderHeight: () => headerHeight,
     getPinnedTopHeight: () => pinnedTopHeight + stickyGroupBarHeight,
     onAfterStickySync: () => {
+      pendingAutoScrollDelta = 0;
       syncScrollbars(getBodyViewportHeight(), columnModel.totalWidth);
     },
     onExternalViewportChange: (autoWindow) => {
+      pendingAutoScrollDelta = 0;
       externalAutoWindow = autoWindow;
       try {
         renderSync();
@@ -1902,6 +1905,7 @@ export function createGrid<Row = Record<string, unknown>>(
       if (isAutoHeightMode()) {
         if (totalScrollDelta !== 0 && shouldCompensateScrollTop()) {
           scrollController.adjustScrollBy(totalScrollDelta);
+          scrollController.adjustStickyTopBy(totalScrollDelta);
           pendingAutoScrollDelta += totalScrollDelta;
           scrollController.scheduleSync();
         }
@@ -2509,6 +2513,7 @@ export function createGrid<Row = Record<string, unknown>>(
         lastAutoBodyHeightPx = "";
         lastAutoBodyHeight = 0;
       }
+      pendingAutoScrollDelta = 0;
       cachedBodyHeight = 0;
       viewportHeight = 0;
     }

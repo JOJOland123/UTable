@@ -110,6 +110,8 @@ export class ScrollController {
   private trackingBound = false;
   private wasConnected = false;
   private lastStickyTop = 0;
+  private lastMaxTravel = Infinity;
+  private lastScaleY = 1;
   private lastBottomInset = 0;
   private lastPaginationBottomInset = 0;
   private lastLoadingActive = false;
@@ -341,6 +343,23 @@ export class ScrollController {
   /** 获取吸底分页条因外层容器底部裁切需要上浮的底部偏移量（px） */
   getPaginationBottomInset(): number {
     return this.lastPaginationBottomInset;
+  }
+
+  /**
+   * 纯数值增量同步吸顶表头偏移（零 DOM 读取、零强制回流）：
+   * 当动态行高补偿触发外层滚动增量平移时，同帧同步修正已吸顶的表头/置顶行位移。
+   * @param deltaPx 外层滚动补偿增量（px，正值表示向下滚动、吸顶偏移同步增加）
+   */
+  adjustStickyTopBy(deltaPx: number): void {
+    if (this.destroyed || deltaPx === 0 || !this.isStickyEnabled() || this.lastStickyTop <= 0) {
+      return;
+    }
+    const rounded = Math.round(deltaPx / this.lastScaleY);
+    if (rounded === 0) return;
+    const nextStickyTop = Math.max(0, Math.min(this.lastMaxTravel, this.lastStickyTop + rounded));
+    if (nextStickyTop !== this.lastStickyTop) {
+      this.applyStickyTransform(nextStickyTop);
+    }
   }
 
   /**
@@ -599,6 +618,7 @@ export class ScrollController {
       const rootH = this.rootEl.offsetHeight;
       const { scaleY } = this.computeScaleFactorsFromRect(rootRect, rootW, rootH);
       scaleYForAuto = scaleY;
+      this.lastScaleY = scaleY;
 
       const headerH = this.getHeaderHeight() + this.getPinnedTopHeight();
       const rootInnerTop = rootRect.top + this.rootEl.clientTop * scaleY;
@@ -610,6 +630,7 @@ export class ScrollController {
         const offsetTop = cfg.offsetTop ?? 0;
         const offsetBottom = cfg.offsetBottom ?? 0;
         const maxTravel = Math.max(0, rootH - headerH - 48);
+        this.lastMaxTravel = maxTravel;
         const rawDelta = (clip.hostTop + offsetTop - rootInnerTop) / scaleY;
         nextStickyTop = Math.max(0, Math.min(maxTravel, Math.round(rawDelta)));
 
