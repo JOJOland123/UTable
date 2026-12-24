@@ -5,6 +5,7 @@ import type {
   ColumnFilterValue,
   ColumnStateSnapshot,
   ExportMatrix,
+  GridBorderMode,
   GridDensity,
   GridInstance,
   GridLocale,
@@ -254,12 +255,18 @@ export class UTableApi<Row = Record<string, unknown>> {
     const seq = ++this.requestSeq;
     this.loading.value = true;
     this.syncLoadingToGrid(true);
+    let requestParams: UTableFetchParams = {};
+    let fetchSucceeded = false;
+    let fetchedRows: Row[] | undefined;
+    let fetchedRawRes: unknown;
+    let fetchError: unknown;
+    let stale = false;
     try {
       const pageParams: Partial<UTableFetchParams> =
         activePg.enabled && activePg.mode !== "client"
           ? { currentPage: activePg.currentPage, pageSize: activePg.pageSize }
           : {};
-      let requestParams: UTableFetchParams = {
+      requestParams = {
         ...pageParams,
         sorts: this.grid?.getSorts() ?? [],
         filters: this.grid?.getFilters() ?? {},
@@ -271,12 +278,14 @@ export class UTableApi<Row = Record<string, unknown>> {
       }
       const rawRes = await fetchCfg.api(requestParams);
       if (seq !== this.requestSeq) {
+        stale = true;
         return this.getData();
       }
       const rows = fetchCfg.afterFetch
         ? await fetchCfg.afterFetch(rawRes)
         : extractFetchedRows<Row>(rawRes, fetchCfg.fetchField);
       if (seq !== this.requestSeq) {
+        stale = true;
         return this.getData();
       }
       const latestPg = this.getPagination();
@@ -291,13 +300,37 @@ export class UTableApi<Row = Record<string, unknown>> {
       this.grid?.setData(rows);
       this.syncSelectionFromGrid();
       this.syncPaginationFromGrid();
-      return rows;
+      fetchSucceeded = true;
+      fetchedRows = rows;
+      fetchedRawRes = rawRes;
+    } catch (error) {
+      fetchError = error;
+      if (seq !== this.requestSeq) {
+        stale = true;
+        throw error;
+      }
     } finally {
       if (seq === this.requestSeq) {
         this.loading.value = false;
         this.syncLoadingToGrid(false);
       }
     }
+
+    // 在 loading 复位且脱离 try/catch 后派发 fetch-end，防止监听器抛错触发二次派发或污染请求结果
+    if (!stale && seq === this.requestSeq) {
+      if (fetchSucceeded) {
+        this.callbacks?.onFetchEnd?.({
+          ok: true,
+          params: requestParams,
+          rows: fetchedRows!,
+          data: fetchedRawRes,
+        });
+        return fetchedRows!;
+      }
+      this.callbacks?.onFetchEnd?.({ ok: false, params: requestParams, error: fetchError });
+      throw fetchError;
+    }
+    return this.getData();
   }
 
   /** 同步分页状态镜像 */
@@ -644,12 +677,20 @@ export class UTableApi<Row = Record<string, unknown>> {
 
   /** 动态更新容器高度模式 */
   setHeight(height: number | "auto" | undefined): void {
+    if (this.callbacks) {
+      this.setProps({ height });
+      return;
+    }
     this.setState({ height });
     this.grid?.setHeight(height);
   }
 
   /** 动态更新整页粘性表头配置 */
   setStickyHeader(stickyHeader?: boolean | StickyHeaderConfig): void {
+    if (this.callbacks) {
+      this.setProps({ stickyHeader });
+      return;
+    }
     this.setState({ stickyHeader });
     this.grid?.setStickyHeader(stickyHeader);
   }
@@ -691,7 +732,7 @@ export class UTableApi<Row = Record<string, unknown>> {
   }
 
   /** 动态切换边框展示模式 */
-  setBorder(border: "full" | "inner" | "outer" | "none"): void {
+  setBorder(border: GridBorderMode): void {
     this.setState({ border });
     this.grid?.setBorder(border);
   }

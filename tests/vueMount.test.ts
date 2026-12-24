@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp, h, nextTick, reactive, ref, toRaw, type App } from "vue";
-import { EN_US_LOCALE, type ColumnFilterMap, type SortItem } from "../src/core";
-import { useTable, type VueColumnDef } from "../src/vue";
+import { EN_US_LOCALE, type ColumnFilterMap, type GridBorderMode, type SortItem } from "../src/core";
+import { UTable, useTable, type UTableFetchEndPayload, type VueColumnDef } from "../src/vue";
 
 interface EmployeeRow {
   id: number;
@@ -795,5 +795,335 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     await api2.reload();
     await nextTick();
     expect(setDataCalls).toBe(1);
+  });
+
+  it('supports <UTable border="horizontal" /> prop and tableApi.setBorder("horizontal")', async () => {
+    const borderRef = ref<GridBorderMode>("horizontal");
+    const columns: VueColumnDef<EmployeeRow>[] = [
+      { field: "name", title: "姓名", width: 120 },
+      { field: "role", title: "角色", width: 120 },
+    ];
+    const data: EmployeeRow[] = [
+      { id: 1, name: "张伟", role: "架构师" },
+      { id: 2, name: "李娜", role: "前端" },
+    ];
+
+    const directColumns: VueColumnDef<Record<string, unknown>>[] = [
+      { field: "name", title: "姓名", width: 120 },
+      { field: "role", title: "角色", width: 120 },
+    ];
+    const directData: Record<string, unknown>[] = [
+      { id: 1, name: "张伟", role: "架构师" },
+      { id: 2, name: "李娜", role: "前端" },
+    ];
+
+    // 1. 直接使用 <UTable border="horizontal" /> 并动态切换 border prop
+    const { host: directHost } = mountVue(() =>
+      createApp({
+        render: () =>
+          h(UTable, {
+            rowKey: "id",
+            columns: directColumns,
+            data: directData,
+            border: borderRef.value,
+          }),
+      }),
+    );
+    await nextTick();
+    await nextTick();
+
+    const directRoot = directHost.querySelector<HTMLElement>(".ut-root")!;
+    expect(directRoot.classList.contains("ut-border-horizontal")).toBe(true);
+    expect(directRoot.classList.contains("ut-border-full")).toBe(false);
+
+    borderRef.value = "full";
+    await nextTick();
+    expect(directRoot.classList.contains("ut-border-full")).toBe(true);
+    expect(directRoot.classList.contains("ut-border-horizontal")).toBe(false);
+
+    borderRef.value = "horizontal";
+    await nextTick();
+    expect(directRoot.classList.contains("ut-border-horizontal")).toBe(true);
+
+    // 2. 通过 useTable + tableApi.setBorder("horizontal") / setProps({ border: "horizontal" })
+    const [Table, tableApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      columns,
+      data,
+      border: "none",
+    });
+    const { host: apiHost } = mountVue(() => createApp({ render: () => h(Table) }));
+    await nextTick();
+    await nextTick();
+
+    const apiRoot = apiHost.querySelector<HTMLElement>(".ut-root")!;
+    expect(apiRoot.classList.contains("ut-border-none")).toBe(true);
+
+    tableApi.setBorder("horizontal");
+    await nextTick();
+    expect(apiRoot.classList.contains("ut-border-horizontal")).toBe(true);
+    expect(apiRoot.classList.contains("ut-border-none")).toBe(false);
+
+    tableApi.setProps({ border: "outer" });
+    await nextTick();
+    expect(apiRoot.classList.contains("ut-border-outer")).toBe(true);
+    tableApi.setProps({ border: "horizontal" });
+    await nextTick();
+    expect(apiRoot.classList.contains("ut-border-horizontal")).toBe(true);
+  });
+
+  it("emits @fetch-end on success/error and suppresses stale events during concurrent reload()", async () => {
+    const events: UTableFetchEndPayload<EmployeeRow>[] = [];
+    type Deferred<T> = {
+      promise: Promise<T>;
+      resolve: (value: T) => void;
+      reject: (reason?: unknown) => void;
+    };
+    const createDeferred = <T>(): Deferred<T> => {
+      let resolve!: (value: T) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+
+    const queue: Deferred<unknown>[] = [];
+    const [Table, tableApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      columns: [
+        { field: "name", title: "姓名", width: 120 },
+        { field: "role", title: "角色", width: 120 },
+      ],
+      searchInfo: { dept: "core" },
+      immediate: false,
+      api: async () => {
+        const d = createDeferred<unknown>();
+        queue.push(d);
+        return d.promise;
+      },
+    });
+
+    mountVue(() =>
+      createApp({
+        render: () =>
+          h(Table, {
+            onFetchEnd: (payload) => {
+              events.push(payload);
+            },
+          }),
+      }),
+    );
+    await nextTick();
+    await nextTick();
+
+    // 1. 请求成功：触发 { ok: true, params, rows, data }
+    const rawOk = {
+      records: [{ id: 1, name: "张伟", role: "架构师" }],
+      total: 1,
+    };
+    const okPromise = tableApi.reload({ tag: "ok-1" });
+    queue.shift()!.resolve(rawOk);
+    const okRows = await okPromise;
+    expect(okRows).toEqual(rawOk.records);
+    expect(events).toHaveLength(1);
+    const ev0 = events[0]!;
+    expect(ev0.ok).toBe(true);
+    expect(ev0.params).toMatchObject({ dept: "core", tag: "ok-1" });
+    if (ev0.ok) {
+      expect(ev0.rows).toEqual(rawOk.records);
+      expect(ev0.data).toBe(rawOk);
+    }
+    expect(tableApi.loading.value).toBe(false);
+
+    // 2. 请求抛错：触发 { ok: false, params, error } 且 reload() 正常 reject
+    const boom = new Error("fetch failed");
+    const errPromise = tableApi.reload({ tag: "err-1" });
+    queue.shift()!.reject(boom);
+    await expect(errPromise).rejects.toThrow("fetch failed");
+    expect(events).toHaveLength(2);
+    const ev1 = events[1]!;
+    expect(ev1.ok).toBe(false);
+    expect(ev1.params).toMatchObject({ dept: "core", tag: "err-1" });
+    if (!ev1.ok) {
+      expect(ev1.error).toBe(boom);
+    }
+    expect(tableApi.loading.value).toBe(false);
+
+    // 3. 并发 reload()：过期成功请求不触发过时的 fetch-end
+    const staleOkPromise = tableApi.reload({ tag: "stale-ok" });
+    const latestOkPromise = tableApi.reload({ tag: "latest-ok" });
+    const dStaleOk = queue.shift()!;
+    const dLatestOk = queue.shift()!;
+
+    const latestRaw = [{ id: 20, name: "最新数据", role: "TL" }];
+    dLatestOk.resolve(latestRaw);
+    await latestOkPromise;
+    expect(events).toHaveLength(3);
+    const ev2 = events[2]!;
+    expect(ev2.ok).toBe(true);
+    expect(ev2.params).toMatchObject({ tag: "latest-ok" });
+    if (ev2.ok) {
+      expect(ev2.rows).toEqual(latestRaw);
+    }
+
+    dStaleOk.resolve([{ id: 10, name: "过期数据", role: "Old" }]);
+    await staleOkPromise;
+    expect(events).toHaveLength(3);
+    expect(tableApi.getData()).toEqual(latestRaw);
+
+    // 4. 并发 reload()：过期失败请求不触发过时的 fetch-end，但对应 promise 仍正常 reject
+    const staleErrPromise = tableApi.reload({ tag: "stale-err" });
+    const latestOk2Promise = tableApi.reload({ tag: "latest-ok-2" });
+    const dStaleErr = queue.shift()!;
+    const dLatestOk2 = queue.shift()!;
+
+    const latestRaw2 = [{ id: 30, name: "二次最新", role: "IC" }];
+    dLatestOk2.resolve(latestRaw2);
+    await latestOk2Promise;
+    expect(events).toHaveLength(4);
+    expect(events[3]?.ok).toBe(true);
+    expect(events[3]?.params).toMatchObject({ tag: "latest-ok-2" });
+
+    dStaleErr.reject(new Error("stale failure"));
+    await expect(staleErrPromise).rejects.toThrow("stale failure");
+    expect(events).toHaveLength(4);
+    expect(tableApi.loading.value).toBe(false);
+    expect(tableApi.getData()).toEqual(latestRaw2);
+
+    // 5. @fetch-end 触发时 loading 已复位为 false，且监听器抛错不会导致二次派发 { ok: false }
+    let loadingInsideCallback: boolean | null = null;
+    let shouldThrowInListener = false;
+    const events2: UTableFetchEndPayload<EmployeeRow>[] = [];
+    const [Table2, api2] = useTable<EmployeeRow>({
+      rowKey: "id",
+      columns: [
+        { field: "name", title: "姓名", width: 120 },
+        { field: "role", title: "角色", width: 120 },
+      ],
+      immediate: false,
+      api: async () => [{ id: 99, name: "回调测试", role: "QA" }],
+    });
+    const mounted2 = mountVue(() =>
+      createApp({
+        render: () =>
+          h(Table2, {
+            onFetchEnd: (payload: UTableFetchEndPayload<EmployeeRow>) => {
+              loadingInsideCallback = api2.loading.value;
+              events2.push(payload);
+              if (shouldThrowInListener) {
+                throw new Error("listener boom");
+              }
+            },
+          }),
+      }),
+    );
+    await nextTick();
+    await nextTick();
+
+    await api2.reload();
+    expect(loadingInsideCallback).toBe(false);
+    expect(events2).toHaveLength(1);
+    expect(events2[0]?.ok).toBe(true);
+
+    shouldThrowInListener = true;
+    await expect(api2.reload()).rejects.toThrow("listener boom");
+    // 只派发了 1 次 { ok: true }，绝不会进入 catch 再派发一次 { ok: false }
+    expect(events2).toHaveLength(2);
+    expect(events2[1]?.ok).toBe(true);
+    expect(api2.loading.value).toBe(false);
+
+    // 组件卸载后，飞行中的请求不再派发 fetch-end
+    shouldThrowInListener = false;
+    mounted2.app.unmount();
+    await api2.reload();
+    expect(events2).toHaveLength(2);
+  });
+
+  it("syncs .ut-auto-height and bodyEl.style.height when toggling stickyHeader and height in Vue useTable", async () => {
+    const stickyRef = ref<boolean | { offsetTop?: number }>(true);
+    const heightRef = ref<number | "auto" | undefined>(undefined);
+    const columns: VueColumnDef<EmployeeRow>[] = [
+      { field: "name", title: "姓名", width: 120 },
+      { field: "role", title: "角色", width: 120 },
+    ];
+    const data: EmployeeRow[] = [
+      { id: 1, name: "张伟", role: "架构师" },
+      { id: 2, name: "李娜", role: "前端" },
+      { id: 3, name: "王五", role: "全栈" },
+    ];
+
+    const [Table, tableApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      rowHeight: 40,
+      columns,
+      data,
+    });
+
+    const { host } = mountVue(() =>
+      createApp({
+        render: () =>
+          h(Table, {
+            stickyHeader: stickyRef.value,
+            height: heightRef.value,
+          }),
+      }),
+    );
+    await nextTick();
+    await nextTick();
+
+    const wrapperEl = host.querySelector<HTMLElement>(".ut-vue-wrapper")!;
+    const vueHostEl = host.querySelector<HTMLElement>(".ut-vue-host")!;
+    const rootEl = host.querySelector<HTMLElement>(".ut-root")!;
+    const bodyEl = host.querySelector<HTMLElement>(".ut-body")!;
+
+    // 1. 初始 stickyHeader: true + height: undefined -> 自动进入 auto-height，外层 wrapper/host 不带 height: 100%
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(true);
+    expect(bodyEl.style.height).toBe("120px");
+    expect(wrapperEl.style.height).toBe("");
+    expect(vueHostEl.style.height).toBe("");
+
+    // 2. 动态切换 stickyHeader: false -> 退出 auto-height，外层 wrapper/host 恢复 height: 100%
+    stickyRef.value = false;
+    await nextTick();
+    await nextTick();
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(false);
+    expect(bodyEl.style.height).toBe("");
+    expect(wrapperEl.style.height).toBe("100%");
+    expect(vueHostEl.style.height).toBe("100%");
+
+    // 3. 动态切换 stickyHeader: { offsetTop: 48 } -> 重新进入 auto-height 并恢复 bodyEl.style.height
+    stickyRef.value = { offsetTop: 48 };
+    await nextTick();
+    await nextTick();
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(true);
+    expect(bodyEl.style.height).toBe("120px");
+    expect(wrapperEl.style.height).toBe("");
+
+    // 4. 组合显式 height: 240 -> 显式 height 优先，退出 auto-height 且清理 bodyEl.style.height
+    heightRef.value = 240;
+    await nextTick();
+    await nextTick();
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(false);
+    expect(rootEl.style.height).toBe("240px");
+    expect(bodyEl.style.height).toBe("");
+    expect(wrapperEl.style.height).toBe("");
+
+    // 5. 恢复 height: undefined（此时 stickyHeader 仍为 { offsetTop: 48 }）-> 重新进入 auto-height
+    heightRef.value = undefined;
+    await nextTick();
+    await nextTick();
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(true);
+    expect(bodyEl.style.height).toBe("120px");
+    expect(wrapperEl.style.height).toBe("");
+
+    // 6. 通过 tableApi.setStickyHeader(false) 命令式关闭 -> 即使 prop 仍为 { offsetTop: 48 }，外层 wrapper/host 也同步恢复 height: 100%
+    tableApi.setStickyHeader(false);
+    await nextTick();
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(false);
+    expect(bodyEl.style.height).toBe("");
+    expect(wrapperEl.style.height).toBe("100%");
+    expect(vueHostEl.style.height).toBe("100%");
   });
 });

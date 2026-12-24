@@ -554,6 +554,8 @@
   border-radius: 0;
 }
 
+.ut-root.ut-border-horizontal .ut-cell,
+.ut-root.ut-border-horizontal .ut-header-cell,
 .ut-root.ut-border-outer .ut-cell,
 .ut-root.ut-border-outer .ut-header-cell,
 .ut-root.ut-border-none .ut-cell,
@@ -561,6 +563,7 @@
   border-right: none;
 }
 
+.ut-root.ut-border-vertical .ut-row,
 .ut-root.ut-border-outer .ut-row,
 .ut-root.ut-border-none .ut-row {
   border-bottom: none;

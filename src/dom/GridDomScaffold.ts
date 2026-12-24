@@ -1,5 +1,5 @@
 import type { GridDensity, GridLocale, GridOptions, GridTheme } from "../core";
-import { applyContainerSize, applyThemeTokens, buildRootClassName } from "./gridHelpers";
+import { applyContainerSize, applyThemeTokens, buildRootClassName, getEffectiveHeight } from "./gridHelpers";
 
 /** 表格基础 DOM 骨架节点集合 */
 export interface GridDomScaffold {
@@ -61,7 +61,7 @@ export function createGridDomScaffold<Row>(
   rootEl.dataset.theme = theme;
   rootEl.setAttribute("role", "grid");
   rootEl.tabIndex = -1;
-  applyContainerSize(rootEl, options.height);
+  applyContainerSize(rootEl, getEffectiveHeight(options.height, options.stickyHeader));
   applyThemeTokens(rootEl, options.themeTokens, appliedThemeTokenKeys);
 
   const exitMaxBtn = document.createElement("button");

@@ -288,6 +288,15 @@ body.ut-resizing-row {
   border-right: none;
 }
 
+.ut-root.ut-border-horizontal .ut-span-cell {
+  border-right: none;
+  border-left: none;
+}
+
+.ut-root.ut-border-vertical .ut-span-cell {
+  border-bottom: none;
+}
+
 .ut-root.ut-border-outer .ut-span-cell,
 .ut-root.ut-border-none .ut-span-cell {
   border-right: none;
@@ -295,6 +304,10 @@ body.ut-resizing-row {
   border-left: none;
 }
 
+.ut-root.ut-border-horizontal .ut-cell.is-fixed-left-last,
+.ut-root.ut-border-horizontal .ut-header-cell.is-fixed-left-last,
+.ut-root.ut-border-horizontal .ut-header-group-cell.is-left-zone-last,
+.ut-root.ut-border-horizontal .ut-header-group-cell,
 .ut-root.ut-border-outer .ut-cell.is-fixed-left-last,
 .ut-root.ut-border-none .ut-cell.is-fixed-left-last,
 .ut-root.ut-border-outer .ut-header-cell.is-fixed-left-last,
@@ -306,6 +319,9 @@ body.ut-resizing-row {
   border-right: none;
 }
 
+.ut-root.ut-border-horizontal .ut-cell.is-fixed-right-first,
+.ut-root.ut-border-horizontal .ut-header-cell.is-fixed-right-first,
+.ut-root.ut-border-horizontal .ut-header-group-cell.is-right-zone-first,
 .ut-root.ut-border-outer .ut-cell.is-fixed-right-first,
 .ut-root.ut-border-none .ut-cell.is-fixed-right-first,
 .ut-root.ut-border-outer .ut-header-cell.is-fixed-right-first,

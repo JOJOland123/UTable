@@ -2463,4 +2463,170 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
 
     grid2.destroy();
   });
+
+  it("enables implicit auto-height for stickyHeader without explicit height and respects explicit height", () => {
+    const rows = makeRows(5);
+
+    // 1. stickyHeader: true（未传 height）自动进入 ut-auto-height 并撑开 bodyEl 高度
+    const c1 = createContainer();
+    const g1 = createGrid<Employee>(c1, {
+      columns,
+      data: rows,
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      stickyHeader: true,
+    });
+    activeGrids.push(g1);
+    const root1 = c1.querySelector<HTMLElement>(".ut-root")!;
+    const body1 = c1.querySelector<HTMLElement>(".ut-body")!;
+    expect(root1.classList.contains("ut-auto-height")).toBe(true);
+    expect(root1.style.height).toBe("auto");
+    expect(body1.style.height).toBe("200px");
+
+    // 2. stickyHeader: { offsetTop: 48 }（未传 height）同样自动进入 ut-auto-height
+    const c2 = createContainer();
+    const g2 = createGrid<Employee>(c2, {
+      columns,
+      data: rows,
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      stickyHeader: { offsetTop: 48 },
+    });
+    activeGrids.push(g2);
+    const root2 = c2.querySelector<HTMLElement>(".ut-root")!;
+    const body2 = c2.querySelector<HTMLElement>(".ut-body")!;
+    expect(root2.classList.contains("ut-auto-height")).toBe(true);
+    expect(root2.style.height).toBe("auto");
+    expect(body2.style.height).toBe("200px");
+
+    // 3. stickyHeader: false（未传 height）不应进入 ut-auto-height
+    const c3 = createContainer();
+    const g3 = createGrid<Employee>(c3, {
+      columns,
+      data: rows,
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      stickyHeader: false,
+    });
+    activeGrids.push(g3);
+    const root3 = c3.querySelector<HTMLElement>(".ut-root")!;
+    const body3 = c3.querySelector<HTMLElement>(".ut-body")!;
+    expect(root3.classList.contains("ut-auto-height")).toBe(false);
+    expect(root3.style.height).toBe("100%");
+    expect(body3.style.height).toBe("");
+
+    // 4. 显式传 height: 300 + stickyHeader: true 保持固定 300px
+    const c4 = createContainer();
+    const g4 = createGrid<Employee>(c4, {
+      columns,
+      data: rows,
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      height: 300,
+      stickyHeader: true,
+    });
+    activeGrids.push(g4);
+    const root4 = c4.querySelector<HTMLElement>(".ut-root")!;
+    const body4 = c4.querySelector<HTMLElement>(".ut-body")!;
+    expect(root4.classList.contains("ut-auto-height")).toBe(false);
+    expect(root4.style.height).toBe("300px");
+    expect(body4.style.height).toBe("");
+  });
+
+  it("toggles auto-height cleanly across setStickyHeader(true) -> false -> true without residual body height", () => {
+    const container = createContainer();
+    const grid = createGrid<Employee>(container, {
+      columns,
+      data: makeRows(5),
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+
+    const rootEl = container.querySelector<HTMLElement>(".ut-root")!;
+    const bodyEl = container.querySelector<HTMLElement>(".ut-body")!;
+
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(false);
+    expect(rootEl.style.height).toBe("100%");
+    expect(bodyEl.style.height).toBe("");
+
+    // 开启 stickyHeader -> 自动切入 auto 高度并撑开 body
+    grid.setStickyHeader(true);
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(true);
+    expect(rootEl.style.height).toBe("auto");
+    expect(bodyEl.style.height).toBe("200px");
+    expect(getVisibleRows(container)).toHaveLength(5);
+
+    // 关闭 stickyHeader -> 移除 ut-auto-height 且清空 bodyEl.style.height
+    grid.setStickyHeader(false);
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(false);
+    expect(rootEl.style.height).toBe("100%");
+    expect(bodyEl.style.height).toBe("");
+
+    // 再次开启 stickyHeader（带配置对象）-> 恢复 auto 高度并正常渲染
+    grid.setStickyHeader({ offsetTop: 56 });
+    expect(rootEl.classList.contains("ut-auto-height")).toBe(true);
+    expect(rootEl.style.height).toBe("auto");
+    expect(bodyEl.style.height).toBe("200px");
+    expect(getVisibleRows(container)).toHaveLength(5);
+  });
+
+  it("supports border: 'horizontal' on init and dynamic setBorder('horizontal') transitions", () => {
+    // 1. 初始化 border: "horizontal"
+    const c1 = createContainer();
+    const g1 = createGrid<Employee>(c1, {
+      columns,
+      data: makeRows(3),
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      border: "horizontal",
+    });
+    activeGrids.push(g1);
+    const root1 = c1.querySelector<HTMLElement>(".ut-root")!;
+    expect(root1.classList.contains("ut-border-horizontal")).toBe(true);
+    expect(root1.classList.contains("ut-border-full")).toBe(false);
+
+    // 2. 动态切换 setBorder("horizontal") 与其他边框模式互斥
+    const c2 = createContainer();
+    const g2 = createGrid<Employee>(c2, {
+      columns,
+      data: makeRows(3),
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(g2);
+    const root2 = c2.querySelector<HTMLElement>(".ut-root")!;
+    expect(root2.classList.contains("ut-border-full")).toBe(true);
+    expect(root2.classList.contains("ut-border-horizontal")).toBe(false);
+
+    g2.setBorder("horizontal");
+    expect(root2.classList.contains("ut-border-horizontal")).toBe(true);
+    expect(root2.classList.contains("ut-border-full")).toBe(false);
+
+    g2.setBorder("none");
+    expect(root2.classList.contains("ut-border-none")).toBe(true);
+    expect(root2.classList.contains("ut-border-horizontal")).toBe(false);
+
+    g2.setBorder("horizontal");
+    expect(root2.classList.contains("ut-border-horizontal")).toBe(true);
+    expect(root2.classList.contains("ut-border-none")).toBe(false);
+
+    g2.setBorder("vertical");
+    expect(root2.classList.contains("ut-border-vertical")).toBe(true);
+    expect(root2.classList.contains("ut-border-horizontal")).toBe(false);
+
+    // 3. 初始化 border: "vertical"
+    const c3 = createContainer();
+    const g3 = createGrid<Employee>(c3, {
+      columns,
+      data: makeRows(2),
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+      border: "vertical",
+    });
+    activeGrids.push(g3);
+    const root3 = c3.querySelector<HTMLElement>(".ut-root")!;
+    expect(root3.classList.contains("ut-border-vertical")).toBe(true);
+    expect(root3.classList.contains("ut-border-full")).toBe(false);
+  });
 });

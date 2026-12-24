@@ -21,6 +21,7 @@ import type {
   RowHeightMode,
   RowKey,
   SortItem,
+  StickyHeaderConfig,
 } from "../core";
 
 /** 构建行主键提取函数：优先级 getRowKey > rowKey（点路径） > WeakMap 隐式稳定键 */
@@ -448,6 +449,15 @@ export function buildRootClassName<Row>(
   if ((options.rowGap ?? 0) > 0) cls += " ut-has-row-gap";
   if (maximized) cls += " is-maximized";
   return cls;
+}
+
+/** 计算容器最终生效高度：未显式指定 height 且启用 stickyHeader 时自动降级为 "auto" */
+export function getEffectiveHeight(
+  height?: number | "auto",
+  stickyHeader?: boolean | StickyHeaderConfig,
+): number | "auto" | undefined {
+  if (height === undefined && Boolean(stickyHeader)) return "auto";
+  return height;
 }
 
 export function applyContainerSize(rootEl: HTMLElement, height?: number | "auto"): void {

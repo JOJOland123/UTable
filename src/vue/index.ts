@@ -12,6 +12,7 @@ export type {
   UTableApiCallbacks,
   UTableEventPayloadMap,
   UTableExposed,
+  UTableFetchEndPayload,
   UTableFetchFn,
   UTableFetchParams,
   UTableProps,

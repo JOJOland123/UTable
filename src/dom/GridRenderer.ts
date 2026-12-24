@@ -27,6 +27,7 @@ import type {
   ColumnStateSnapshot,
   ExportMatrix,
   FieldChange,
+  GridBorderMode,
   GridDensity,
   GridEventMap,
   GridInstance,
@@ -90,6 +91,7 @@ import {
   buildSortComparator,
   createRowKeyGetter,
   exportMatrixToCsv,
+  getEffectiveHeight,
   isEditableElement,
   isInteractiveElement,
   moveFlatSourceRow,
@@ -176,7 +178,8 @@ export function createGrid<Row = Record<string, unknown>>(
   let currentTheme: GridTheme = options.theme ?? "light";
   let currentDensity: GridDensity = options.density ?? "default";
   let currentLocale: GridLocale = mergeLocale(options.locale);
-  let currentHeight: number | "auto" | undefined = options.height;
+  let explicitHeight: number | "auto" | undefined = options.height;
+  let currentHeight: number | "auto" | undefined = getEffectiveHeight(options.height, options.stickyHeader);
   let currentStickyHeader: boolean | StickyHeaderConfig | undefined = options.stickyHeader;
   let currentShowOverflow: OverflowMode | undefined = options.showOverflow;
   let currentShowHeaderOverflow: OverflowMode | undefined = options.showHeaderOverflow;
@@ -184,7 +187,7 @@ export function createGrid<Row = Record<string, unknown>>(
   let showErrorTooltipEnabled = Boolean(options.showErrorTooltip);
   let loadingEnabled = Boolean(options.loading);
   let stripeEnabled = Boolean(options.stripe);
-  let borderMode: "full" | "inner" | "outer" | "none" = options.border ?? "full";
+  let borderMode: GridBorderMode = options.border ?? "full";
   const appliedThemeTokenKeys = new Set<string>();
   let sorts: SortItem[] = [];
   let isMaximized = false;
@@ -2473,6 +2476,29 @@ export function createGrid<Row = Record<string, unknown>>(
   scrollController.syncSticky();
   refreshStatusBar();
 
+  /** 应用最新生效高度：处理 auto 态切换与残留清理，并在非最大化时同步容器尺寸、视口指标与重绘 */
+  const applyEffectiveHeight = (nextHeight: number | "auto" | undefined): void => {
+    const wasAuto = currentHeight === "auto";
+    currentHeight = nextHeight;
+    if (isMaximized) return;
+    if (currentHeight === "auto") {
+      virtualScrollTop = 0;
+    } else if (wasAuto) {
+      if (lastAutoBodyHeightPx !== "") {
+        bodyEl.style.height = "";
+        lastAutoBodyHeightPx = "";
+      }
+      cachedBodyHeight = 0;
+      viewportHeight = 0;
+    }
+    applyContainerSize(rootEl, currentHeight);
+    scrollController.updateTrackingMode();
+    syncViewportMetrics();
+    forceRender = true;
+    renderSync();
+    scrollController.syncSticky();
+  };
+
   instance = {
     use(plugin: GridPlugin<Row>) {
       pluginRuntime.use(plugin);
@@ -3085,29 +3111,19 @@ export function createGrid<Row = Record<string, unknown>>(
       renderSync();
     },
     setHeight(height: number | "auto" | undefined): void {
-      const wasAuto = currentHeight === "auto";
-      currentHeight = height;
-      if (!isMaximized) {
-        if (height === "auto") {
-          virtualScrollTop = 0;
-        } else if (wasAuto) {
-          if (lastAutoBodyHeightPx !== "") {
-            bodyEl.style.height = "";
-            lastAutoBodyHeightPx = "";
-          }
-          cachedBodyHeight = 0;
-          viewportHeight = 0;
-        }
-        applyContainerSize(rootEl, currentHeight);
-        scrollController.updateTrackingMode();
-        syncViewportMetrics();
-        forceRender = true;
-        renderSync();
-        scrollController.syncSticky();
-      }
+      explicitHeight = height;
+      const nextHeight = getEffectiveHeight(height, currentStickyHeader);
+      if (nextHeight === currentHeight) return;
+      applyEffectiveHeight(nextHeight);
     },
     setStickyHeader(stickyHeader?: boolean | StickyHeaderConfig): void {
       currentStickyHeader = stickyHeader;
+      const nextHeight = getEffectiveHeight(explicitHeight, stickyHeader);
+      if (nextHeight !== currentHeight && !isMaximized) {
+        applyEffectiveHeight(nextHeight);
+        return;
+      }
+      currentHeight = nextHeight;
       scrollController.updateTrackingMode();
       scrollController.syncSticky();
       syncScrollbars(getBodyViewportHeight(), columnModel.totalWidth);
@@ -3175,7 +3191,7 @@ export function createGrid<Row = Record<string, unknown>>(
       forceRender = true;
       renderSync();
     },
-    setBorder(border: "full" | "inner" | "outer" | "none"): void {
+    setBorder(border: GridBorderMode): void {
       if (borderMode === border) return;
       rootEl.classList.remove(`ut-border-${borderMode}`);
       borderMode = border;

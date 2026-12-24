@@ -156,8 +156,31 @@ export type UTableEventProps<Row = Record<string, unknown>> = {
 export type UTableRenderProps<Row = Record<string, unknown>> = Partial<UTableProps<Row>> &
   UTableEventProps<Row>;
 
+/** 远程请求结束事件载荷（按 ok 区分成功与失败分支，支持类型收窄） */
+export type UTableFetchEndPayload<Row = Record<string, unknown>> =
+  | {
+      /** 本次请求成功 */
+      ok: true;
+      /** 实际发送给 api 的请求参数 */
+      params: UTableFetchParams;
+      /** 提取后的行数据 */
+      rows: Row[];
+      /** 接口原始返回值 */
+      data: unknown;
+    }
+  | {
+      /** 本次请求失败 */
+      ok: false;
+      /** 实际发送给 api 的请求参数 */
+      params: UTableFetchParams;
+      /** 捕获到的异常对象 */
+      error: unknown;
+    };
+
 /** Vue 事件映射表（完整保留 Row 泛型推断） */
-export type UTableEventPayloadMap<Row = Record<string, unknown>> = GridEventMap<Row>;
+export type UTableEventPayloadMap<Row = Record<string, unknown>> = GridEventMap<Row> & {
+  "fetch-end": (payload: UTableFetchEndPayload<Row>) => void;
+};
 
 /** 供 DefineSetupFnComponent 使用的事件签名集合 */
 export type UTableRenderEmits<Row = Record<string, unknown>> = {
@@ -228,6 +251,7 @@ export interface UTableApiCallbacks<Row = Record<string, unknown>> {
     "api" | "searchInfo" | "beforeFetch" | "afterFetch" | "fetchField" | "totalField"
   >;
   syncLoading?: (internalLoading: boolean) => void;
+  onFetchEnd?: (payload: UTableFetchEndPayload<Row>) => void;
 }
 
 /** 仅供内部组件类型引用的组件构造别名 */

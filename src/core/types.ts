@@ -1,6 +1,9 @@
 /** 行唯一标识 */
 export type RowKey = string | number;
 
+/** 表格边框展示模式：full 全边框 / inner 仅内线 / outer 仅外框 / horizontal 外框+横线 / vertical 外框+竖线 / none 无边框 */
+export type GridBorderMode = "full" | "inner" | "outer" | "horizontal" | "vertical" | "none";
+
 /** 行高配置模式：固定像素、内容自适应或按行动态计算 */
 export type RowHeightMode<Row = Record<string, unknown>> =
   | number
@@ -1172,7 +1175,7 @@ export interface GridOptions<Row = Record<string, unknown>> {
   /** 是否开启斑马纹 */
   stripe?: boolean;
   /** 边框展示模式 */
-  border?: "full" | "inner" | "outer" | "none";
+  border?: GridBorderMode;
   /** 自定义行样式类名钩子 */
   rowClassName?: (row: Row, index: number) => string;
   /** 自定义行内联样式钩子 */
@@ -1541,7 +1544,7 @@ export interface GridInstance<Row = Record<string, unknown>> {
   /** 动态开关斑马纹 */
   setStripe(enabled: boolean): void;
   /** 动态切换边框展示模式 */
-  setBorder(border: "full" | "inner" | "outer" | "none"): void;
+  setBorder(border: GridBorderMode): void;
   /** 动态合并更新国际化文案 */
   setLocale(locale: Partial<GridLocale>): void;
   /** 获取当前生效的排序条件快照 */

@@ -71,6 +71,7 @@ export type {
   FullWidthRenderParams,
   FullWidthRenderRow,
   FullWidthRowConfig,
+  GridBorderMode,
   GridDensity,
   GridEventMap,
   GridInstance,

@@ -20,6 +20,7 @@ import {
   type ExpandConfig,
   type FullWidthRenderParams,
   type FullWidthRowConfig,
+  type GridBorderMode,
   type GridDensity,
   type GridEventMap,
   type GridInstance,
@@ -161,7 +162,7 @@ export const UTable = defineComponent({
     stripe: { type: Boolean, default: undefined },
     /** 边框显示模式 */
     border: {
-      type: String as PropType<"full" | "inner" | "outer" | "none">,
+      type: String as PropType<GridBorderMode>,
       default: undefined,
     },
     /** 鼠标悬停单元格时是否高亮十字行列引导线 */
@@ -315,6 +316,7 @@ export const UTable = defineComponent({
     "history-change",
     "search-change",
     "page-change",
+    "fetch-end",
     "destroy",
   ],
   setup(props, { attrs, emit, expose, slots }) {
@@ -328,6 +330,19 @@ export const UTable = defineComponent({
     let grid: GridInstance<Record<string, unknown>> | null = null;
     const eventCleanups: Array<() => void> = [];
     let lastPropPagination = clonePaginationProp(props.pagination);
+    let latestHeight: number | "auto" | undefined;
+    let latestStickyHeader: boolean | StickyHeaderConfig | undefined;
+    const effectiveFillHeight = ref(false);
+
+    /** 同步外层容器是否占满父高（与内核 getEffectiveHeight 策略一致，同时响应 prop 与 tableApi 命令式更新） */
+    const syncEffectiveFillHeight = (
+      nextHeight: number | "auto" | undefined,
+      nextSticky: boolean | StickyHeaderConfig | undefined,
+    ): void => {
+      latestHeight = nextHeight;
+      latestStickyHeader = nextSticky;
+      effectiveFillHeight.value = nextHeight === undefined && !nextSticky;
+    };
 
     const getMergedOptions = (): UTableProps<Record<string, unknown>> => {
       const apiState = activeApi.state.value;
@@ -385,6 +400,9 @@ export const UTable = defineComponent({
       if (props.remoteSort !== undefined) merged.remoteSort = props.remoteSort;
       return merged;
     };
+
+    const initOpts = getMergedOptions();
+    syncEffectiveFillHeight(initOpts.height, initOpts.stickyHeader);
 
     const getPropsRows = (opts: UTableProps<Record<string, unknown>>): Record<string, unknown>[] => {
       if (opts.data !== undefined) return toValue(opts.data);
@@ -635,6 +653,7 @@ export const UTable = defineComponent({
           }
           if ("height" in patch) {
             grid.setHeight(patch.height);
+            syncEffectiveFillHeight(patch.height, latestStickyHeader);
           }
           if ("showOverflow" in patch) {
             grid.setShowOverflow(patch.showOverflow);
@@ -694,6 +713,7 @@ export const UTable = defineComponent({
           }
           if ("stickyHeader" in patch) {
             grid.setStickyHeader(patch.stickyHeader);
+            syncEffectiveFillHeight(latestHeight, patch.stickyHeader);
           }
           if (patch.remoteFilter !== undefined || patch.remoteSort !== undefined) {
             (
@@ -722,6 +742,9 @@ export const UTable = defineComponent({
         },
         syncLoading(internalLoading) {
           grid?.setLoading(Boolean(props.loading ?? internalLoading));
+        },
+        onFetchEnd(payload) {
+          emit("fetch-end", payload);
         },
       });
 
@@ -828,7 +851,10 @@ export const UTable = defineComponent({
         if (theme !== prev[0] && theme) grid.setTheme(theme);
         if (density !== prev[1] && density) grid.setDensity(density);
         if (themeTokens !== prev[2]) grid.setThemeTokens(themeTokens ?? null);
-        if (height !== prev[3]) grid.setHeight(height);
+        if (height !== prev[3]) {
+          grid.setHeight(height);
+          syncEffectiveFillHeight(height, latestStickyHeader);
+        }
         if (showHeader !== prev[4] && showHeader !== undefined) grid.setShowHeader(showHeader);
         if (showOverflow !== prev[5]) grid.setShowOverflow(showOverflow);
         if (showHeaderOverflow !== prev[6]) grid.setShowHeaderOverflow(showHeaderOverflow);
@@ -929,6 +955,7 @@ export const UTable = defineComponent({
         }
         if (stickyHeader !== prev[26]) {
           grid.setStickyHeader(stickyHeader);
+          syncEffectiveFillHeight(latestHeight, stickyHeader);
         }
       },
     );
@@ -1001,7 +1028,7 @@ export const UTable = defineComponent({
 
     return () => {
       const mergedOpts = getMergedOptions();
-      const fillHeight = mergedOpts.height === undefined;
+      const fillHeight = effectiveFillHeight.value;
       const themeVal = mergedOpts.theme ?? activeApi.state.value.theme ?? "light";
       return h(
         "div",
