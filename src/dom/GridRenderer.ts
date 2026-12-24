@@ -1831,10 +1831,12 @@ export function createGrid<Row = Record<string, unknown>>(
       if (lastAutoBodyHeightPx !== targetBodyPx) {
         bodyEl.style.height = targetBodyPx;
         lastAutoBodyHeightPx = targetBodyPx;
+        scrollController.scheduleSync();
       }
     } else if (lastAutoBodyHeightPx !== "") {
       bodyEl.style.height = "";
       lastAutoBodyHeightPx = "";
+      scrollController.scheduleSync();
     }
 
     const bodyViewportHeight = getBodyViewportHeight();

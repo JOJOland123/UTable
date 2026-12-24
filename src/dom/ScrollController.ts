@@ -306,7 +306,8 @@ export class ScrollController {
     this.syncSticky();
   };
 
-  private readonly scheduleSync = (): void => {
+  /** 预约下一帧同步吸顶/吸底几何偏移（同帧多次调用自动合并，避免动态行高变更后吸底条滞留旧位置） */
+  readonly scheduleSync = (): void => {
     if (this.destroyed || this.rafId !== null) return;
     this.rafId = requestAnimationFrame(() => {
       this.rafId = null;
