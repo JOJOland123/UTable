@@ -2,6 +2,11 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.7.3 (2026-12-24)
+
+### 问题修复
+- 零回流增量同步吸底分页偏移防抖、收紧分页边距与细滚动条样式
+
 ## v0.7.2 (2026-12-24)
 
 ### 新特性
