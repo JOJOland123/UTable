@@ -17,9 +17,11 @@ export interface ScrollControllerOptions {
   headerEl: HTMLElement;
   pinnedTopEl: HTMLElement;
   stickyGroupEl: HTMLElement;
+  loadingOverlayEl?: HTMLElement;
   getStickyHeaderConfig: () => boolean | StickyHeaderConfig | undefined;
   getPaginationStickyConfig?: () => boolean | PaginationStickyConfig | undefined;
   isAutoHeightMode: () => boolean;
+  isLoading?: () => boolean;
   getScrollbarXBottomStickyTarget?: () => HTMLElement | null;
   getScrollbarXPosition: () => "bottom" | "top";
   getHeaderHeight: () => number;
@@ -89,9 +91,11 @@ export class ScrollController {
   private readonly headerEl: HTMLElement;
   private readonly pinnedTopEl: HTMLElement;
   private readonly stickyGroupEl: HTMLElement;
+  private readonly loadingOverlayEl?: HTMLElement;
   private readonly getStickyHeaderConfig: () => boolean | StickyHeaderConfig | undefined;
   private readonly getPaginationStickyConfig?: () => boolean | PaginationStickyConfig | undefined;
   private readonly isAutoHeightMode: () => boolean;
+  private readonly isLoading?: () => boolean;
   private readonly getScrollbarXPosition: () => "bottom" | "top";
   private readonly getHeaderHeight: () => number;
   private readonly getPinnedTopHeight: () => number;
@@ -108,6 +112,9 @@ export class ScrollController {
   private lastStickyTop = 0;
   private lastBottomInset = 0;
   private lastPaginationBottomInset = 0;
+  private lastLoadingActive = false;
+  private lastLoadingTop = 0;
+  private lastLoadingHeight = -1;
   private lastAutoWinTop: number | null = null;
   private lastAutoWinHeight = 0;
   private lastAutoInViewport = true;
@@ -119,9 +126,11 @@ export class ScrollController {
     this.headerEl = options.headerEl;
     this.pinnedTopEl = options.pinnedTopEl;
     this.stickyGroupEl = options.stickyGroupEl;
+    this.loadingOverlayEl = options.loadingOverlayEl;
     this.getStickyHeaderConfig = options.getStickyHeaderConfig;
     this.getPaginationStickyConfig = options.getPaginationStickyConfig;
     this.isAutoHeightMode = options.isAutoHeightMode;
+    this.isLoading = options.isLoading;
     this.getScrollbarXPosition = options.getScrollbarXPosition;
     this.getHeaderHeight = options.getHeaderHeight;
     this.getPinnedTopHeight = options.getPinnedTopHeight;
@@ -276,6 +285,7 @@ export class ScrollController {
       if (this.lastStickyTop !== 0) {
         this.applyStickyTransform(0);
       }
+      this.resetLoadingOverlay();
       if (hadBottom) {
         this.onAfterStickySync?.();
       }
@@ -290,6 +300,9 @@ export class ScrollController {
       if (!this.isPaginationStickyEnabled() && this.lastPaginationBottomInset !== 0) {
         this.lastPaginationBottomInset = 0;
         cleared = true;
+      }
+      if (!this.isAutoHeightMode()) {
+        this.resetLoadingOverlay();
       }
       if (cleared) {
         this.onAfterStickySync?.();
@@ -539,6 +552,7 @@ export class ScrollController {
       if (this.lastStickyTop !== 0) {
         this.applyStickyTransform(0);
       }
+      this.resetLoadingOverlay();
       if (hadOffset) {
         this.onAfterStickySync?.();
       }
@@ -549,15 +563,18 @@ export class ScrollController {
     const stickyEnabled = this.isStickyEnabled();
     const paginationStickyEnabled = this.isPaginationStickyEnabled();
     const autoMode = this.isAutoHeightMode();
+    const loadingActive = Boolean(this.loadingOverlayEl && autoMode && this.isLoading?.());
     const clip = this.computeClipBounds();
 
     // 读阶段集中完成，复用同一份 rootRect 与 hostBounds，避免重复触发布局读取
     let nextStickyTop = 0;
     let nextBottomInset = 0;
     let nextPaginationBottomInset = 0;
+    let nextLoadingTop: number | null = null;
+    let nextLoadingHeight = 0;
     let scaleYForAuto: number | undefined;
 
-    if (stickyEnabled || paginationStickyEnabled) {
+    if (stickyEnabled || paginationStickyEnabled || loadingActive) {
       const cfg = this.getConfigObj();
       const rootRect = this.rootEl.getBoundingClientRect();
       const rootW = this.rootEl.offsetWidth;
@@ -567,8 +584,9 @@ export class ScrollController {
 
       const headerH = this.getHeaderHeight() + this.getPinnedTopHeight();
       const rootInnerTop = rootRect.top + this.rootEl.clientTop * scaleY;
-      const rootInnerBottom = rootInnerTop + this.rootEl.clientHeight * scaleY;
-      const maxBottomInset = Math.max(0, this.rootEl.clientHeight - headerH - 24);
+      const rootClientH = this.rootEl.clientHeight || rootH || Math.round(rootRect.height / scaleY);
+      const rootInnerBottom = rootInnerTop + rootClientH * scaleY;
+      const maxBottomInset = Math.max(0, rootClientH - headerH - 24);
 
       if (stickyEnabled) {
         const offsetTop = cfg.offsetTop ?? 0;
@@ -592,6 +610,13 @@ export class ScrollController {
           Math.min(maxBottomInset, Math.round(rawPgOverflow)),
         );
       }
+
+      if (loadingActive && rootClientH > 0) {
+        const visTop = Math.max(0, Math.min(rootClientH, (clip.top - rootInnerTop) / scaleY));
+        const visBottom = Math.max(visTop, Math.min(rootClientH, (clip.bottom - rootInnerTop) / scaleY));
+        nextLoadingTop = Math.round(visTop);
+        nextLoadingHeight = Math.round(visBottom - visTop);
+      }
     }
 
     const autoWindow = autoMode
@@ -607,6 +632,11 @@ export class ScrollController {
     this.lastPaginationBottomInset = nextPaginationBottomInset;
     if (nextStickyTop !== this.lastStickyTop) {
       this.applyStickyTransform(nextStickyTop);
+    }
+    if (nextLoadingTop !== null) {
+      this.applyLoadingOverlayGeometry(nextLoadingTop, nextLoadingHeight);
+    } else {
+      this.resetLoadingOverlay();
     }
 
     if (autoWindow) {
@@ -638,11 +668,41 @@ export class ScrollController {
     this.headerEl.classList.toggle("is-page-sticky", stickyTop > 0);
   }
 
+  /** 将 auto-height 下的 loading 遮罩贴合到「表格 ∩ 可视视口」交集矩形，避免超大模糊层并保证居中 */
+  private applyLoadingOverlayGeometry(top: number, height: number): void {
+    const el = this.loadingOverlayEl;
+    if (!el) return;
+    if (!this.lastLoadingActive) {
+      el.style.bottom = "auto";
+      this.lastLoadingActive = true;
+    }
+    if (height !== this.lastLoadingHeight) {
+      el.style.height = `${height}px`;
+      this.lastLoadingHeight = height;
+    }
+    if (top !== this.lastLoadingTop) {
+      el.style.transform = top > 0 ? `translate3d(0, ${top}px, 0)` : "";
+      this.lastLoadingTop = top;
+    }
+  }
+
+  /** 还原 loading 遮罩内联定位，退回默认 inset: 0 居中 */
+  resetLoadingOverlay(): void {
+    if (!this.lastLoadingActive || !this.loadingOverlayEl) return;
+    this.loadingOverlayEl.style.bottom = "";
+    this.loadingOverlayEl.style.height = "";
+    this.loadingOverlayEl.style.transform = "";
+    this.lastLoadingActive = false;
+    this.lastLoadingTop = 0;
+    this.lastLoadingHeight = -1;
+  }
+
   /** 销毁控制器并解除外层滚动监听 */
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
     this.unbindTrackingHost();
     this.applyStickyTransform(0);
+    this.resetLoadingOverlay();
   }
 }

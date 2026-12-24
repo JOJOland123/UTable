@@ -567,8 +567,9 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     await flush();
     expect(wrapEl.scrollTop).toBe(0);
 
-    // At the very bottom (paginationBottomInset === 0), X-scrollbar still keeps .is-sticky when pagination.sticky is enabled
+    // At the very bottom (paginationBottomInset === 0), X-scrollbar should release .is-sticky along with pagination
     const scrollbarXEl = wrapEl.querySelector<HTMLElement>(".ut-scrollbar--x")!;
+    expect(scrollbarXEl.classList.contains("is-sticky")).toBe(true);
     rootEl.getBoundingClientRect = () =>
       ({
         top: -262,
@@ -583,7 +584,7 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
       }) as DOMRect;
     wrapEl.dispatchEvent(new Event("scroll"));
     expect(pgWrapEl.classList.contains("is-sticky")).toBe(false);
-    expect(scrollbarXEl.classList.contains("is-sticky")).toBe(true);
+    expect(scrollbarXEl.classList.contains("is-sticky")).toBe(false);
 
     // Toggle stickyMode OFF -> transforms and sticky classes must be cleared
     stickyMode.value = false;

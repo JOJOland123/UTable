@@ -2629,4 +2629,148 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(root3.classList.contains("ut-border-vertical")).toBe(true);
     expect(root3.classList.contains("ut-border-full")).toBe(false);
   });
+
+  it("aligns loading overlay to visible viewport intersection in auto-height mode and resets on exit", () => {
+    // 1. 固定高度模式不写入内联定位，保持默认 inset: 0 居中
+    const fixedContainer = createContainer();
+    const fixedGrid = createGrid<Employee>(fixedContainer, {
+      columns,
+      data: makeRows(10),
+      rowHeight: 40,
+      height: 300,
+      loading: true,
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(fixedGrid);
+    const fixedOverlay = fixedContainer.querySelector<HTMLElement>(".ut-loading-overlay")!;
+    expect(fixedOverlay.hidden).toBe(false);
+    expect(fixedOverlay.style.bottom).toBe("");
+    expect(fixedOverlay.style.height).toBe("");
+    expect(fixedOverlay.style.transform).toBe("");
+
+    // 2. 自定义局部滚动容器（高度 300px，小于 window）下的 auto-height 长表
+    const scrollHost = document.createElement("div");
+    scrollHost.style.overflowY = "auto";
+    scrollHost.style.height = "300px";
+    Object.defineProperty(scrollHost, "clientHeight", { configurable: true, value: 300 });
+    Object.defineProperty(scrollHost, "clientTop", { configurable: true, value: 0 });
+    scrollHost.getBoundingClientRect = () =>
+      ({
+        top: 100,
+        bottom: 400,
+        left: 0,
+        right: 640,
+        width: 640,
+        height: 300,
+        x: 0,
+        y: 100,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const autoHost = document.createElement("div");
+    scrollHost.appendChild(autoHost);
+    document.body.appendChild(scrollHost);
+
+    const autoGrid = createGrid<Employee>(autoHost, {
+      columns,
+      data: makeRows(50),
+      rowHeight: 40,
+      stickyHeader: { scrollContainer: scrollHost },
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(autoGrid);
+
+    const rootEl = autoHost.querySelector<HTMLElement>(".ut-root")!;
+    const overlayEl = autoHost.querySelector<HTMLElement>(".ut-loading-overlay")!;
+    Object.defineProperty(rootEl, "offsetWidth", { configurable: true, value: 640 });
+    Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: 2040 });
+    Object.defineProperty(rootEl, "clientHeight", { configurable: true, value: 2040 });
+    Object.defineProperty(rootEl, "clientTop", { configurable: true, value: 0 });
+
+    let rootTop = 100;
+    rootEl.getBoundingClientRect = () =>
+      ({
+        top: rootTop,
+        bottom: rootTop + 2040,
+        left: 0,
+        right: 640,
+        width: 640,
+        height: 2040,
+        x: 0,
+        y: rootTop,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    // 2a. 滚动到中段（rootTop = -500 -> 可视交集为 [600, 900]，高 300px）后开启 loading
+    rootTop = -500;
+    autoGrid.setLoading(true);
+    expect(overlayEl.hidden).toBe(false);
+    expect(overlayEl.style.bottom).toBe("auto");
+    expect(overlayEl.style.height).toBe("300px");
+    expect(overlayEl.style.transform).toBe("translate3d(0, 600px, 0)");
+
+    // 2b. 继续滚到底部附近（rootTop = -1790 -> 底部仅露出 150px，交集 [1890, 2040]）
+    rootTop = -1790;
+    scrollHost.dispatchEvent(new Event("scroll"));
+    expect(overlayEl.style.height).toBe("150px");
+    expect(overlayEl.style.transform).toBe("translate3d(0, 1890px, 0)");
+
+    // 2c. 表格完全滚出可视区 -> 交集高度为 0，不产生多余模糊区域
+    rootTop = -2500;
+    scrollHost.dispatchEvent(new Event("scroll"));
+    expect(overlayEl.style.height).toBe("0px");
+
+    // 2d. 回到中段并切换全屏 -> 立即清空内联定位；退出全屏 -> 重新贴合交集
+    rootTop = -500;
+    scrollHost.dispatchEvent(new Event("scroll"));
+    expect(overlayEl.style.height).toBe("300px");
+
+    autoGrid.toggleMaximize(true);
+    expect(overlayEl.style.bottom).toBe("");
+    expect(overlayEl.style.height).toBe("");
+    expect(overlayEl.style.transform).toBe("");
+
+    autoGrid.toggleMaximize(false);
+    expect(overlayEl.style.bottom).toBe("auto");
+    expect(overlayEl.style.height).toBe("300px");
+    expect(overlayEl.style.transform).toBe("translate3d(0, 600px, 0)");
+
+    // 2e. 切回固定高度 -> 立即清空内联定位；恢复 auto -> 重新贴合
+    autoGrid.setHeight(280);
+    expect(overlayEl.style.bottom).toBe("");
+    expect(overlayEl.style.height).toBe("");
+    expect(overlayEl.style.transform).toBe("");
+
+    autoGrid.setHeight("auto");
+    expect(overlayEl.style.bottom).toBe("auto");
+    expect(overlayEl.style.height).toBe("300px");
+    expect(overlayEl.style.transform).toBe("translate3d(0, 600px, 0)");
+
+    // 2f. 短表/空表完全处于可视区内（高 120px，top = 140）-> 占满表格高度且 transform 清空居中
+    Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: 120 });
+    Object.defineProperty(rootEl, "clientHeight", { configurable: true, value: 120 });
+    rootEl.getBoundingClientRect = () =>
+      ({
+        top: 140,
+        bottom: 260,
+        left: 0,
+        right: 640,
+        width: 640,
+        height: 120,
+        x: 0,
+        y: 140,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    scrollHost.dispatchEvent(new Event("scroll"));
+    expect(overlayEl.style.height).toBe("120px");
+    expect(overlayEl.style.transform).toBe("");
+
+    // 2g. 关闭 loading -> 清空全部内联定位
+    autoGrid.setLoading(false);
+    expect(overlayEl.hidden).toBe(true);
+    expect(overlayEl.style.bottom).toBe("");
+    expect(overlayEl.style.height).toBe("");
+    expect(overlayEl.style.transform).toBe("");
+
+    scrollHost.remove();
+  });
 });

@@ -239,11 +239,6 @@ export class GridPaginationController<Row> {
     return this.enabled ? this.sticky : undefined;
   }
 
-  /** 判断当前是否处于分页吸底激活模式 */
-  isStickyModeActive(): boolean {
-    return this.enabled && Boolean(this.sticky) && this.bar.getHeight() > 0;
-  }
-
   /** 当前是否开启翻页自动回顶 */
   isAutoScrollTopEnabled(): boolean {
     return this.autoScrollTop;

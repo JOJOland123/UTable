@@ -1328,10 +1328,9 @@ export function createGrid<Row = Record<string, unknown>>(
     const xBottomBase = isPaginationStickyActive
       ? paginationBottomInset + bottomBarsH
       : bottomBarsH;
-    const isPaginationStickyMode = paginationController.isStickyModeActive();
     const isBottomSticky =
       scrollbarXPosition === "bottom" &&
-      (bottomStickyInset > bottomBarsH || isPaginationStickyActive || isPaginationStickyMode);
+      (bottomStickyInset > bottomBarsH || isPaginationStickyActive);
     const xBottomOffset = Math.max(bottomBarsH, bottomStickyInset, xBottomBase);
     const yInsetEnd =
       scrollbarXPosition === "top"
@@ -1367,9 +1366,11 @@ export function createGrid<Row = Record<string, unknown>>(
     headerEl,
     pinnedTopEl,
     stickyGroupEl,
+    loadingOverlayEl,
     getStickyHeaderConfig: () => currentStickyHeader,
     getPaginationStickyConfig: () => paginationController.getStickyConfig(),
     isAutoHeightMode,
+    isLoading: () => loadingEnabled,
     getScrollbarXPosition: () => scrollbarXPosition,
     getHeaderHeight: () => headerHeight,
     getPinnedTopHeight: () => pinnedTopHeight + stickyGroupBarHeight,
@@ -3091,6 +3092,11 @@ export function createGrid<Row = Record<string, unknown>>(
       if (loadingEnabled === loading) return;
       loadingEnabled = loading;
       loadingOverlayEl.hidden = !loading;
+      if (loading && isAutoHeightMode()) {
+        scrollController.syncSticky();
+      } else if (!loading) {
+        scrollController.resetLoadingOverlay();
+      }
     },
     isLoading(): boolean {
       return loadingEnabled;

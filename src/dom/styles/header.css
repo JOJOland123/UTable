@@ -31,7 +31,6 @@
   background-color: var(--ut-header-bg);
   border-bottom: 1px solid var(--ut-col-border-color);
   border-right: 1px solid var(--ut-col-border-color);
-  user-select: none;
   overflow: hidden;
   white-space: nowrap;
 }
@@ -59,7 +58,6 @@
   color: var(--ut-header-text-color);
   background-color: var(--ut-header-bg);
   border-right: 1px solid var(--ut-col-border-color);
-  user-select: none;
   overflow: hidden;
   transition: background-color 0.12s ease, color 0.12s ease;
 }
