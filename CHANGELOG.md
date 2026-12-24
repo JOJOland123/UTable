@@ -2,6 +2,11 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.7.4 (2026-12-24)
+
+### 问题修复
+- 粘性表头补齐动态行高滚动补偿零回流同步并修复默认最小列宽回退
+
 ## v0.7.3 (2026-12-24)
 
 ### 问题修复
