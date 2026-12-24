@@ -156,13 +156,13 @@
 }
 
 .ut-scrollbar--y {
-  right: 2px;
-  width: 12px;
+  right: 1px;
+  width: 10px;
 }
 
 .ut-scrollbar--x {
-  bottom: 2px;
-  height: 12px;
+  bottom: 1px;
+  height: 10px;
 }
 
 .ut-scrollbar--x.is-top {
@@ -170,7 +170,7 @@
 }
 
 .ut-scrollbar--x.is-sticky {
-  height: 14px;
+  height: 10px;
   border-radius: 0;
   opacity: 1;
   background-color: rgba(248, 250, 252, 0.96);
@@ -179,15 +179,20 @@
 }
 
 .ut-scrollbar--x.is-sticky .ut-scrollbar-thumb {
-  bottom: 3px;
-  height: 7px;
+  bottom: 2px;
+  height: 5px;
   background-color: rgba(24, 29, 31, 0.34);
 }
 
-.ut-scrollbar--x.is-sticky:hover .ut-scrollbar-thumb {
-  bottom: 3px;
-  height: 8px;
+.ut-scrollbar--x.is-sticky:hover:not(.is-dragging) .ut-scrollbar-thumb {
+  bottom: 2px;
+  height: 6px;
   background-color: rgba(24, 29, 31, 0.52);
+}
+
+.ut-scrollbar--x.is-sticky.is-dragging .ut-scrollbar-thumb {
+  bottom: 2px;
+  height: 6px;
 }
 
 .ut-scrollbar-thumb {
@@ -207,19 +212,19 @@
 
 .ut-scrollbar--y .ut-scrollbar-thumb {
   top: 0;
-  right: 3px;
-  width: 5px;
+  right: 2px;
+  width: 4px;
 }
 
 .ut-scrollbar--y:hover .ut-scrollbar-thumb {
   right: 2px;
-  width: 7px;
+  width: 5px;
   background-color: rgba(24, 29, 31, 0.4);
 }
 
 .ut-scrollbar--y.is-dragging .ut-scrollbar-thumb {
   right: 2px;
-  width: 7px;
+  width: 5px;
   background-color: rgba(33, 150, 243, 0.8);
   box-shadow:
     0 1px 4px rgba(33, 150, 243, 0.28),
@@ -229,19 +234,19 @@
 
 .ut-scrollbar--x .ut-scrollbar-thumb {
   left: 0;
-  bottom: 3px;
-  height: 5px;
+  bottom: 2px;
+  height: 4px;
 }
 
 .ut-scrollbar--x:hover .ut-scrollbar-thumb {
   bottom: 2px;
-  height: 7px;
+  height: 5px;
   background-color: rgba(24, 29, 31, 0.4);
 }
 
 .ut-scrollbar--x.is-dragging .ut-scrollbar-thumb {
   bottom: 2px;
-  height: 7px;
+  height: 5px;
   background-color: rgba(33, 150, 243, 0.8);
   box-shadow:
     0 1px 4px rgba(33, 150, 243, 0.28),

@@ -343,6 +343,24 @@ export class ScrollController {
     return this.lastPaginationBottomInset;
   }
 
+  /**
+   * 纯数值增量同步底部吸底偏移（零 DOM 读取、零强制回流）：
+   * 当 auto-height 表体高度变化或外层滚动补偿发生在当前帧时，立即按增量修正已吸底偏移，
+   * 避免同帧写入旧偏移导致粘性分页条上下跳动，同时不触发同步布局重排。
+   * @param deltaPx 表格底边相对视口底部的逻辑位移增量（正值向下、负值向上）
+   */
+  adjustBottomInsetsBy(deltaPx: number): void {
+    if (this.destroyed || deltaPx === 0) return;
+    const rounded = Math.round(deltaPx);
+    if (rounded === 0) return;
+    if (this.lastBottomInset > 0) {
+      this.lastBottomInset = Math.max(0, this.lastBottomInset + rounded);
+    }
+    if (this.lastPaginationBottomInset > 0) {
+      this.lastPaginationBottomInset = Math.max(0, this.lastPaginationBottomInset + rounded);
+    }
+  }
+
   private computeScaleFactorsFromRect(
     rect: DOMRect,
     ow: number,

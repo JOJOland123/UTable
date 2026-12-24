@@ -494,8 +494,8 @@ body.ut-resizing-row {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  min-height: 48px;
-  padding: 10px 14px;
+  min-height: 40px;
+  padding: 6px 14px;
   box-sizing: border-box;
   font-size: var(--ut-font-size, 13px);
   color: var(--ut-text-color, #303133);
@@ -564,7 +564,7 @@ body.ut-resizing-row {
 }
 
 .ut-pagination-sizes:hover:not(:disabled) {
-  border-color: var(--ut-muted-color, #c0c4cc);
+  border-color: var(--ut-primary-color, #409eff);
 }
 
 .ut-pagination-sizes.is-open:not(:disabled),
@@ -727,7 +727,7 @@ body.ut-resizing-row {
 }
 
 .ut-pagination-jumper-input:hover:not(:disabled) {
-  border-color: var(--ut-muted-color, #c0c4cc);
+  border-color: var(--ut-primary-color, #409eff);
 }
 
 .ut-pagination-jumper-input:focus:not(:disabled) {
@@ -746,6 +746,7 @@ body.ut-resizing-row {
   box-sizing: border-box;
 }
 
+.ut-root.ut-density-compact .ut-pagination,
 .ut-root[data-density="compact"] .ut-pagination {
   min-height: 36px;
   padding: 6px 10px;
@@ -753,6 +754,9 @@ body.ut-resizing-row {
   font-size: 12px;
 }
 
+.ut-root.ut-density-compact .ut-pagination-btn,
+.ut-root.ut-density-compact .ut-pagination-sizes,
+.ut-root.ut-density-compact .ut-pagination-jumper-input,
 .ut-root[data-density="compact"] .ut-pagination-btn,
 .ut-root[data-density="compact"] .ut-pagination-sizes,
 .ut-root[data-density="compact"] .ut-pagination-jumper-input {

@@ -231,6 +231,8 @@ export function createGrid<Row = Record<string, unknown>>(
   let lastScrolledRight = false;
   let lastCanvasWidth = "";
   let lastAutoBodyHeightPx = "";
+  let lastAutoBodyHeight = 0;
+  let pendingAutoScrollDelta = 0;
   let lastAriaRowCount = "";
   let lastAriaColCount = "";
   let virtualScrollTop = 0;
@@ -952,6 +954,8 @@ export function createGrid<Row = Record<string, unknown>>(
       if (isAutoHeightMode()) {
         if (totalScrollDelta !== 0 && shouldCompensateScrollTop()) {
           scrollController.adjustScrollBy(totalScrollDelta);
+          pendingAutoScrollDelta += totalScrollDelta;
+          scrollController.scheduleSync();
         }
       } else if (wasAtBottom) {
         virtualScrollTop = getMaxScrollTop();
@@ -1335,7 +1339,7 @@ export function createGrid<Row = Record<string, unknown>>(
     const yInsetEnd =
       scrollbarXPosition === "top"
         ? Math.max(pinnedBottomHeight + bottomBarsH + 3, bottomStickyInset + 3)
-        : Math.max(pinnedBottomHeight + bottomBarsH + 3, xBottomOffset + (hasX ? 16 : 3));
+        : Math.max(pinnedBottomHeight + bottomBarsH + 3, xBottomOffset + (hasX ? 13 : 3));
 
     scrollbarY.update({
       scrollOffset: virtualScrollTop,
@@ -1522,17 +1526,30 @@ export function createGrid<Row = Record<string, unknown>>(
     const autoHeightMode = isAutoHeightMode();
     const totalVirtualHeight = virtualEngine.getVirtualHeight();
     const renderCount = getRenderCount();
+    const scrollDelta = pendingAutoScrollDelta;
+    pendingAutoScrollDelta = 0;
     if (autoHeightMode && renderCount > 0) {
-      const targetBodyPx = `${Math.max(1, Math.round(totalVirtualHeight))}px`;
+      const targetBodyH = Math.max(1, Math.round(totalVirtualHeight));
+      const targetBodyPx = `${targetBodyH}px`;
+      let deltaH = 0;
       if (lastAutoBodyHeightPx !== targetBodyPx) {
+        deltaH = lastAutoBodyHeight > 0 ? targetBodyH - lastAutoBodyHeight : 0;
         bodyEl.style.height = targetBodyPx;
         lastAutoBodyHeightPx = targetBodyPx;
+        lastAutoBodyHeight = targetBodyH;
         scrollController.scheduleSync();
+      }
+      const netBottomDelta = deltaH - scrollDelta;
+      if (netBottomDelta !== 0) {
+        scrollController.adjustBottomInsetsBy(netBottomDelta);
       }
     } else if (lastAutoBodyHeightPx !== "") {
       bodyEl.style.height = "";
       lastAutoBodyHeightPx = "";
+      lastAutoBodyHeight = 0;
       scrollController.scheduleSync();
+    } else if (scrollDelta !== 0) {
+      scrollController.adjustBottomInsetsBy(-scrollDelta);
     }
 
     const bodyViewportHeight = getBodyViewportHeight();
@@ -1885,6 +1902,8 @@ export function createGrid<Row = Record<string, unknown>>(
       if (isAutoHeightMode()) {
         if (totalScrollDelta !== 0 && shouldCompensateScrollTop()) {
           scrollController.adjustScrollBy(totalScrollDelta);
+          pendingAutoScrollDelta += totalScrollDelta;
+          scrollController.scheduleSync();
         }
       } else if (wasAtBottom) {
         virtualScrollTop = getMaxScrollTop();
@@ -2488,6 +2507,7 @@ export function createGrid<Row = Record<string, unknown>>(
       if (lastAutoBodyHeightPx !== "") {
         bodyEl.style.height = "";
         lastAutoBodyHeightPx = "";
+        lastAutoBodyHeight = 0;
       }
       cachedBodyHeight = 0;
       viewportHeight = 0;
@@ -2808,7 +2828,9 @@ export function createGrid<Row = Record<string, unknown>>(
         if (lastAutoBodyHeightPx !== "") {
           bodyEl.style.height = "";
           lastAutoBodyHeightPx = "";
+          lastAutoBodyHeight = 0;
         }
+        pendingAutoScrollDelta = 0;
         cachedBodyHeight = 0;
         viewportHeight = 0;
       } else {

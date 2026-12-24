@@ -200,7 +200,7 @@ export class OverlayScrollbar {
           this.trackEl.style.bottom = "";
         } else {
           this.trackEl.style.top = "";
-          const nextBottom = `${(nextSticky ? 0 : 2) + Math.round(metrics.crossAxisOffset ?? 0)}px`;
+          const nextBottom = `${(nextSticky ? 0 : 1) + Math.round(metrics.crossAxisOffset ?? 0)}px`;
           if (this.trackEl.style.bottom !== nextBottom) {
             this.trackEl.style.bottom = nextBottom;
           }

@@ -182,7 +182,7 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     expect(wrapEl.style.transform).toBe("translate3d(0, -212px, 0)");
     expect(scrollbarXEl.classList.contains("is-sticky")).toBe(true);
     const xBottomPx = parseFloat(scrollbarXEl.style.bottom || "0");
-    expect(xBottomPx).toBeGreaterThanOrEqual(212 + 44);
+    expect(xBottomPx).toBeGreaterThanOrEqual(212 + 40);
 
     grid.destroy();
     host.remove();
@@ -440,7 +440,7 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     expect(wrapEl.style.transform).toBe("translate3d(0, -212px, 0)");
     expect(statusEl.style.transform).toBe("translate3d(0, -212px, 0)");
     const xBottomPx = parseFloat(scrollbarXEl.style.bottom || "0");
-    expect(xBottomPx).toBeGreaterThanOrEqual(212 + 44 + 32);
+    expect(xBottomPx).toBeGreaterThanOrEqual(212 + 40 + 32);
 
     grid.destroy();
     host.remove();

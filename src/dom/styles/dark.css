@@ -194,13 +194,20 @@
   background-color: #263140;
 }
 
-.ut-root[data-theme="dark"] .ut-scrollbar-thumb {
+.ut-root[data-theme="dark"] .ut-scrollbar-thumb,
+.ut-root[data-theme="dark"] .ut-scrollbar--x.is-sticky .ut-scrollbar-thumb {
   background-color: rgba(148, 163, 184, 0.42);
+  box-shadow: none;
 }
 
-.ut-root[data-theme="dark"] .ut-scrollbar:hover .ut-scrollbar-thumb,
-.ut-root[data-theme="dark"] .ut-scrollbar.is-dragging .ut-scrollbar-thumb {
+.ut-root[data-theme="dark"] .ut-scrollbar:hover .ut-scrollbar-thumb {
   background-color: rgba(148, 163, 184, 0.7);
+  box-shadow: none;
+}
+
+.ut-root[data-theme="dark"] .ut-scrollbar.is-dragging .ut-scrollbar-thumb {
+  background-color: rgba(56, 189, 248, 0.85);
+  box-shadow: 0 1px 4px rgba(56, 189, 248, 0.35);
 }
 
 .ut-root[data-theme="dark"] .ut-scrollbar--x.is-sticky {
@@ -270,8 +277,8 @@
 }
 
 .ut-root[data-theme="dark"] .ut-pagination-btn.is-active {
-  border-color: var(--ut-primary-color, #38bdf8);
-  background-color: var(--ut-primary-color, #38bdf8);
+  border-color: #0284c7;
+  background-color: #0284c7;
   color: #ffffff;
 }
 
