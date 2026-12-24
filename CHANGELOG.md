@@ -2,6 +2,11 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.7.1 (2026-12-24)
+
+### 性能优化
+- 优化滚动条拖拽作用域隔离、拖拽期过渡抑制与树形行同构槽位复用
+
 ## v0.7.0 (2026-12-24)
 
 ### 重构
