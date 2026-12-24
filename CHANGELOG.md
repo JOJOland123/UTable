@@ -2,6 +2,14 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.7.0 (2026-12-24)
+
+### 重构
+- 拆分 GridRenderer 核心模块并优化滚动样式重算与文档页性能
+
+### 其他变更
+- 发包自动更新与提交 CHANGELOG
+
 ## v0.6.6 (2026-12-24)
 
 ### 问题修复
