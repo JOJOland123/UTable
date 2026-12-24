@@ -570,6 +570,8 @@ body,
   border-radius: 12px;
   box-shadow: var(--doc-shadow);
   overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
 }
 
 .full-api-explorer {

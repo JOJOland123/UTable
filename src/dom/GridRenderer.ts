@@ -2,11 +2,8 @@ import {
   ColumnModel,
   FilterModel,
   GroupModel,
-  HistoryModel,
-  SearchModel,
   SelectionModel,
   TreeModel,
-  ValidationModel,
   VirtualEngine,
   clamp,
   getValueByPath,
@@ -17,7 +14,6 @@ import {
   isObject,
   isString,
   mergeLocale,
-  setValueByPathImmutable,
 } from "../core";
 import type {
   CellRange,
@@ -45,14 +41,9 @@ import type {
   LayoutColumn,
   OverflowMode,
   PaginationConfig,
-  PaginationLayoutItem,
-  PaginationMode,
-  PaginationResetConfig,
   PaginationState,
-  PaginationStickyConfig,
   RowChangeSource,
   RowKey,
-  SearchMatch,
   SearchResult,
   SelectionState,
   SortItem,
@@ -70,7 +61,17 @@ import { FocusExpandController } from "./FocusExpandController";
 import { FrameScheduler } from "./FrameScheduler";
 import { buildGridBodyPipeline } from "./GridBodyPipeline";
 import { GridClipboard } from "./GridClipboard";
+import { GridDataStore } from "./GridDataStore";
+import { createGridDomScaffold } from "./GridDomScaffold";
+import {
+  computeGridStatusBarSummary,
+  GridCellFlashController,
+  GridHistoryController,
+} from "./GridHistoryAndStatusController";
+import { GridPaginationController } from "./GridPaginationController";
 import { GridScrollInteraction } from "./GridScrollInteraction";
+import { GridSearchController } from "./GridSearchController";
+import { GridValidationController } from "./GridValidationController";
 import { HeaderRenderer } from "./HeaderRenderer";
 import { KeyboardController } from "./KeyboardController";
 import { OverlayScrollbar } from "./OverlayScrollbar";
@@ -80,21 +81,17 @@ import { RangeSelectionController } from "./RangeSelectionController";
 import { RowPool } from "./RowPool";
 import type { RenderEntry, RowPositionMode } from "./RowPool";
 import { ScrollController, type AutoViewportWindow } from "./ScrollController";
-import { SearchBarController } from "./SearchBarController";
 import { SpanLayerRenderer } from "./SpanLayerRenderer";
-import { PaginationBar } from "./PaginationBar";
 import { StatusBarRenderer } from "./StatusBarRenderer";
 import type { PopupLayerOptions } from "./popupLayer";
 import {
   applyContainerSize,
   applyThemeTokens,
-  buildRootClassName,
   buildSortComparator,
   createRowKeyGetter,
   exportMatrixToCsv,
   isEditableElement,
   isInteractiveElement,
-  isUtilityColumn,
   moveFlatSourceRow,
   moveTreeSourceRow,
   normalizeClipboardConfig,
@@ -158,7 +155,6 @@ export function createGrid<Row = Record<string, unknown>>(
   const treeModel = new TreeModel<Row>();
   const groupModel = new GroupModel<Row>();
   const filterModel = new FilterModel<Row>(options.defaultFilters);
-  const validationModel = new ValidationModel<Row>(options.rowSchema);
   const scheduler = new FrameScheduler();
   groupModel.init(options.grouping);
 
@@ -169,84 +165,12 @@ export function createGrid<Row = Record<string, unknown>>(
   let renderedRows: Row[] = displayRows;
   let remoteFilterEnabled = Boolean(options.remoteFilter);
   let remoteSortEnabled = Boolean(options.remoteSort);
-
-  const DEFAULT_PAGE_SIZES = [10, 20, 50, 100];
-  const DEFAULT_PAGINATION_LAYOUT: PaginationLayoutItem[] = [
-    "total",
-    "sizes",
-    "prev",
-    "pager",
-    "next",
-    "jumper",
-  ];
-
-  const initPgObj = isObject(options.pagination) ? options.pagination : undefined;
-  let paginationEnabled = Boolean(options.pagination);
-  let paginationMode: PaginationMode = initPgObj?.mode ?? "server";
-  let paginationCurrentPage = Math.max(1, Math.floor(initPgObj?.currentPage ?? 1));
-  let paginationPageSize = Math.max(1, Math.floor(initPgObj?.pageSize ?? 20));
-  let paginationTotal = Math.max(0, Math.floor(initPgObj?.total ?? 0));
-  let paginationPageSizes: number[] =
-    initPgObj?.pageSizes && initPgObj.pageSizes.length > 0
-      ? initPgObj.pageSizes.slice()
-      : DEFAULT_PAGE_SIZES.slice();
-  let paginationLayout: PaginationLayoutItem[] =
-    initPgObj?.layout && initPgObj.layout.length > 0
-      ? initPgObj.layout.slice()
-      : DEFAULT_PAGINATION_LAYOUT.slice();
-  let paginationAlign: "left" | "center" | "right" = initPgObj?.align ?? "right";
-  let paginationHideOnSinglePage = Boolean(initPgObj?.hideOnSinglePage);
-  let paginationDisabled = Boolean(initPgObj?.disabled);
-  let paginationSticky: boolean | PaginationStickyConfig | undefined = initPgObj?.sticky;
-  let paginationAutoScrollTop = initPgObj?.autoScrollTop !== false;
-  let paginationAutoSeq = initPgObj?.autoSeq !== false;
-  let paginationResetPage: boolean | PaginationResetConfig | undefined = initPgObj?.resetPage;
-  let paginationHideBuiltin = Boolean(initPgObj?.hideBuiltin);
-
-  const shouldResetPaginationOn = (action: keyof PaginationResetConfig): boolean => {
-    if (!paginationEnabled || paginationResetPage === false) return false;
-    const defaults: Record<keyof PaginationResetConfig, boolean> = {
-      search: true,
-      filter: true,
-      sort: false,
-      pageSize: true,
-      reload: false,
-    };
-    if (paginationResetPage === true || paginationResetPage === undefined) {
-      return defaults[action];
-    }
-    return paginationResetPage[action] ?? defaults[action];
-  };
-
-  const getPaginationSnapshot = (): PaginationState => {
-    const effectiveTotal =
-      paginationEnabled && paginationMode === "client" ? displayRows.length : paginationTotal;
-    const pageCount = Math.max(1, Math.ceil(effectiveTotal / paginationPageSize));
-    const currentPage = paginationEnabled
-      ? Math.max(1, Math.min(pageCount, paginationCurrentPage))
-      : 1;
-    return {
-      enabled: paginationEnabled,
-      mode: paginationMode,
-      currentPage,
-      pageSize: paginationPageSize,
-      total: effectiveTotal,
-      pageCount,
-    };
-  };
   let lastTreeAllNodes: Row[] = [];
   let renderEntries: RenderEntry<Row>[] | null = null;
   const rowIndexMap = new Map<RowKey, number>();
   const expandedRowKeys = new Set<RowKey>(options.expandable?.defaultExpandedRowKeys ?? []);
   let pinnedTopRows: Row[] = [...(options.pinnedTopRows ?? [])];
   let pinnedBottomRows: Row[] = [...(options.pinnedBottomRows ?? [])];
-
-  const sourceIndexMap = new Map<RowKey, number>();
-  const insertedKeys = new Set<RowKey>();
-  const updatedRowMap = new Map<RowKey, Row>();
-  const originalRowMap = new Map<RowKey, Row>();
-  const originalFieldMap = new Map<RowKey, Map<string, unknown>>();
-  const removedRows: Row[] = [];
 
   let currentRowKey: RowKey | null = null;
   let currentTheme: GridTheme = options.theme ?? "light";
@@ -369,34 +293,11 @@ export function createGrid<Row = Record<string, unknown>>(
   let visibleColMapVersion = -1;
   let scrollInteraction: GridScrollInteraction | null = null;
 
-  const undoRedoObj = isObject(options.undoRedo) ? options.undoRedo : undefined;
-  const undoRedoEnabled = Boolean(
-    options.undoRedo && (options.undoRedo === true || options.undoRedo.enabled !== false),
-  );
-  const showDirtyIndicator = undoRedoEnabled && undoRedoObj?.showDirtyIndicator !== false;
-  const historyModel = new HistoryModel(undoRedoEnabled, undoRedoObj?.maxHistory ?? 100);
-
   const statusBarObj = isObject(options.statusBar) ? options.statusBar : undefined;
   const statusBarEnabled = Boolean(
     options.statusBar && (options.statusBar === true || options.statusBar.enabled !== false),
   );
   const statusBarMaxSample = Math.max(100, statusBarObj?.maxSampleCells ?? 20_000);
-
-  const searchObj = isObject(options.search) ? options.search : undefined;
-  const searchEnabled = Boolean(
-    options.search && (options.search === true || options.search.enabled !== false),
-  );
-  const searchMaxMatches = Math.max(100, searchObj?.maxMatches ?? 20_000);
-  const searchModel = new SearchModel<Row>();
-
-  const flashObj = isObject(options.flashChanges) ? options.flashChanges : undefined;
-  const flashEnabled = Boolean(
-    options.flashChanges &&
-      (options.flashChanges === true || options.flashChanges.enabled !== false),
-  );
-  const flashDurationMs = Math.max(150, flashObj?.durationMs ?? 550);
-  let cellFlashTimer: number | null = null;
-  const flashedCellEls = new Set<HTMLElement>();
 
   let crosshairEnabled = Boolean(options.highlightCrosshair);
   let activeCrosshairColId: string | null = null;
@@ -409,104 +310,42 @@ export function createGrid<Row = Record<string, unknown>>(
     !isYDragging() && !isFastDragging && performance.now() >= suppressAnchorCompensationUntil;
 
   // 搭建单视口 + 零占位纯自绘悬浮滚动条 DOM 结构
-  const rootEl = document.createElement("div");
-  rootEl.className = buildRootClassName(options, false, currentDensity);
-  rootEl.dataset.utGridId = gridId;
-  rootEl.dataset.theme = currentTheme;
-  rootEl.setAttribute("role", "grid");
-  rootEl.tabIndex = -1;
-  applyContainerSize(rootEl, options.height);
-  applyThemeTokens(rootEl, options.themeTokens, appliedThemeTokenKeys);
-
-  const exitMaxBtn = document.createElement("button");
-  exitMaxBtn.type = "button";
-  exitMaxBtn.className = "ut-exit-max-btn";
-  exitMaxBtn.textContent = currentLocale.exitFullscreen;
-  exitMaxBtn.addEventListener("click", () => {
-    instance.toggleMaximize(false);
+  const {
+    rootEl,
+    exitMaxBtn,
+    loadingOverlayEl,
+    loadingTextEl,
+    viewportEl,
+    canvasEl,
+    headerEl,
+    pinnedTopEl,
+    stickyGroupEl,
+    stickyGroupBarInner,
+    stickyGroupTitleNode,
+    stickyGroupAggEl,
+    bodyEl,
+    emptyEl,
+    pinnedBottomEl,
+  } = createGridDomScaffold({
+    options,
+    gridId,
+    density: currentDensity,
+    theme: currentTheme,
+    locale: currentLocale,
+    loadingEnabled,
+    showHeaderEnabled,
+    appliedThemeTokenKeys,
+    onExitMaximize: () => {
+      instance.toggleMaximize(false);
+    },
+    onStickyGroupClick: () => {
+      if (activeStickyGroupKey !== null) {
+        instance.toggleGroup(activeStickyGroupKey);
+      }
+    },
   });
-
-  const loadingOverlayEl = document.createElement("div");
-  loadingOverlayEl.className = "ut-loading-overlay";
-  loadingOverlayEl.setAttribute("aria-busy", "true");
-  loadingOverlayEl.hidden = !loadingEnabled;
-  const loadingBoxEl = document.createElement("div");
-  loadingBoxEl.className = "ut-loading-box";
-  const loadingSpinnerEl = document.createElement("span");
-  loadingSpinnerEl.className = "ut-loading-spinner";
-  loadingSpinnerEl.setAttribute("aria-hidden", "true");
-  const loadingTextEl = document.createElement("span");
-  loadingTextEl.className = "ut-loading-text";
-  loadingTextEl.textContent = currentLocale.loadingText;
-  loadingBoxEl.append(loadingSpinnerEl, loadingTextEl);
-  loadingOverlayEl.appendChild(loadingBoxEl);
-
-  const viewportEl = document.createElement("div");
-  viewportEl.className = "ut-viewport";
-
-  const canvasEl = document.createElement("div");
-  canvasEl.className = "ut-canvas";
-
-  const headerEl = document.createElement("div");
-  headerEl.className = "ut-header";
-  headerEl.setAttribute("role", "rowgroup");
-  if (!showHeaderEnabled) {
-    headerEl.style.display = "none";
-    rootEl.classList.add("ut-no-header");
-  }
-
-  const pinnedTopEl = document.createElement("div");
-  pinnedTopEl.className = "ut-pinned-top";
-  pinnedTopEl.setAttribute("role", "rowgroup");
-  pinnedTopEl.style.display = "none";
-
-  const stickyGroupEl = document.createElement("div");
-  stickyGroupEl.className = "ut-sticky-group-bar";
-  stickyGroupEl.style.display = "none";
-  const stickyGroupBarInner = document.createElement("div");
-  stickyGroupBarInner.className = "ut-group-bar";
-  stickyGroupBarInner.dataset.gridInteractive = "1";
-  const stickyGroupChevron = document.createElement("span");
-  stickyGroupChevron.className = "ut-group-chevron is-expanded";
-  stickyGroupChevron.innerHTML =
-    '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.2 2.5L7.8 6L4.2 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const stickyGroupTitleEl = document.createElement("span");
-  stickyGroupTitleEl.className = "ut-group-title";
-  const stickyGroupTitleNode = document.createTextNode("");
-  stickyGroupTitleEl.appendChild(stickyGroupTitleNode);
-  const stickyGroupAggEl = document.createElement("div");
-  stickyGroupAggEl.className = "ut-group-aggs";
-  stickyGroupBarInner.append(stickyGroupChevron, stickyGroupTitleEl, stickyGroupAggEl);
-  stickyGroupEl.appendChild(stickyGroupBarInner);
-  stickyGroupBarInner.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (activeStickyGroupKey !== null) {
-      instance.toggleGroup(activeStickyGroupKey);
-    }
-  });
-
-  const bodyEl = document.createElement("div");
-  bodyEl.className = "ut-body";
-  bodyEl.setAttribute("role", "rowgroup");
-
-  const emptyEl = document.createElement("div");
-  emptyEl.className = "ut-empty";
-  emptyEl.hidden = true;
   let emptyMounted = false;
   let emptyLastKey = "";
-
-  const pinnedBottomEl = document.createElement("div");
-  pinnedBottomEl.className = "ut-pinned-bottom";
-  pinnedBottomEl.setAttribute("role", "rowgroup");
-  pinnedBottomEl.style.display = "none";
-
-  canvasEl.appendChild(headerEl);
-  canvasEl.appendChild(pinnedTopEl);
-  canvasEl.appendChild(stickyGroupEl);
-  bodyEl.appendChild(emptyEl);
-  canvasEl.appendChild(bodyEl);
-  canvasEl.appendChild(pinnedBottomEl);
-  viewportEl.appendChild(canvasEl);
 
   const getPopupLayerOptions = (): PopupLayerOptions => ({
     popupContainer: options.popupContainer,
@@ -516,70 +355,24 @@ export function createGrid<Row = Record<string, unknown>>(
   const pinnedRowRenderer = new PinnedRowRenderer<Row>(pinnedTopEl, pinnedBottomEl);
   const spanLayerRenderer = options.spanMethod ? new SpanLayerRenderer<Row>(bodyEl) : null;
   const statusBarRenderer = new StatusBarRenderer(rootEl, () => currentLocale);
-  const paginationBar = new PaginationBar({
+  const paginationController = new GridPaginationController<Row>({
     rootEl,
+    initialConfig: options.pagination,
     getLocale: () => currentLocale,
     getPopupLayerOptions,
-    onPageChange: (nextPage) => {
-      if (!paginationEnabled) return;
-      const snapBefore = getPaginationSnapshot();
-      const clamped = Math.max(1, Math.min(snapBefore.pageCount, Math.floor(nextPage)));
-      if (clamped === paginationCurrentPage) return;
-      paginationCurrentPage = clamped;
-      resetScrollTopForPagination();
-      if (paginationMode === "client") {
-        syncPaginationSlice();
-        rebuildBodyEntries(true);
-      } else {
-        renderPaginationBar();
-        if (paginationAutoSeq) {
-          rowPool.markAllDirty();
-          forceRender = true;
-        }
-      }
-      renderSync();
-      refreshStatusBar();
-      const snap = getPaginationSnapshot();
-      emit("page-change", {
-        currentPage: snap.currentPage,
-        pageSize: snap.pageSize,
-        total: snap.total,
-        pageCount: snap.pageCount,
-        reason: "page",
-      });
+    getDisplayRowCount: () => displayRows.length,
+    onResetScrollTop: () => resetScrollTopForPagination(),
+    onClientSliceChanged: () => {
+      syncPaginationSlice();
+      rebuildBodyEntries(true);
     },
-    onPageSizeChange: (nextSize) => {
-      if (!paginationEnabled) return;
-      const validSize = Math.max(1, Math.floor(nextSize));
-      if (validSize === paginationPageSize) return;
-      paginationPageSize = validSize;
-      if (shouldResetPaginationOn("pageSize")) {
-        paginationCurrentPage = 1;
-      } else {
-        const snapTmp = getPaginationSnapshot();
-        paginationCurrentPage = snapTmp.currentPage;
-      }
-      resetScrollTopForPagination();
-      if (paginationMode === "client") {
-        syncPaginationSlice();
-        rebuildBodyEntries(true);
-      } else {
-        renderPaginationBar();
-        if (paginationAutoSeq) {
-          rowPool.markAllDirty();
-          forceRender = true;
-        }
-      }
+    onServerSeqChanged: () => {
+      rowPool.markAllDirty();
+      forceRender = true;
+    },
+    onAfterPageMutation: () => {
       renderSync();
       refreshStatusBar();
-      const snap = getPaginationSnapshot();
-      emit("page-change", {
-        currentPage: snap.currentPage,
-        pageSize: snap.pageSize,
-        total: snap.total,
-        pageCount: snap.pageCount,
-        reason: "page-size",
-      });
     },
     onHeightChange: () => {
       if (destroyed || !instance) return;
@@ -590,43 +383,179 @@ export function createGrid<Row = Record<string, unknown>>(
         syncScrollbars(getBodyViewportHeight(), columnModel.totalWidth);
       }
     },
+    onEmitPageChange: (payload) => emit("page-change", payload),
   });
 
-  const renderPaginationBar = (): void => {
-    const snap = getPaginationSnapshot();
-    paginationBar.render({
-      enabled: paginationEnabled,
-      state: snap,
-      pageSizes: paginationPageSizes,
-      layout: paginationLayout,
-      align: paginationAlign,
-      hideOnSinglePage: paginationHideOnSinglePage,
-      disabled: paginationDisabled,
-      hideBuiltin: paginationHideBuiltin,
-    });
-  };
-
   const syncPaginationSlice = (): void => {
-    if (paginationEnabled && paginationMode === "client") {
-      paginationTotal = displayRows.length;
-      const pageCount = Math.max(1, Math.ceil(paginationTotal / paginationPageSize));
-      if (paginationCurrentPage > pageCount) {
-        paginationCurrentPage = pageCount;
-      } else if (paginationCurrentPage < 1) {
-        paginationCurrentPage = 1;
-      }
-      const start = (paginationCurrentPage - 1) * paginationPageSize;
-      renderedRows = displayRows.slice(start, start + paginationPageSize);
-    } else {
-      renderedRows = displayRows;
-    }
-    renderPaginationBar();
+    renderedRows = paginationController.sliceDisplayRows(displayRows);
   };
+  const searchController = new GridSearchController<Row>({
+    rootEl,
+    searchConfig: options.search,
+    getLocale: () => currentLocale,
+    isDestroyed: () => destroyed,
+    getRenderCount: () => getRenderCount(),
+    getItemAtRenderIndex: (r) => getDataAtRenderIndex(r),
+    getDisplayColumns: () => columnModel.getDisplayColumns(),
+    scrollToCell: (rowKey, colId) => {
+      instance.scrollToCell(rowKey, colId);
+    },
+    syncAllVisualHighlights: () => syncAllVisualHighlights(),
+    emitSearchChange: (res) => emit("search-change", res),
+    applyCellPatch: (rowKey, row, field, oldValue, newValue) =>
+      dataStore.applyFieldPatch(rowKey, row, field, oldValue, newValue),
+    commitReplacements: ({ histBatch, grouped, singleRenderIndex }) => {
+      historyController.record(histBatch);
+      for (const [rowKey, bucket] of grouped.entries()) {
+        const renderIdx =
+          singleRenderIndex !== undefined ? singleRenderIndex : rowIndexMap.get(rowKey);
+        invalidateMeasuredRow(renderIdx, rowKey);
+        rowPool.markRowDirty(rowKey);
+        emit("row-change", {
+          row: bucket.row,
+          rowKey,
+          rowIndex: bucket.dataIndex,
+          changes: bucket.changes,
+          source: "api",
+        });
+        validationController.revalidateRowIfNeeded(bucket.row, bucket.dataIndex, rowKey);
+      }
+      dataVersion += 1;
+      forceRender = true;
+    },
+    afterReplaceRender: (flashTargets) => {
+      renderSync();
+      cellFlashController.triggerFlashCells(flashTargets);
+      refreshStatusBar();
+    },
+  });
   const errorTooltipController = new ErrorTooltipController({
     rootEl,
     bodyEl,
     getTheme: () => currentTheme,
     getPopupLayerOptions,
+  });
+  const cellFlashController = new GridCellFlashController({
+    flashConfig: options.flashChanges,
+    getCellElement: (rowKey, colId) => rowPool.getCellElement(rowKey, colId),
+    isDestroyed: () => destroyed,
+  });
+  const validationController = new GridValidationController<Row>({
+    rowSchema: options.rowSchema,
+    bodyEl,
+    isDestroyed: () => destroyed,
+    getDisplayRows: () => displayRows,
+    getRowKey,
+    getColumns: () => columnModel.getDisplayColumns(),
+    getRowIndexMap: () => rowIndexMap,
+    getSpanCellElement: (renderIdx, colId) => spanLayerRenderer?.getCellElement(renderIdx, colId) ?? null,
+    isClientPagination: () => paginationController.isClientMode(),
+    jumpToClientRowIndex: (dispIdx) => {
+      if (paginationController.jumpToClientRowIndex(dispIdx)) {
+        if (paginationController.isAutoScrollTopEnabled()) {
+          virtualScrollTop = 0;
+        }
+        syncPaginationSlice();
+        rebuildBodyEntries(true);
+        renderSync();
+        refreshStatusBar();
+        paginationController.emitPageChange("page");
+      }
+    },
+    scrollToCell: (rowKey, colId) => {
+      instance.scrollToCell(rowKey, colId);
+    },
+    isShowErrorTooltipEnabled: () => showErrorTooltipEnabled,
+    showErrorTooltip: (targetEl, message) => errorTooltipController.showForElement(targetEl, message),
+    hideErrorTooltip: () => errorTooltipController.hide(),
+    markRowDirty: (rowKey) => rowPool.markRowDirty(rowKey),
+    markAllDirty: () => rowPool.markAllDirty(),
+    scheduleRender: () => {
+      forceRender = true;
+      scheduleRender();
+    },
+    renderSync: () => {
+      forceRender = true;
+      renderSync();
+    },
+    emitValidationChange: (payload) => emit("validation-change", payload),
+  });
+  const dataStore = new GridDataStore<Row>({
+    getRowKey,
+    getSourceRows: () => sourceRows,
+    setSourceRows: (rows) => {
+      sourceRows = rows;
+    },
+    getDisplayRows: () => displayRows,
+    getRenderedRows: () => renderedRows,
+    getLastTreeAllNodes: () => lastTreeAllNodes,
+    getRenderEntries: () => renderEntries,
+    isTreeActive: () => treeModel.isActive(),
+    getTreeChildrenField: () => options.tree?.childrenField ?? "children",
+    getRenderIndex: (rowKey) => rowIndexMap.get(rowKey),
+    getDataAtRenderIndex: (r) => getDataAtRenderIndex(r),
+    invalidateMeasuredRow,
+    invalidateRevertedRowHeight: (renderIdx, rowKey) => {
+      if (!manualRowHeightKeys.has(rowKey)) {
+        measuredHeightByKey.delete(rowKey);
+      }
+      if (virtualEngine.isDynamicHeight && renderIdx !== undefined) {
+        virtualEngine.invalidateRow(renderIdx);
+        return true;
+      }
+      return false;
+    },
+    clearMinHeights: (rowKeys) => rowPool.clearMinHeights(rowKeys),
+    markRowDirty: (rowKey) => rowPool.markRowDirty(rowKey),
+    revalidateRowIfNeeded: (row, dataIndex, rowKey) =>
+      validationController.revalidateRowIfNeeded(row, dataIndex, rowKey),
+    emitRowChange: (payload) => emit("row-change", payload),
+    onDataMutated: () => {
+      dataVersion += 1;
+      forceRender = true;
+    },
+    scheduleRender: () => scheduleRender(),
+    renderSync: () => renderSync(),
+    refreshStatusBar: () => refreshStatusBar(),
+    onRowsRemoved: (removedKeys) => {
+      validationController.clear(removedKeys);
+      for (let i = 0; i < removedKeys.length; i++) {
+        expandedRowKeys.delete(removedKeys[i]!);
+      }
+      const pruned = selectionModel.pruneKeys(removedKeys);
+      if (pruned.selectionChanged) emitCheckboxChange();
+      if (pruned.radioChanged) emitRadioChange();
+    },
+    onTransactionCommitted: () => {
+      applySortAndRebuild(true);
+      renderSync();
+      refreshStatusBar();
+    },
+    onFullRevert: () => {
+      historyController.clear({ emit: historyController.enabled });
+      rowPool.markAllDirty();
+    },
+  });
+  const historyController = new GridHistoryController<Row>({
+    undoRedoConfig: options.undoRedo,
+    getRowIndexMap: () => rowIndexMap,
+    getDataAtRenderIndex: (r) => getDataAtRenderIndex(r),
+    applyRowPatch: (rowKey, row, entries) => dataStore.applyImmutableRowPatch(rowKey, row, entries),
+    markRowUpdated: (rowKey, nextRow) => dataStore.markUpdated(rowKey, nextRow),
+    invalidateMeasuredRow,
+    markRowDirty: (rowKey) => rowPool.markRowDirty(rowKey),
+    revalidateRowIfNeeded: (row, dataIndex, rowKey) =>
+      validationController.revalidateRowIfNeeded(row, dataIndex, rowKey),
+    onDataMutated: () => {
+      dataVersion += 1;
+      forceRender = true;
+      renderSync();
+    },
+    syncAllVisualHighlights: () => syncAllVisualHighlights(),
+    triggerFlashCells: (targets) => cellFlashController.triggerFlashCells(targets),
+    refreshStatusBar: () => refreshStatusBar(),
+    emitRowChange: (payload) => emit("row-change", payload),
+    emitHistoryChange: (snapshot) => emit("history-change", snapshot),
   });
   const cellTooltipController = new CellTooltipController<Row>({
     rootEl,
@@ -787,7 +716,7 @@ export function createGrid<Row = Record<string, unknown>>(
     rowPool.setDynamicHeightEnabled(virtualEngine.isDynamicHeight);
     rowPool.markAllDirty();
     if (bumpDataVersion) {
-      cancelAsyncSearch();
+      searchController.cancelAsync();
       dataVersion += 1;
     }
     forceRender = true;
@@ -848,102 +777,6 @@ export function createGrid<Row = Record<string, unknown>>(
     isDestroyed: () => destroyed,
   });
 
-  const recordOriginalField = (rowKey: RowKey, field: string, oldValue: unknown): void => {
-    if (insertedKeys.has(rowKey)) return;
-    let origMap = originalFieldMap.get(rowKey);
-    if (!origMap) {
-      origMap = new Map<string, unknown>();
-      originalFieldMap.set(rowKey, origMap);
-    }
-    if (!origMap.has(field)) {
-      origMap.set(field, oldValue);
-    }
-  };
-
-  const rebuildSourceIndexMap = (): void => {
-    sourceIndexMap.clear();
-    for (let i = 0; i < sourceRows.length; i++) {
-      sourceIndexMap.set(getRowKey(sourceRows[i]!, i), i);
-    }
-  };
-
-  const replaceRowInTree = (
-    nodes: Row[],
-    childrenField: string,
-    prevRow: Row,
-    nextRow: Row,
-  ): boolean => {
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i]!;
-      if (node === prevRow) {
-        nodes[i] = nextRow;
-        return true;
-      }
-      const children = (node as Record<string, unknown>)[childrenField];
-      if (isArray(children) && children.length > 0) {
-        if (replaceRowInTree(children as Row[], childrenField, prevRow, nextRow)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
-
-  /** 行级写时复制（CoW）后同步替换内部源数组、树节点、显示数组与渲染项中的行引用 */
-  const replaceRowRef = (rowKey: RowKey, prevRow: Row, nextRow: Row): void => {
-    if (prevRow === nextRow) return;
-    const srcIdx = sourceIndexMap.get(rowKey);
-    if (srcIdx !== undefined && sourceRows[srcIdx] === prevRow) {
-      sourceRows[srcIdx] = nextRow;
-    } else if (treeModel.isActive()) {
-      const childrenField = options.tree?.childrenField ?? "children";
-      replaceRowInTree(sourceRows, childrenField, prevRow, nextRow);
-      const treeIdx = lastTreeAllNodes.indexOf(prevRow);
-      if (treeIdx !== -1) {
-        lastTreeAllNodes[treeIdx] = nextRow;
-      }
-    }
-    const renderIdx = rowIndexMap.get(rowKey);
-    if (renderIdx !== undefined) {
-      if (renderEntries) {
-        const entry = renderEntries[renderIdx];
-        if (entry && entry.kind === "data") {
-          entry.row = nextRow;
-          if (renderedRows[entry.dataIndex] === prevRow) {
-            renderedRows[entry.dataIndex] = nextRow;
-          }
-        }
-      } else if (renderedRows[renderIdx] === prevRow) {
-        renderedRows[renderIdx] = nextRow;
-      }
-    }
-    if (renderedRows !== displayRows) {
-      const dispIdx = displayRows.indexOf(prevRow);
-      if (dispIdx !== -1) {
-        displayRows[dispIdx] = nextRow;
-      }
-    }
-  };
-
-  /** 以行级写时复制（CoW）方式写入字段，确保不修改外部传入的原始行对象 */
-  const applyImmutableRowPatch = (
-    rowKey: RowKey,
-    currentRow: Row,
-    entries: ReadonlyArray<readonly [string, unknown]>,
-  ): Row => {
-    if (entries.length === 0) return currentRow;
-    if (!insertedKeys.has(rowKey) && !originalRowMap.has(rowKey)) {
-      originalRowMap.set(rowKey, currentRow);
-    }
-    let nextRow = currentRow;
-    for (let i = 0; i < entries.length; i++) {
-      const [field, newValue] = entries[i]!;
-      nextRow = setValueByPathImmutable(nextRow, field, newValue);
-    }
-    replaceRowRef(rowKey, currentRow, nextRow);
-    return nextRow;
-  };
-
   const ensureVisibleColMap = (): void => {
     if (visibleColMapVersion === layoutVersion) return;
     visibleColMapVersion = layoutVersion;
@@ -991,7 +824,7 @@ export function createGrid<Row = Record<string, unknown>>(
     preserveDefaultHeight = false,
     prevDataRows?: readonly Row[],
   ): void => {
-    rebuildSourceIndexMap();
+    dataStore.rebuildSourceIndexMap();
     const sortComparator = remoteSortEnabled ? undefined : buildSortComparator(sorts, columnModel);
     const hasFilterTransforms = pluginRuntime.hasStageTransforms("filter");
     const hasSortTransforms = pluginRuntime.hasStageTransforms("sort");
@@ -1039,57 +872,6 @@ export function createGrid<Row = Record<string, unknown>>(
     syncPaginationSlice();
     rebuildBodyEntries(preserveDefaultHeight);
     selectionVersion += 1;
-  };
-
-  const findCellErrorElement = (
-    rowKey: RowKey,
-    colId: string | null,
-    field: string,
-  ): HTMLElement | null => {
-    const renderIdx = rowIndexMap.get(rowKey);
-    if (renderIdx === undefined) return null;
-    let cellEl: HTMLElement | null = colId
-      ? (spanLayerRenderer?.getCellElement(renderIdx, colId) ?? null)
-      : null;
-    if (!cellEl) {
-      const rowEl = bodyEl.querySelector<HTMLElement>(`.ut-row[data-row-index="${renderIdx}"]`);
-      if (!rowEl) return null;
-      const cells = rowEl.querySelectorAll<HTMLElement>(".ut-cell");
-      for (let i = 0; i < cells.length; i++) {
-        const candidate = cells[i]!;
-        if (colId ? candidate.dataset.colId === colId : candidate.classList.contains("is-invalid")) {
-          cellEl = candidate;
-          break;
-        }
-      }
-    }
-    if (!cellEl) return null;
-    if (field) {
-      const fieldEls = cellEl.querySelectorAll<HTMLElement>("[data-field]");
-      for (let i = 0; i < fieldEls.length; i++) {
-        const fe = fieldEls[i]!;
-        if (fe.dataset.field === field && fe.dataset.errorMsg) return fe;
-      }
-    }
-    return cellEl;
-  };
-
-  const emitValidationChange = (): void => {
-    emit("validation-change", {
-      errors: validationModel.getErrorMap(),
-      errorCount: validationModel.getErrorCount(),
-    });
-  };
-
-  const revalidateRowIfNeeded = (row: Row, dataIndex: number, rowKey: RowKey): void => {
-    if (!validationModel.hasRowErrors(rowKey) || !validationModel.hasValidator()) return;
-    void validationModel.validateSingleRow(row, dataIndex, rowKey).then((changed) => {
-      if (destroyed || !changed) return;
-      rowPool.markRowDirty(rowKey);
-      forceRender = true;
-      scheduleRender();
-      emitValidationChange();
-    });
   };
 
   const isAutoHeightMode = (): boolean => !isMaximized && currentHeight === "auto";
@@ -1253,104 +1035,15 @@ export function createGrid<Row = Record<string, unknown>>(
     destroy: () => instance.destroy(),
   };
 
-  const emitHistoryChange = (): void => {
-    emit("history-change", historyModel.getSnapshot());
-  };
-
-  const triggerFlashCells = (targets: ReadonlyArray<{ rowKey: RowKey; colId: string }>): void => {
-    if (!flashEnabled || targets.length === 0 || destroyed) return;
-    for (let i = 0; i < targets.length; i++) {
-      const t = targets[i]!;
-      const el = rowPool.getCellElement(t.rowKey, t.colId);
-      const cellEl = el?.closest<HTMLElement>(".ut-cell");
-      if (!cellEl) continue;
-      if (cellEl.classList.contains("is-cell-flash")) {
-        cellEl.classList.remove("is-cell-flash");
-        void cellEl.offsetWidth;
-      }
-      cellEl.classList.add("is-cell-flash");
-      flashedCellEls.add(cellEl);
-    }
-    if (flashedCellEls.size === 0) return;
-    if (cellFlashTimer !== null) window.clearTimeout(cellFlashTimer);
-    cellFlashTimer = window.setTimeout(() => {
-      cellFlashTimer = null;
-      if (destroyed) return;
-      for (const el of flashedCellEls) {
-        el.classList.remove("is-cell-flash");
-      }
-      flashedCellEls.clear();
-    }, flashDurationMs);
-  };
-
-  const computeStatusBarSummary = (): StatusBarSummary => {
-    const selState = selectionModel.getState();
-    const bounds = rangeController.getNormalizedBounds();
-    if (!bounds) {
-      return {
-        totalRows: displayRows.length,
-        selectedRows: selState.selectedCount,
-        rangeCellCount: 0,
-        numericCount: 0,
-        sum: null,
-        avg: null,
-        min: null,
-        max: null,
-        sampled: false,
-      };
-    }
-
-    const displayCols = columnModel.getDisplayColumns();
-    let rangeCellCount = 0;
-    let numericCount = 0;
-    let sum = 0;
-    let min = Number.POSITIVE_INFINITY;
-    let max = Number.NEGATIVE_INFINITY;
-    let sampled = false;
-
-    outer: for (let r = bounds.minRow; r <= bounds.maxRow; r++) {
-      const item = getDataAtRenderIndex(r);
-      if (!item) continue;
-      for (let c = bounds.minCol; c <= bounds.maxCol; c++) {
-        if (rangeCellCount >= statusBarMaxSample) {
-          sampled = true;
-          break outer;
-        }
-        const col = displayCols[c];
-        if (!col || isUtilityCol(col)) continue;
-        rangeCellCount++;
-        const raw = col.def.field ? getValueByPath(item.row, col.def.field) : undefined;
-        let numVal: number | null = null;
-        if (isNumber(raw) && Number.isFinite(raw)) {
-          numVal = raw;
-        } else if (isString(raw)) {
-          const trimmed = raw.trim();
-          if (trimmed !== "" && /^-?\d+(\.\d+)?$/.test(trimmed)) {
-            const parsed = Number(trimmed);
-            if (Number.isFinite(parsed)) numVal = parsed;
-          }
-        }
-        if (numVal !== null) {
-          numericCount++;
-          sum += numVal;
-          if (numVal < min) min = numVal;
-          if (numVal > max) max = numVal;
-        }
-      }
-    }
-
-    return {
+  const computeStatusBarSummary = (): StatusBarSummary =>
+    computeGridStatusBarSummary({
       totalRows: displayRows.length,
-      selectedRows: selState.selectedCount,
-      rangeCellCount,
-      numericCount,
-      sum: numericCount > 0 ? Number(sum.toFixed(4)) : null,
-      avg: numericCount > 0 ? Number((sum / numericCount).toFixed(4)) : null,
-      min: numericCount > 0 ? min : null,
-      max: numericCount > 0 ? max : null,
-      sampled,
-    };
-  };
+      selectedRows: selectionModel.getState().selectedCount,
+      bounds: rangeController.getNormalizedBounds(),
+      displayCols: columnModel.getDisplayColumns(),
+      getDataAtRenderIndex,
+      maxSample: statusBarMaxSample,
+    });
 
   const refreshStatusBar = (): void => {
     if (!statusBarEnabled || destroyed) return;
@@ -1376,13 +1069,6 @@ export function createGrid<Row = Record<string, unknown>>(
     });
   };
 
-  let cancelActiveAsyncSearch: (() => void) | null = null;
-  const cancelAsyncSearch = (): void => {
-    if (cancelActiveAsyncSearch) {
-      cancelActiveAsyncSearch();
-      cancelActiveAsyncSearch = null;
-    }
-  };
   const distinctOptionsCache = new Map<string, ColumnFilterOption[]>();
   let distinctOptionsCacheVersion = -1;
 
@@ -1426,22 +1112,11 @@ export function createGrid<Row = Record<string, unknown>>(
     }
 
     sortVersion += 1;
-    let didResetPage = false;
-    if (shouldResetPaginationOn("sort") && paginationCurrentPage !== 1) {
-      paginationCurrentPage = 1;
-      didResetPage = true;
-    }
+    const didResetPage = paginationController.resetPageIfNeeded("sort");
     applySortAndRebuild(true);
     emit("sort-change", { sorts: [...sorts], triggerColId: colId, order: nextOrder });
     if (didResetPage) {
-      const snap = getPaginationSnapshot();
-      emit("page-change", {
-        currentPage: snap.currentPage,
-        pageSize: snap.pageSize,
-        total: snap.total,
-        pageCount: snap.pageCount,
-        reason: "reset",
-      });
+      paginationController.emitPageChange("reset");
     }
     renderSync();
   };
@@ -1487,8 +1162,8 @@ export function createGrid<Row = Record<string, unknown>>(
   const cellBridge: CellRenderBridge<Row> = {
     gridId,
     grid: gridProxy,
-    hasAnyErrors: () => validationModel.getErrorCount() > 0,
-    getErrors: (rowKey) => validationModel.getRowErrors(rowKey),
+    hasAnyErrors: () => validationController.hasAnyErrors(),
+    getErrors: (rowKey) => validationController.getRowErrors(rowKey),
     isRowSelected: (rowKey) => selectionModel.isSelected(rowKey),
     isRowCheckable: (rowKey) => selectionModel.isKeyCheckable(rowKey),
     toggleRowSelection: (rowKey, checked) => {
@@ -1511,23 +1186,22 @@ export function createGrid<Row = Record<string, unknown>>(
     toggleRowExpand: (rowKey) => {
       instance.toggleRowExpand(rowKey);
     },
-    getSeqStartIndex: () =>
-      paginationEnabled && paginationAutoSeq
-        ? (paginationCurrentPage - 1) * paginationPageSize + 1
-        : 1,
+    getSeqStartIndex: () => paginationController.getSeqStart(),
     toggleGroup: (groupKey) => {
       instance.toggleGroup(groupKey);
     },
     isCellCoveredBySpan: spanLayerRenderer
       ? (renderIdx, colId) => spanLayerRenderer.isCellCovered(renderIdx, colId)
       : undefined,
-    hasDirtyCells: showDirtyIndicator ? () => historyModel.hasDirtyCells() : undefined,
-    isCellDirty: showDirtyIndicator
-      ? (rowKey, colId) => historyModel.isCellDirty(rowKey, colId)
+    hasDirtyCells: historyController.showDirtyIndicator
+      ? () => historyController.hasDirtyCells()
       : undefined,
-    hasSearchMatches: searchEnabled ? () => searchModel.hasMatches() : undefined,
-    getSearchMatchState: searchEnabled
-      ? (rowKey, colId) => searchModel.getMatchState(rowKey, colId)
+    isCellDirty: historyController.showDirtyIndicator
+      ? (rowKey, colId) => historyController.isCellDirty(rowKey, colId)
+      : undefined,
+    hasSearchMatches: searchController.enabled ? () => searchController.hasMatches() : undefined,
+    getSearchMatchState: searchController.enabled
+      ? (rowKey, colId) => searchController.getMatchState(rowKey, colId)
       : undefined,
     getCrosshairColId: () => (crosshairEnabled ? activeCrosshairColId : null),
     getCellRangeFlags: (rowIndex, colId): CellRangeFlags | null =>
@@ -1540,14 +1214,9 @@ export function createGrid<Row = Record<string, unknown>>(
       const currentRow = latestItem?.row ?? row;
       const oldValue = getValueByPath(currentRow, field);
       if (oldValue === value) return;
-      recordOriginalField(rowKey, field, oldValue);
-      const nextRow = applyImmutableRowPatch(rowKey, currentRow, [[field, value]]);
-      if (!insertedKeys.has(rowKey)) {
-        updatedRowMap.set(rowKey, nextRow);
-      }
+      const nextRow = dataStore.applyFieldPatch(rowKey, currentRow, field, oldValue, value);
       invalidateMeasuredRow(renderIdx, rowKey);
-      historyModel.record([{ rowKey, colId, field, oldValue, newValue: value }]);
-      if (undoRedoEnabled) emitHistoryChange();
+      historyController.record([{ rowKey, colId, field, oldValue, newValue: value }]);
       rowPool.markRowDirty(rowKey);
       dataVersion += 1;
       forceRender = true;
@@ -1558,9 +1227,9 @@ export function createGrid<Row = Record<string, unknown>>(
         changes: [{ field, oldValue, newValue: value, colId }],
         source: "user",
       });
-      revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
+      validationController.revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
       renderSync();
-      triggerFlashCells([{ rowKey, colId }]);
+      cellFlashController.triggerFlashCells([{ rowKey, colId }]);
       refreshStatusBar();
     },
     setValues: (row, rowKey, dataIndex, colId, patch) => {
@@ -1575,20 +1244,17 @@ export function createGrid<Row = Record<string, unknown>>(
         const [field, newValue] = entries[i]!;
         const oldValue = getValueByPath(currentRow, field);
         if (oldValue !== newValue) {
-          recordOriginalField(rowKey, field, oldValue);
+          dataStore.recordOriginalField(rowKey, field, oldValue);
           fieldUpdates.push([field, newValue]);
           changes.push({ field, oldValue, newValue, colId });
           histBatch.push({ rowKey, colId, field, oldValue, newValue });
         }
       }
       if (changes.length === 0) return;
-      const nextRow = applyImmutableRowPatch(rowKey, currentRow, fieldUpdates);
-      if (!insertedKeys.has(rowKey)) {
-        updatedRowMap.set(rowKey, nextRow);
-      }
+      const nextRow = dataStore.applyImmutableRowPatch(rowKey, currentRow, fieldUpdates);
+      dataStore.markUpdated(rowKey, nextRow);
       invalidateMeasuredRow(renderIdx, rowKey);
-      historyModel.record(histBatch);
-      if (undoRedoEnabled) emitHistoryChange();
+      historyController.record(histBatch);
       rowPool.markRowDirty(rowKey);
       dataVersion += 1;
       forceRender = true;
@@ -1599,9 +1265,9 @@ export function createGrid<Row = Record<string, unknown>>(
         changes,
         source: "user",
       });
-      revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
+      validationController.revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
       renderSync();
-      triggerFlashCells([{ rowKey, colId }]);
+      cellFlashController.triggerFlashCells([{ rowKey, colId }]);
       refreshStatusBar();
     },
     cellClassName: options.cellClassName,
@@ -1625,15 +1291,15 @@ export function createGrid<Row = Record<string, unknown>>(
     const paginationBottomInset = scrollController.getPaginationBottomInset();
     const xTopOffset = headerHeight + stickyTopOffset + 1;
     const statusBarH = statusBarRenderer.getHeight();
-    const paginationH = paginationBar.getHeight();
-    paginationBar.setStickyOffset(paginationBottomInset);
+    const paginationH = paginationController.getHeight();
+    paginationController.setStickyOffset(paginationBottomInset);
     const bottomBarsH = statusBarH + paginationH;
     const isPaginationStickyActive = paginationH > 0 && paginationBottomInset > 0;
     statusBarRenderer.setStickyOffset(isPaginationStickyActive ? paginationBottomInset : 0);
     const xBottomBase = isPaginationStickyActive
       ? paginationBottomInset + bottomBarsH
       : bottomBarsH;
-    const isPaginationStickyMode = paginationEnabled && Boolean(paginationSticky) && paginationH > 0;
+    const isPaginationStickyMode = paginationController.isStickyModeActive();
     const isBottomSticky =
       scrollbarXPosition === "bottom" &&
       (bottomStickyInset > bottomBarsH || isPaginationStickyActive || isPaginationStickyMode);
@@ -1673,7 +1339,7 @@ export function createGrid<Row = Record<string, unknown>>(
     pinnedTopEl,
     stickyGroupEl,
     getStickyHeaderConfig: () => currentStickyHeader,
-    getPaginationStickyConfig: () => (paginationEnabled ? paginationSticky : undefined),
+    getPaginationStickyConfig: () => paginationController.getStickyConfig(),
     isAutoHeightMode,
     getScrollbarXPosition: () => scrollbarXPosition,
     getHeaderHeight: () => headerHeight,
@@ -1692,7 +1358,7 @@ export function createGrid<Row = Record<string, unknown>>(
   });
 
   const resetScrollTopForPagination = (): void => {
-    if (!paginationAutoScrollTop) return;
+    if (!paginationController.isAutoScrollTopEnabled()) return;
     virtualScrollTop = 0;
     if (isAutoHeightMode()) {
       scrollController.scrollToRootTopIfNeeded();
@@ -2373,8 +2039,6 @@ export function createGrid<Row = Record<string, unknown>>(
     emitScroll: (scrollTop, scrollLeft) => emit("scroll", { scrollTop, scrollLeft }),
   });
 
-  const isUtilityCol = isUtilityColumn;
-
   const isMergedHiddenAt = (
     renderIndex: number,
     col: LayoutColumn<Row>,
@@ -2405,7 +2069,7 @@ export function createGrid<Row = Record<string, unknown>>(
     rowPool,
     getSpanCellElement: (rowKey, colId) => spanLayerRenderer?.getCellElement(rowKey, colId) ?? null,
     isMergedHiddenCell: isMergedHiddenAt,
-    historyModel,
+    historyModel: historyController.model,
     getClipboardConfig: () => clipboardCfg,
     getNormalizedRangeBounds: () => rangeController.getNormalizedBounds(),
     toPublicCellRange: () => rangeController.toPublicRange(),
@@ -2416,23 +2080,20 @@ export function createGrid<Row = Record<string, unknown>>(
       virtualEngine.invalidateRow(renderIdx);
       rowPool.clearMinHeights([rowKey]);
     },
-    recordOriginalField,
-    applyRowFields: applyImmutableRowPatch,
-    markRowUpdated: (rowKey, row) => {
-      if (!insertedKeys.has(rowKey)) {
-        updatedRowMap.set(rowKey, row);
-      }
-    },
-    revalidateRowIfNeeded,
+    recordOriginalField: (k, f, v) => dataStore.recordOriginalField(k, f, v),
+    applyRowFields: (k, r, e) => dataStore.applyImmutableRowPatch(k, r, e),
+    markRowUpdated: (k, r) => dataStore.markUpdated(k, r),
+    revalidateRowIfNeeded: (row, dataIndex, rowKey) =>
+      validationController.revalidateRowIfNeeded(row, dataIndex, rowKey),
     onUndoRedoHistoryChange: () => {
-      if (undoRedoEnabled) emitHistoryChange();
+      if (historyController.enabled) historyController.emitHistoryChange();
     },
     onDataMutated: () => {
       dataVersion += 1;
       forceRender = true;
       renderSync();
     },
-    triggerFlashCells,
+    triggerFlashCells: (targets) => cellFlashController.triggerFlashCells(targets),
     refreshStatusBar,
     emitCopy: (payload) => emit("copy", payload),
     emitPaste: (payload) => emit("paste", payload),
@@ -2487,15 +2148,15 @@ export function createGrid<Row = Record<string, unknown>>(
   };
 
   const handleRootFieldAutoClear = (event: Event): void => {
-    if (destroyed || !validationModel.hasValidator()) return;
+    if (destroyed || !validationController.hasValidator()) return;
     const target = event.target as HTMLElement | null;
     if (!target || target.closest("[data-ut-grid-id]") !== rootEl) return;
     if (!isEditableElement(target)) return;
     const rowIndex = getRenderIndexFromTarget(target);
     if (rowIndex === null) return;
     const item = getDataAtRenderIndex(rowIndex);
-    if (!item || !validationModel.hasRowErrors(item.rowKey)) return;
-    revalidateRowIfNeeded(item.row, item.dataIndex, item.rowKey);
+    if (!item || !validationController.hasRowError(item.rowKey)) return;
+    validationController.revalidateRowIfNeeded(item.row, item.dataIndex, item.rowKey);
   };
 
   const syncAllVisualHighlights = (): void => {
@@ -2527,10 +2188,10 @@ export function createGrid<Row = Record<string, unknown>>(
 
   const keyboardController = new KeyboardController<Row>({
     rootEl,
-    searchEnabled,
-    undoRedoEnabled,
+    searchEnabled: searchController.enabled,
+    undoRedoEnabled: historyController.enabled,
     rangeEnabled,
-    isSearchOpen: () => searchBarController.isOpen(),
+    isSearchOpen: () => searchController.isOpen(),
     isMaximized: () => isMaximized,
     isClipboardEnabled: () => clipboardCfg.enabled !== false,
     getRangeAnchor: () => rangeController.getAnchor(),
@@ -2593,74 +2254,6 @@ export function createGrid<Row = Record<string, unknown>>(
     onExpand: () => cellTooltipController.hide(),
   });
 
-  /** 统一执行一批撤销或重做变更并同步校验、闪现与状态栏 */
-  const applyHistoryBatch = (
-    batch: HistoryFieldChange[],
-    direction: "undo" | "redo",
-  ): void => {
-    const grouped = new Map<
-      RowKey,
-      { row: Row; dataIndex: number; changes: FieldChange[] }
-    >();
-    const flashTargets: Array<{ rowKey: RowKey; colId: string }> = [];
-
-    for (let i = 0; i < batch.length; i++) {
-      const item = batch[i]!;
-      const renderIdx = rowIndexMap.get(item.rowKey);
-      const dataEntry = renderIdx !== undefined ? getDataAtRenderIndex(renderIdx) : null;
-      if (!dataEntry) continue;
-
-      const targetVal = direction === "undo" ? item.oldValue : item.newValue;
-      const prevVal = getValueByPath(dataEntry.row, item.field);
-      const nextRow = applyImmutableRowPatch(item.rowKey, dataEntry.row, [[item.field, targetVal]]);
-      if (!insertedKeys.has(item.rowKey)) {
-        updatedRowMap.set(item.rowKey, nextRow);
-      }
-
-      let bucket = grouped.get(item.rowKey);
-      if (!bucket) {
-        bucket = { row: nextRow, dataIndex: dataEntry.dataIndex, changes: [] };
-        grouped.set(item.rowKey, bucket);
-      } else {
-        bucket.row = nextRow;
-      }
-      bucket.changes.push({
-        field: item.field,
-        oldValue: prevVal,
-        newValue: targetVal,
-        colId: item.colId,
-      });
-      if (flashTargets.length < 60) {
-        flashTargets.push({ rowKey: item.rowKey, colId: item.colId });
-      }
-    }
-
-    for (const [rowKey, bucket] of grouped.entries()) {
-      const renderIdx = rowIndexMap.get(rowKey);
-      invalidateMeasuredRow(renderIdx, rowKey);
-      rowPool.markRowDirty(rowKey);
-      emit("row-change", {
-        row: bucket.row,
-        rowKey,
-        rowIndex: bucket.dataIndex,
-        changes: bucket.changes,
-        source: direction,
-      });
-      revalidateRowIfNeeded(bucket.row, bucket.dataIndex, rowKey);
-    }
-
-    if (grouped.size > 0) {
-      dataVersion += 1;
-      forceRender = true;
-      renderSync();
-      triggerFlashCells(flashTargets);
-    } else {
-      syncAllVisualHighlights();
-    }
-    emitHistoryChange();
-    refreshStatusBar();
-  };
-
   /** 根据指定方向切换列排序状态 */
   const toggleSortColumn = (colId: string, order: "asc" | "desc" | null): void => {
     sorts = order ? [{ colId, order }] : [];
@@ -2691,33 +2284,6 @@ export function createGrid<Row = Record<string, unknown>>(
     exportMatrixToCsv(instance.getExportData());
   };
 
-  /** 将当前搜索命中格定位滚动入视口 */
-  const scrollToSearchMatch = (match: SearchMatch | null): void => {
-    if (!match) return;
-    instance.scrollToCell(match.rowKey, match.colId);
-  };
-
-  /** 在不丢失数值类型的前提下执行关键词文本替换 */
-  const replaceCellQueryValue = (
-    oldValue: unknown,
-    query: string,
-    replacement: string,
-    caseSensitive: boolean,
-  ): unknown => {
-    const baseText = oldValue !== null && oldValue !== undefined ? String(oldValue) : "";
-    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const regex = new RegExp(escaped, caseSensitive ? "g" : "gi");
-    const nextStr = baseText.replace(regex, replacement);
-    if (isNumber(oldValue)) {
-      const trimmed = nextStr.trim();
-      const num = Number(trimmed);
-      if (trimmed !== "" && !Number.isNaN(num) && Number.isFinite(num)) {
-        return num;
-      }
-    }
-    return nextStr;
-  };
-
   const contextMenuController = new ContextMenuController<Row>({
     rootEl,
     headerEl,
@@ -2728,70 +2294,14 @@ export function createGrid<Row = Record<string, unknown>>(
     getPopupLayerOptions,
     getColumn: (colId) => columnModel.getColumn(colId),
     getDataByRenderIndex: (idx) => getDataAtRenderIndex(idx),
-    canUndo: () => historyModel.getSnapshot().canUndo,
-    canRedo: () => historyModel.getSnapshot().canRedo,
+    canUndo: () => historyController.canUndo(),
+    canRedo: () => historyController.canRedo(),
     canExpandRow: (row, dataIndex) => isRowExpandable(row, dataIndex),
     isRowExpanded: (rowKey) => expandedRowKeys.has(rowKey),
     toggleSortColumn,
     setColumnFixed,
     hideColumn,
     exportCsvData,
-  });
-
-  const searchBarController = new SearchBarController({
-    rootEl,
-    getConfig: () => options.search,
-    getLocale: () => currentLocale,
-    getRowCount: () => getRenderCount(),
-    onSearch: (query, caseSensitive) => {
-      if (getRenderCount() <= 5000) {
-        return instance.find(query, { caseSensitive, jumpToFirst: true });
-      }
-      cancelAsyncSearch();
-      let jumpedFirst = false;
-      cancelActiveAsyncSearch = searchModel.searchAsync(
-        {
-          query,
-          caseSensitive,
-          maxMatches: searchMaxMatches,
-          getRowCount: () => getRenderCount(),
-          getItemAtRenderIndex: (r) => getDataAtRenderIndex(r),
-          columns: columnModel.getDisplayColumns(),
-        },
-        {
-          onProgress: (res) => {
-            if (destroyed) return;
-            searchBarController.syncResult(res);
-            if (!jumpedFirst && res.activeMatch) {
-              jumpedFirst = true;
-              syncAllVisualHighlights();
-              scrollToSearchMatch(res.activeMatch);
-            }
-          },
-          onComplete: (res) => {
-            cancelActiveAsyncSearch = null;
-            if (destroyed) return;
-            searchBarController.syncResult(res);
-            syncAllVisualHighlights();
-            if (!jumpedFirst && res.activeMatch) {
-              scrollToSearchMatch(res.activeMatch);
-            }
-            emit("search-change", res);
-          },
-        },
-      );
-    },
-    onNext: () => instance.findNext(),
-    onPrev: () => instance.findPrev(),
-    onReplaceActive: (replacement) => {
-      instance.replaceActive(replacement);
-    },
-    onReplaceAll: (replacement) => {
-      instance.replaceAll(replacement);
-    },
-    onClose: () => {
-      instance.closeSearch();
-    },
   });
 
   const dragController = new DragController<Row>({
@@ -2885,12 +2395,12 @@ export function createGrid<Row = Record<string, unknown>>(
   // 初始化尺寸缓存、列模型、树形展平索引、行高树并执行首屏渲染（零首屏回流）
   viewportWidth = viewportEl.clientWidth || rootEl.clientWidth || 1000;
   viewportTopOffset = viewportEl.offsetTop;
-  renderPaginationBar();
+  paginationController.renderBar();
   viewportHeight =
     viewportEl.clientHeight ||
     Math.max(
       100,
-      (rootEl.clientHeight || 600) - statusBarRenderer.getHeight() - paginationBar.getHeight(),
+      (rootEl.clientHeight || 600) - statusBarRenderer.getHeight() - paginationController.getHeight(),
     );
   columnModel.setColumns(options.columns, viewportWidth);
   rootEl.style.setProperty("--ut-viewport-w", `${viewportWidth}px`);
@@ -2950,7 +2460,7 @@ export function createGrid<Row = Record<string, unknown>>(
           const nextRow = nextRows[i]!;
           const key = getRowKey(nextRow, i);
           if (!measuredHeightByKey.has(key)) continue;
-          const prevIdx = sourceIndexMap.get(key);
+          const prevIdx = dataStore.getSourceIndex(key);
           if (prevIdx !== undefined && sourceRows[prevIdx] === nextRow) {
             survivingKeys.add(key);
           }
@@ -2974,21 +2484,12 @@ export function createGrid<Row = Record<string, unknown>>(
       }
 
       sourceRows = [...nextRows];
-      insertedKeys.clear();
-      updatedRowMap.clear();
-      originalRowMap.clear();
-      originalFieldMap.clear();
-      removedRows.length = 0;
-      validationModel.clear();
+      dataStore.clearTracking();
+      validationController.clear();
       expandedRowKeys.clear();
       manualRowHeightKeys.clear();
-      historyModel.clear();
-      if (undoRedoEnabled) emitHistoryChange();
-      if (searchEnabled) {
-        const res = searchModel.clear();
-        searchBarController.syncResult(res);
-        emit("search-change", res);
-      }
+      historyController.clear({ emit: historyController.enabled });
+      searchController.clearOnDataReset();
       if (options.expandable?.defaultExpandedRowKeys) {
         for (let i = 0; i < options.expandable.defaultExpandedRowKeys.length; i++) {
           expandedRowKeys.add(options.expandable.defaultExpandedRowKeys[i]!);
@@ -3013,42 +2514,7 @@ export function createGrid<Row = Record<string, unknown>>(
       refreshStatusBar();
     },
     updateRow(rowKey: RowKey, patch: Partial<Row>, source: RowChangeSource = "api") {
-      const renderIdx = rowIndexMap.get(rowKey);
-      const item = renderIdx !== undefined ? getDataAtRenderIndex(renderIdx) : null;
-      const srcIdx = item ? undefined : sourceIndexMap.get(rowKey);
-      const currentRow = item ? item.row : srcIdx !== undefined ? sourceRows[srcIdx] : undefined;
-      if (!currentRow) return;
-      const dataIndex = item ? item.dataIndex : (srcIdx ?? -1);
-
-      const changes: FieldChange[] = [];
-      const fieldUpdates: Array<[string, unknown]> = [];
-      const entries = Object.entries(patch as Record<string, unknown>);
-      for (let i = 0; i < entries.length; i++) {
-        const [field, newValue] = entries[i]!;
-        const oldValue = getValueByPath(currentRow, field);
-        if (oldValue !== newValue) {
-          recordOriginalField(rowKey, field, oldValue);
-          fieldUpdates.push([field, newValue]);
-          changes.push({ field, oldValue, newValue });
-        }
-      }
-      if (changes.length === 0) return;
-      const nextRow = applyImmutableRowPatch(rowKey, currentRow, fieldUpdates);
-      if (!insertedKeys.has(rowKey)) {
-        updatedRowMap.set(rowKey, nextRow);
-      }
-      if (renderIdx !== undefined) {
-        invalidateMeasuredRow(renderIdx, rowKey);
-        rowPool.markRowDirty(rowKey);
-      }
-      dataVersion += 1;
-      forceRender = true;
-      emit("row-change", { row: nextRow, rowKey, rowIndex: dataIndex, changes, source });
-      if (item) {
-        revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
-      }
-      scheduleRender();
-      refreshStatusBar();
+      dataStore.updateRow(rowKey, patch, source);
     },
     refreshRows(rowKeys?: RowKey[]) {
       if (rowKeys && rowKeys.length > 0) {
@@ -3063,157 +2529,13 @@ export function createGrid<Row = Record<string, unknown>>(
       scheduleRender();
     },
     applyTransaction(tx: { add?: Row[]; update?: Row[]; remove?: RowKey[] }) {
-      let changed = false;
-      if (tx.remove && tx.remove.length > 0) {
-        const removeSet = new Set<RowKey>(tx.remove);
-        const removedKeys: RowKey[] = [];
-        sourceRows = sourceRows.filter((row, idx) => {
-          const key = getRowKey(row, idx);
-          if (removeSet.has(key)) {
-            if (!insertedKeys.has(key)) removedRows.push(row);
-            insertedKeys.delete(key);
-            updatedRowMap.delete(key);
-            originalRowMap.delete(key);
-            originalFieldMap.delete(key);
-            removedKeys.push(key);
-            changed = true;
-            return false;
-          }
-          return true;
-        });
-        if (removedKeys.length > 0) {
-          validationModel.clear(removedKeys);
-          for (let i = 0; i < removedKeys.length; i++) {
-            expandedRowKeys.delete(removedKeys[i]!);
-          }
-          const pruned = selectionModel.pruneKeys(removedKeys);
-          if (pruned.selectionChanged) emitCheckboxChange();
-          if (pruned.radioChanged) emitRadioChange();
-        }
-      }
-
-      if (tx.update && tx.update.length > 0) {
-        const keyIndexMap = new Map<RowKey, number>();
-        for (let i = 0; i < sourceRows.length; i++) {
-          keyIndexMap.set(getRowKey(sourceRows[i]!, i), i);
-        }
-        for (let i = 0; i < tx.update.length; i++) {
-          const nextRow = tx.update[i]!;
-          const key = getRowKey(nextRow, i);
-          const srcIdx = keyIndexMap.get(key);
-          const target = srcIdx !== undefined ? sourceRows[srcIdx] : undefined;
-          if (target && srcIdx !== undefined) {
-            const nextEntries = Object.entries(nextRow as Record<string, unknown>);
-            if (!insertedKeys.has(key)) {
-              if (!originalRowMap.has(key)) {
-                originalRowMap.set(key, target);
-              }
-              for (let j = 0; j < nextEntries.length; j++) {
-                const [field, newValue] = nextEntries[j]!;
-                const oldValue = (target as Record<string, unknown>)[field];
-                if (oldValue !== newValue) {
-                  recordOriginalField(key, field, oldValue);
-                }
-              }
-            }
-            const mergedRow = {
-              ...(target as Record<string, unknown>),
-              ...(nextRow as Record<string, unknown>),
-            } as Row;
-            sourceRows[srcIdx] = mergedRow;
-            if (!insertedKeys.has(key)) {
-              updatedRowMap.set(key, mergedRow);
-            }
-            const displayIdx = rowIndexMap.get(key);
-            invalidateMeasuredRow(displayIdx, key);
-            rowPool.markRowDirty(key);
-            const item = displayIdx !== undefined ? getDataAtRenderIndex(displayIdx) : null;
-            if (item) {
-              revalidateRowIfNeeded(mergedRow, item.dataIndex, key);
-            }
-            changed = true;
-          }
-        }
-      }
-
-      if (tx.add && tx.add.length > 0) {
-        for (let i = 0; i < tx.add.length; i++) {
-          const row = tx.add[i]!;
-          const key = getRowKey(row, sourceRows.length);
-          insertedKeys.add(key);
-          sourceRows.push(row);
-        }
-        changed = true;
-      }
-
-      if (changed) {
-        applySortAndRebuild(true);
-        renderSync();
-        refreshStatusBar();
-      }
+      dataStore.applyTransaction(tx);
     },
     getRecordset() {
-      const insertRecords: Row[] = [];
-      for (let i = 0; i < sourceRows.length; i++) {
-        const row = sourceRows[i]!;
-        if (insertedKeys.has(getRowKey(row, i))) {
-          insertRecords.push(row);
-        }
-      }
-      return {
-        insertRecords,
-        updateRecords: [...updatedRowMap.values()],
-        removeRecords: [...removedRows],
-      };
+      return dataStore.getRecordset();
     },
     revertData(rowKeys?: RowKey[]) {
-      const targets =
-        rowKeys && rowKeys.length > 0
-          ? rowKeys
-          : [...new Set([...originalRowMap.keys(), ...originalFieldMap.keys()])];
-      const invalidatedKeys: RowKey[] = [];
-      for (let i = 0; i < targets.length; i++) {
-        const rowKey = targets[i]!;
-        const origRow = originalRowMap.get(rowKey);
-        const renderIdx = rowIndexMap.get(rowKey);
-        const item = renderIdx !== undefined ? getDataAtRenderIndex(renderIdx) : null;
-        const srcIdx = item ? undefined : sourceIndexMap.get(rowKey);
-        const currentRow = item ? item.row : srcIdx !== undefined ? sourceRows[srcIdx] : undefined;
-        if (origRow && currentRow) {
-          replaceRowRef(rowKey, currentRow, origRow);
-          if (!manualRowHeightKeys.has(rowKey)) {
-            measuredHeightByKey.delete(rowKey);
-          }
-          if (virtualEngine.isDynamicHeight && renderIdx !== undefined) {
-            virtualEngine.invalidateRow(renderIdx);
-            invalidatedKeys.push(rowKey);
-          }
-          if (renderIdx !== undefined) {
-            rowPool.markRowDirty(rowKey);
-          }
-          if (item) {
-            revalidateRowIfNeeded(origRow, item.dataIndex, rowKey);
-          }
-        }
-        originalRowMap.delete(rowKey);
-        originalFieldMap.delete(rowKey);
-        updatedRowMap.delete(rowKey);
-      }
-      if (invalidatedKeys.length > 0) {
-        rowPool.clearMinHeights(invalidatedKeys);
-      }
-      if (!rowKeys || rowKeys.length === 0) {
-        updatedRowMap.clear();
-        originalRowMap.clear();
-        originalFieldMap.clear();
-        historyModel.clear();
-        if (undoRedoEnabled) emitHistoryChange();
-        rowPool.markAllDirty();
-      }
-      dataVersion += 1;
-      forceRender = true;
-      renderSync();
-      refreshStatusBar();
+      dataStore.revertData(rowKeys);
     },
     setColumns(nextColumns: ColumnDef<Row>[]) {
       focusExpandController.close();
@@ -3236,103 +2558,17 @@ export function createGrid<Row = Record<string, unknown>>(
       rowKeys?: RowKey[],
       validateOpts?: { scrollToError?: boolean; showTooltip?: boolean },
     ): Promise<ValidationErrorMap | null> {
-      const result = await validationModel.validateRows(
-        displayRows,
-        getRowKey,
-        rowKeys,
-      );
-      if (destroyed) return result.errors;
-
-      if (result.changedKeys.length > 0) {
-        if (result.changedKeys.length > 64) {
-          rowPool.markAllDirty();
-        } else {
-          for (let i = 0; i < result.changedKeys.length; i++) {
-            rowPool.markRowDirty(result.changedKeys[i]!);
-          }
-        }
-        forceRender = true;
-        renderSync();
-        emitValidationChange();
-      }
-
-      if (!result.errors) {
-        errorTooltipController.hide();
-        return null;
-      }
-
-      const shouldScroll = Boolean(validateOpts?.scrollToError);
-      const shouldShowTooltip = validateOpts?.showTooltip ?? showErrorTooltipEnabled;
-      if (shouldScroll || shouldShowTooltip) {
-        const loc = validationModel.findFirstError(
-          displayRows,
-          getRowKey,
-          columnModel.getDisplayColumns(),
-          rowKeys,
-        );
-        if (loc) {
-          if (
-            paginationEnabled &&
-            paginationMode === "client" &&
-            rowIndexMap.get(loc.rowKey) === undefined
-          ) {
-            const dispIdx = displayRows.findIndex((r, i) => getRowKey(r, i) === loc.rowKey);
-            if (dispIdx >= 0) {
-              const targetPage = Math.floor(dispIdx / paginationPageSize) + 1;
-              if (targetPage !== paginationCurrentPage) {
-                paginationCurrentPage = targetPage;
-                if (paginationAutoScrollTop) {
-                  virtualScrollTop = 0;
-                }
-                syncPaginationSlice();
-                rebuildBodyEntries(true);
-                renderSync();
-                refreshStatusBar();
-                const snap = getPaginationSnapshot();
-                emit("page-change", {
-                  currentPage: snap.currentPage,
-                  pageSize: snap.pageSize,
-                  total: snap.total,
-                  pageCount: snap.pageCount,
-                  reason: "page",
-                });
-              }
-            }
-          }
-          if (shouldScroll) {
-            instance.scrollToCell(loc.rowKey, loc.colId ?? undefined);
-          }
-          if (shouldShowTooltip) {
-            const targetEl = findCellErrorElement(loc.rowKey, loc.colId, loc.field);
-            if (targetEl) {
-              errorTooltipController.showForElement(targetEl, loc.message);
-            }
-          }
-        }
-      }
-
-      return result.errors;
+      return validationController.validate(rowKeys, validateOpts);
     },
     clearValidation(rowKeys?: RowKey[]): void {
-      const cleared = validationModel.clear(rowKeys);
-      if (cleared.length === 0) return;
-      if (cleared.length > 64) {
-        rowPool.markAllDirty();
-      } else {
-        for (let i = 0; i < cleared.length; i++) {
-          rowPool.markRowDirty(cleared[i]!);
-        }
-      }
-      forceRender = true;
-      renderSync();
-      emitValidationChange();
+      validationController.clearValidation(rowKeys);
     },
     setShowErrorTooltip(show: boolean): void {
       showErrorTooltipEnabled = show;
       if (!show) errorTooltipController.hide();
     },
     getValidationErrors(): ValidationErrorMap {
-      return validationModel.getErrorMap();
+      return validationController.getValidationErrors();
     },
     toggleRowExpand(rowKey: RowKey, expanded?: boolean): void {
       if (!options.expandable) return;
@@ -3673,7 +2909,7 @@ export function createGrid<Row = Record<string, unknown>>(
       return treeModel.getExpandedKeys();
     },
     getPaginationSlotHost() {
-      return paginationBar.getCustomSlotHost();
+      return paginationController.getCustomSlotHost();
     },
     setRemoteMode(remote: { remoteFilter?: boolean; remoteSort?: boolean }) {
       let changed = false;
@@ -3730,228 +2966,43 @@ export function createGrid<Row = Record<string, unknown>>(
       };
     },
     undo(): boolean {
-      const batch = historyModel.undo();
-      if (!batch) return false;
-      applyHistoryBatch(batch, "undo");
-      return true;
+      return historyController.undo();
     },
     redo(): boolean {
-      const batch = historyModel.redo();
-      if (!batch) return false;
-      applyHistoryBatch(batch, "redo");
-      return true;
+      return historyController.redo();
     },
     getHistoryState(): HistorySnapshot {
-      return historyModel.getSnapshot();
+      return historyController.getHistory();
     },
     clearHistory(): void {
-      historyModel.clear();
-      syncAllVisualHighlights();
-      emitHistoryChange();
+      historyController.clear({ syncVisuals: true, emit: true });
     },
     openSearch(initialQuery?: string): void {
-      if (!searchEnabled) return;
-      searchBarController.open(initialQuery);
+      searchController.open(initialQuery);
     },
     closeSearch(): void {
-      cancelAsyncSearch();
-      if (searchBarController.isOpen()) {
-        searchBarController.close();
-      }
-      const res = searchModel.clear();
-      syncAllVisualHighlights();
-      emit("search-change", res);
+      searchController.close();
     },
     find(
       query: string,
       opts?: { caseSensitive?: boolean; jumpToFirst?: boolean },
     ): SearchResult {
-      cancelAsyncSearch();
-      const res = searchModel.search({
-        query,
-        caseSensitive: opts?.caseSensitive,
-        maxMatches: searchMaxMatches,
-        getRowCount: () => getRenderCount(),
-        getItemAtRenderIndex: (r) => getDataAtRenderIndex(r),
-        columns: columnModel.getDisplayColumns(),
-      });
-      searchBarController.syncResult(res);
-      syncAllVisualHighlights();
-      if (opts?.jumpToFirst !== false && res.activeMatch) {
-        scrollToSearchMatch(res.activeMatch);
-      }
-      emit("search-change", res);
-      return res;
+      return searchController.find(query, opts);
     },
     findNext(): SearchResult {
-      const res = searchModel.next();
-      searchBarController.syncResult(res);
-      syncAllVisualHighlights();
-      scrollToSearchMatch(res.activeMatch);
-      emit("search-change", res);
-      return res;
+      return searchController.findNext();
     },
     findPrev(): SearchResult {
-      const res = searchModel.prev();
-      searchBarController.syncResult(res);
-      syncAllVisualHighlights();
-      scrollToSearchMatch(res.activeMatch);
-      emit("search-change", res);
-      return res;
+      return searchController.findPrev();
     },
     replaceActive(replacement: string): boolean {
-      const snapshot = searchModel.getResult();
-      const match = snapshot.activeMatch;
-      if (!match || !match.field) return false;
-      const item = getDataAtRenderIndex(match.renderIndex);
-      if (!item) return false;
-      const oldValue = getValueByPath(item.row, match.field);
-      const newValue = replaceCellQueryValue(
-        oldValue,
-        snapshot.query,
-        replacement,
-        snapshot.caseSensitive,
-      );
-      if (Object.is(oldValue, newValue)) return false;
-
-      recordOriginalField(item.rowKey, match.field, oldValue);
-      const nextRow = applyImmutableRowPatch(item.rowKey, item.row, [[match.field, newValue]]);
-      if (!insertedKeys.has(item.rowKey)) {
-        updatedRowMap.set(item.rowKey, nextRow);
-      }
-      historyModel.record([
-        { rowKey: item.rowKey, colId: match.colId, field: match.field, oldValue, newValue },
-      ]);
-      if (undoRedoEnabled) emitHistoryChange();
-
-      invalidateMeasuredRow(match.renderIndex, item.rowKey);
-      rowPool.markRowDirty(item.rowKey);
-      dataVersion += 1;
-      forceRender = true;
-      emit("row-change", {
-        row: nextRow,
-        rowKey: item.rowKey,
-        rowIndex: item.dataIndex,
-        changes: [{ field: match.field, oldValue, newValue, colId: match.colId }],
-        source: "api",
-      });
-      revalidateRowIfNeeded(nextRow, item.dataIndex, item.rowKey);
-
-      const nextRes = searchModel.search({
-        query: snapshot.query,
-        caseSensitive: snapshot.caseSensitive,
-        maxMatches: searchMaxMatches,
-        getRowCount: () => getRenderCount(),
-        getItemAtRenderIndex: (r) => getDataAtRenderIndex(r),
-        columns: columnModel.getDisplayColumns(),
-      });
-      searchBarController.syncResult(nextRes);
-      renderSync();
-      triggerFlashCells([{ rowKey: item.rowKey, colId: match.colId }]);
-      refreshStatusBar();
-      emit("search-change", nextRes);
-      return true;
+      return searchController.replaceActive(replacement);
     },
     replaceAll(replacement: string): number {
-      const snapshot = searchModel.getResult();
-      const allMatches = searchModel.getMatches();
-      if (!snapshot.query.trim() || allMatches.length === 0) return 0;
-
-      const histBatch: HistoryFieldChange[] = [];
-      const flashTargets: Array<{ rowKey: RowKey; colId: string }> = [];
-      const grouped = new Map<
-        RowKey,
-        { row: Row; dataIndex: number; changes: FieldChange[] }
-      >();
-      const seenCell = new Set<string>();
-
-      for (let i = 0; i < allMatches.length; i++) {
-        const match = allMatches[i]!;
-        if (!match.field) continue;
-        const cellToken = `${String(match.rowKey)}:${match.field}`;
-        if (seenCell.has(cellToken)) continue;
-        seenCell.add(cellToken);
-
-        const item = getDataAtRenderIndex(match.renderIndex);
-        if (!item) continue;
-        const oldValue = getValueByPath(item.row, match.field);
-        const newValue = replaceCellQueryValue(
-          oldValue,
-          snapshot.query,
-          replacement,
-          snapshot.caseSensitive,
-        );
-        if (Object.is(oldValue, newValue)) continue;
-
-        recordOriginalField(item.rowKey, match.field, oldValue);
-        const nextRow = applyImmutableRowPatch(item.rowKey, item.row, [[match.field, newValue]]);
-        if (!insertedKeys.has(item.rowKey)) {
-          updatedRowMap.set(item.rowKey, nextRow);
-        }
-        histBatch.push({
-          rowKey: item.rowKey,
-          colId: match.colId,
-          field: match.field,
-          oldValue,
-          newValue,
-        });
-
-        let bucket = grouped.get(item.rowKey);
-        if (!bucket) {
-          bucket = { row: nextRow, dataIndex: item.dataIndex, changes: [] };
-          grouped.set(item.rowKey, bucket);
-        } else {
-          bucket.row = nextRow;
-        }
-        bucket.changes.push({
-          field: match.field,
-          oldValue,
-          newValue,
-          colId: match.colId,
-        });
-        if (flashTargets.length < 60) {
-          flashTargets.push({ rowKey: item.rowKey, colId: match.colId });
-        }
-      }
-
-      if (histBatch.length === 0) return 0;
-
-      historyModel.record(histBatch);
-      if (undoRedoEnabled) emitHistoryChange();
-
-      for (const [rowKey, bucket] of grouped.entries()) {
-        const renderIdx = rowIndexMap.get(rowKey);
-        invalidateMeasuredRow(renderIdx, rowKey);
-        rowPool.markRowDirty(rowKey);
-        emit("row-change", {
-          row: bucket.row,
-          rowKey,
-          rowIndex: bucket.dataIndex,
-          changes: bucket.changes,
-          source: "api",
-        });
-        revalidateRowIfNeeded(bucket.row, bucket.dataIndex, rowKey);
-      }
-
-      dataVersion += 1;
-      forceRender = true;
-      const nextRes = searchModel.search({
-        query: snapshot.query,
-        caseSensitive: snapshot.caseSensitive,
-        maxMatches: searchMaxMatches,
-        getRowCount: () => getRenderCount(),
-        getItemAtRenderIndex: (r) => getDataAtRenderIndex(r),
-        columns: columnModel.getDisplayColumns(),
-      });
-      searchBarController.syncResult(nextRes);
-      renderSync();
-      triggerFlashCells(flashTargets);
-      refreshStatusBar();
-      emit("search-change", nextRes);
-      return histBatch.length;
+      return searchController.replaceAll(replacement);
     },
     flashCells(targets: ReadonlyArray<{ rowKey: RowKey; colId: string }>): void {
-      triggerFlashCells(targets);
+      cellFlashController.triggerFlashCells(targets);
     },
     setHighlightCrosshair(enabled: boolean): void {
       crosshairEnabled = enabled;
@@ -4099,8 +3150,8 @@ export function createGrid<Row = Record<string, unknown>>(
       exitMaxBtn.textContent = currentLocale.exitFullscreen;
       loadingTextEl.textContent = currentLocale.loadingText;
       statusBarRenderer.applyLocale();
-      paginationBar.applyLocale();
-      searchBarController.applyLocale();
+      paginationController.applyLocale();
+      searchController.applyLocale();
       emptyLastKey = "";
       layoutVersion += 1;
       forceRender = true;
@@ -4114,11 +3165,7 @@ export function createGrid<Row = Record<string, unknown>>(
       if (!filterModel.setFilter(colId, value)) return;
       filterVersion += 1;
       virtualScrollTop = 0;
-      let didResetPage = false;
-      if (shouldResetPaginationOn("filter") && paginationCurrentPage !== 1) {
-        paginationCurrentPage = 1;
-        didResetPage = true;
-      }
+      const didResetPage = paginationController.resetPageIfNeeded("filter");
       applySortAndRebuild(true);
       renderSync();
       refreshStatusBar();
@@ -4129,25 +3176,14 @@ export function createGrid<Row = Record<string, unknown>>(
         triggerColId: colId,
       });
       if (didResetPage) {
-        const snap = getPaginationSnapshot();
-        emit("page-change", {
-          currentPage: snap.currentPage,
-          pageSize: snap.pageSize,
-          total: snap.total,
-          pageCount: snap.pageCount,
-          reason: "reset",
-        });
+        paginationController.emitPageChange("reset");
       }
     },
     setFilters(filters: ColumnFilterMap): void {
       filterModel.setFilters(filters);
       filterVersion += 1;
       virtualScrollTop = 0;
-      let didResetPage = false;
-      if (shouldResetPaginationOn("filter") && paginationCurrentPage !== 1) {
-        paginationCurrentPage = 1;
-        didResetPage = true;
-      }
+      const didResetPage = paginationController.resetPageIfNeeded("filter");
       applySortAndRebuild(true);
       renderSync();
       refreshStatusBar();
@@ -4158,25 +3194,14 @@ export function createGrid<Row = Record<string, unknown>>(
         triggerColId: null,
       });
       if (didResetPage) {
-        const pgSnap = getPaginationSnapshot();
-        emit("page-change", {
-          currentPage: pgSnap.currentPage,
-          pageSize: pgSnap.pageSize,
-          total: pgSnap.total,
-          pageCount: pgSnap.pageCount,
-          reason: "reset",
-        });
+        paginationController.emitPageChange("reset");
       }
     },
     clearFilters(colId?: string): void {
       if (!filterModel.clear(colId)) return;
       filterVersion += 1;
       virtualScrollTop = 0;
-      let didResetPage = false;
-      if (shouldResetPaginationOn("filter") && paginationCurrentPage !== 1) {
-        paginationCurrentPage = 1;
-        didResetPage = true;
-      }
+      const didResetPage = paginationController.resetPageIfNeeded("filter");
       applySortAndRebuild(true);
       renderSync();
       refreshStatusBar();
@@ -4187,94 +3212,32 @@ export function createGrid<Row = Record<string, unknown>>(
         triggerColId: colId ?? null,
       });
       if (didResetPage) {
-        const pgSnap = getPaginationSnapshot();
-        emit("page-change", {
-          currentPage: pgSnap.currentPage,
-          pageSize: pgSnap.pageSize,
-          total: pgSnap.total,
-          pageCount: pgSnap.pageCount,
-          reason: "reset",
-        });
+        paginationController.emitPageChange("reset");
       }
     },
     getFilters(): ColumnFilterMap {
       return filterModel.getFilters();
     },
     getPagination(): PaginationState {
-      return getPaginationSnapshot();
+      return paginationController.getSnapshot();
     },
     setPagination(patch: boolean | Partial<PaginationConfig>): void {
-      const prevEnabled = paginationEnabled;
-      const prevMode = paginationMode;
-      const prevPage = paginationCurrentPage;
-      const prevSize = paginationPageSize;
-      const prevSticky = paginationSticky;
-
-      if (patch === false) {
-        paginationEnabled = false;
-        paginationSticky = undefined;
-      } else if (patch === true) {
-        paginationEnabled = true;
-      } else {
-        paginationEnabled = true;
-        if (patch.mode !== undefined) paginationMode = patch.mode;
-        if (patch.currentPage !== undefined) {
-          paginationCurrentPage = Math.max(1, Math.floor(patch.currentPage));
-        }
-        if (patch.pageSize !== undefined) {
-          paginationPageSize = Math.max(1, Math.floor(patch.pageSize));
-        }
-        if (patch.total !== undefined) {
-          paginationTotal = Math.max(0, Math.floor(patch.total));
-        }
-        if (patch.pageSizes !== undefined && patch.pageSizes.length > 0) {
-          paginationPageSizes = patch.pageSizes.slice();
-        }
-        if (patch.layout !== undefined && patch.layout.length > 0) {
-          paginationLayout = patch.layout.slice();
-        }
-        if (patch.align !== undefined) paginationAlign = patch.align;
-        if (patch.hideOnSinglePage !== undefined) {
-          paginationHideOnSinglePage = patch.hideOnSinglePage;
-        }
-        if (patch.disabled !== undefined) paginationDisabled = patch.disabled;
-        if ("sticky" in patch) paginationSticky = patch.sticky;
-        if (patch.autoScrollTop !== undefined) paginationAutoScrollTop = patch.autoScrollTop;
-        if (patch.autoSeq !== undefined) paginationAutoSeq = patch.autoSeq;
-        if ("resetPage" in patch) paginationResetPage = patch.resetPage;
-        if (patch.hideBuiltin !== undefined) paginationHideBuiltin = patch.hideBuiltin;
-      }
-
-      const modeOrSliceChanged =
-        prevEnabled !== paginationEnabled ||
-        prevMode !== paginationMode ||
-        (paginationEnabled &&
-          paginationMode === "client" &&
-          (prevPage !== paginationCurrentPage || prevSize !== paginationPageSize));
-
-      const seqChanged =
-        paginationEnabled &&
-        paginationAutoSeq &&
-        (prevPage !== paginationCurrentPage || prevSize !== paginationPageSize);
-
-      if (
-        paginationAutoScrollTop &&
-        (prevPage !== paginationCurrentPage || prevSize !== paginationPageSize)
-      ) {
+      const effect = paginationController.applyPatch(patch);
+      if (effect.shouldResetScrollTop) {
         resetScrollTopForPagination();
       }
-      if (modeOrSliceChanged) {
+      if (effect.modeOrSliceChanged) {
         syncPaginationSlice();
         rebuildBodyEntries(true);
       } else {
         syncPaginationSlice();
-        if (seqChanged) {
+        if (effect.seqChanged) {
           rowPool.markAllDirty();
           forceRender = true;
         }
       }
 
-      if (prevSticky !== paginationSticky || prevEnabled !== paginationEnabled) {
+      if (effect.stickyChanged) {
         scrollController.updateTrackingMode();
       }
       renderSync();
@@ -4299,19 +3262,15 @@ export function createGrid<Row = Record<string, unknown>>(
         scrollIdleTimer = null;
       }
       clipboardController.destroy();
-      if (cellFlashTimer !== null) {
-        window.clearTimeout(cellFlashTimer);
-        cellFlashTimer = null;
-      }
-      flashedCellEls.clear();
+      cellFlashController.destroy();
       emit("destroy");
       pluginRuntime.destroy();
       scheduler.destroy();
       filterPopoverController.destroy();
       contextMenuController.destroy();
-      searchBarController.destroy();
+      searchController.destroy();
       statusBarRenderer.destroy();
-      paginationBar.destroy();
+      paginationController.destroy();
       errorTooltipController.destroy();
       cellTooltipController.destroy();
       loadingOverlayEl.remove();
@@ -4342,11 +3301,9 @@ export function createGrid<Row = Record<string, unknown>>(
       expandedRowKeys.clear();
       manualRowHeightKeys.clear();
       measuredHeightByKey.clear();
-      validationModel.clear();
-      historyModel.clear();
-      cancelAsyncSearch();
+      validationController.clear();
+      historyController.clear();
       distinctOptionsCache.clear();
-      searchModel.clear();
       listeners.clear();
       rootEl.remove();
     },

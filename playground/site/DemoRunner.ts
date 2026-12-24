@@ -64,7 +64,7 @@ export const DemoRunner = defineComponent({
   setup(props, { emit }) {
     const toolbarRef = ref<HTMLElement | null>(null);
     const stageRef = ref<HTMLElement | null>(null);
-    const codeOpen = ref(true);
+    const codeOpen = ref(false);
     const copied = ref(false);
     const fullscreen = ref(false);
     const logText = ref("正在按需加载示例模块...");

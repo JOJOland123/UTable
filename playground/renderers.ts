@@ -289,14 +289,15 @@ function syncTagRefs(refs: TagCellRefs, tags: readonly MemberTag[]): void {
   refs.lastRef = tags;
 
   if (tags.length === 0) {
-    refs.emptyEl.style.display = "block";
+    if (refs.emptyEl.style.display !== "block") refs.emptyEl.style.display = "block";
     for (let i = 0; i < refs.chips.length; i++) {
-      refs.chips[i]!.style.display = "none";
+      const chip = refs.chips[i]!;
+      if (chip.style.display !== "none") chip.style.display = "none";
     }
     return;
   }
 
-  refs.emptyEl.style.display = "none";
+  if (refs.emptyEl.style.display !== "none") refs.emptyEl.style.display = "none";
   while (refs.chips.length < tags.length) {
     const chip = createTagChip();
     refs.chips.push(chip);
@@ -307,11 +308,17 @@ function syncTagRefs(refs: TagCellRefs, tags: readonly MemberTag[]): void {
     const chip = refs.chips[i]!;
     if (i < tags.length) {
       const t = tags[i]!;
-      chip.style.display = "inline-flex";
-      chip.style.backgroundColor = t.bg;
-      chip.style.color = t.color;
+      if (chip.style.display !== "inline-flex") chip.style.display = "inline-flex";
+      if (chip.dataset.bg !== t.bg) {
+        chip.dataset.bg = t.bg;
+        chip.style.backgroundColor = t.bg;
+      }
+      if (chip.dataset.fg !== t.color) {
+        chip.dataset.fg = t.color;
+        chip.style.color = t.color;
+      }
       setText(chip, t.label);
-    } else {
+    } else if (chip.style.display !== "none") {
       chip.style.display = "none";
     }
   }
@@ -406,8 +413,10 @@ function syncExpRefs(refs: ExpRefs, experiences: readonly WorkExperience[]): voi
     const slot = refs.slots[i]!;
     if (i < experiences.length) {
       const exp = experiences[i]!;
-      if (slot.divider) slot.divider.style.display = "block";
-      slot.rowEl.style.display = "flex";
+      if (slot.divider && slot.divider.style.display !== "block") {
+        slot.divider.style.display = "block";
+      }
+      if (slot.rowEl.style.display !== "flex") slot.rowEl.style.display = "flex";
       setText(slot.orgText, exp.org);
       setText(slot.periodText, exp.period);
       setText(slot.locText, exp.location);
@@ -415,8 +424,10 @@ function syncExpRefs(refs: ExpRefs, experiences: readonly WorkExperience[]): voi
       setText(slot.roleCol, exp.role);
       setText(slot.levelCol, exp.level);
     } else {
-      if (slot.divider) slot.divider.style.display = "none";
-      slot.rowEl.style.display = "none";
+      if (slot.divider && slot.divider.style.display !== "none") {
+        slot.divider.style.display = "none";
+      }
+      if (slot.rowEl.style.display !== "none") slot.rowEl.style.display = "none";
     }
   }
 }

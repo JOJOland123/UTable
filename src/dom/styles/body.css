@@ -8,7 +8,7 @@
   overflow: clip;
 }
 
-/* 单行 DOM：严禁设置 contain: layout（否则破坏内部 sticky 固定列）；不加全局 will-change 避免过多 GPU 合成层 */
+/* 单行 DOM：严禁设置 contain: layout（否则破坏内部 sticky 固定列）；不加全局 will-change 与 background transition 避免滚动复用斑马纹触发额外重算 */
 .ut-row {
   position: absolute;
   top: 0;
@@ -19,7 +19,6 @@
   background-color: var(--ut-bg);
   border-bottom: 1px solid var(--ut-row-border-color);
   contain: style;
-  transition: background-color 0.08s ease;
 }
 
 .ut-row--stripe {
