@@ -2,6 +2,14 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.6.6 (2026-12-24)
+
+### 问题修复
+- **dom**: 表格高度变化后自动重算吸顶吸底偏移
+
+### 其他变更
+- 补齐 v0.5.5~v0.6.5 变更日志并接入发包自动更新 CHANGELOG
+
 ## v0.6.5 (2026-12-23)
 
 ### 性能优化

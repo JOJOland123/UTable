@@ -102,7 +102,6 @@ function buildVersionSection(version, groups) {
 }
 
 function main() {
-  const shouldStage = process.argv.includes("--stage");
   const { version, prevTag } = readReleaseRange();
   const groups = collectGroupedCommits(prevTag);
   const section = buildVersionSection(version, groups);
@@ -133,10 +132,6 @@ function main() {
 
   writeFileSync(CHANGELOG_PATH, `${nextContent.trimEnd()}\n`, "utf8");
   console.log(`[changelog] 已更新 CHANGELOG.md -> v${version}`);
-
-  if (shouldStage) {
-    execFileSync("git", ["add", "CHANGELOG.md"], { cwd: ROOT, stdio: "inherit" });
-  }
 }
 
 main();
