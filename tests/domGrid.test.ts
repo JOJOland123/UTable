@@ -2910,4 +2910,153 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
 
     scrollHost.remove();
   });
+
+  it("locks .ut-header-row minHeight across horizontal virtualization scroll and clears lock on setColumns/setDensity/setShowHeaderOverflow", async () => {
+    type WideRow = Record<string, string | number>;
+    const observedCallbacks = new Map<Element, ResizeObserverCallback>();
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+
+    class MockResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe(target: Element) {
+        observedCallbacks.set(target, this.cb);
+      }
+      unobserve(target: Element) {
+        observedCallbacks.delete(target);
+      }
+      disconnect() {
+        for (const [el, cb] of observedCallbacks.entries()) {
+          if (cb === this.cb) observedCallbacks.delete(el);
+        }
+      }
+    }
+
+    const triggerRowResize = (el: HTMLElement, height: number) => {
+      const cb = observedCallbacks.get(el);
+      expect(cb).toBeDefined();
+      cb!(
+        [
+          {
+            target: el,
+            borderBoxSize: [{ blockSize: height, inlineSize: 400 }],
+            contentBoxSize: [{ blockSize: height, inlineSize: 400 }],
+            devicePixelContentBoxSize: [{ blockSize: height, inlineSize: 400 }],
+            contentRect: {
+              width: 400,
+              height,
+              top: 0,
+              left: 0,
+              right: 400,
+              bottom: height,
+              x: 0,
+              y: 0,
+              toJSON: () => ({}),
+            },
+          } as unknown as ResizeObserverEntry,
+        ],
+        {} as ResizeObserver,
+      );
+    };
+
+    const flushFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const wideCols: ColumnDef<WideRow>[] = Array.from({ length: 24 }, (_, idx) => ({
+        field: `col_${idx}`,
+        title: idx === 0 ? "多行自动换行的高表头列标题内容很长会撑高表头" : `列 ${idx}`,
+        width: 140,
+        showHeaderOverflow: idx === 0 ? false : "tooltip",
+      }));
+      const wideRows: WideRow[] = [
+        Object.fromEntries([
+          ["id", 1],
+          ...wideCols.map((c, idx) => [c.field!, `V-${idx}`]),
+        ]),
+      ];
+
+      const container = createContainer();
+      const grid = createGrid<WideRow>(container, {
+        columns: wideCols,
+        data: wideRows,
+        rowHeight: 40,
+        height: 240,
+        rowKey: "id",
+        fit: false,
+      });
+      activeGrids.push(grid);
+
+      const rootEl = container.querySelector<HTMLElement>(".ut-root")!;
+      const viewportEl = container.querySelector<HTMLElement>(".ut-viewport")!;
+      const headerRowEl = container.querySelector<HTMLElement>(".ut-header-row")!;
+
+      Object.defineProperty(rootEl, "clientWidth", { configurable: true, value: 400 });
+      Object.defineProperty(viewportEl, "clientWidth", { configurable: true, value: 400 });
+      // 触发一次 viewport ResizeObserver 并等待渲染帧完成，使 400px 列虚拟化布局稳定
+      const vpCb = observedCallbacks.get(viewportEl);
+      vpCb?.([], {} as ResizeObserver);
+      await flushFrame();
+
+      // 1. 高表头列 col_0 位于初始视口，测得 76px 后单调锁定 minHeight
+      expect(container.querySelector(".ut-header-cell[data-col-id='col_0']")).not.toBeNull();
+      triggerRowResize(headerRowEl, 76);
+      expect(headerRowEl.style.minHeight).toBe("76px");
+
+      // 2. 横向滚动使 xRangeChanged 把高表头列 col_0 移出视口（列池隐藏 display: none），minHeight 仍保持 76px 不塌陷
+      viewportEl.scrollLeft = 2400;
+      viewportEl.dispatchEvent(new Event("scroll"));
+      const col0AfterScroll = container.querySelector<HTMLElement>(".ut-header-cell[data-col-id='col_0']");
+      expect(col0AfterScroll === null || col0AfterScroll.style.display === "none").toBe(true);
+      expect(headerRowEl.style.minHeight).toBe("76px");
+      // 即使此时 ResizeObserver 上报更小的高度（如 40px），单调锁也不会让表头塌陷
+      triggerRowResize(headerRowEl, 40);
+      expect(headerRowEl.style.minHeight).toBe("76px");
+
+      // 3. setColumns 在新列渲染帧清除 minHeight 锁，允许重新自适应更矮的表头高度
+      grid.setColumns(wideCols.slice(1, 6));
+      await flushFrame();
+      expect(headerRowEl.style.minHeight).toBe("");
+      triggerRowResize(headerRowEl, 44);
+      expect(headerRowEl.style.minHeight).toBe("44px");
+
+      // 4. setDensity 清除旧锁并允许按新密度重新自适应
+      triggerRowResize(headerRowEl, 68);
+      expect(headerRowEl.style.minHeight).toBe("68px");
+      grid.setDensity("compact");
+      expect(headerRowEl.style.minHeight).toBe("");
+      triggerRowResize(headerRowEl, 36);
+      expect(headerRowEl.style.minHeight).toBe("36px");
+
+      // 5. setShowHeaderOverflow 在重绘帧清除旧锁，允许重新自适应
+      triggerRowResize(headerRowEl, 64);
+      expect(headerRowEl.style.minHeight).toBe("64px");
+      grid.setShowHeaderOverflow("tooltip");
+      await flushFrame();
+      expect(headerRowEl.style.minHeight).toBe("");
+      triggerRowResize(headerRowEl, 40);
+      expect(headerRowEl.style.minHeight).toBe("40px");
+
+      // 6. 回归防线：外层 .ut-header 含 1px border-bottom（headerEl.offsetHeight === headerRowEl.offsetHeight + 1）
+      //    多次触发 viewport/header ResizeObserver 同步指标时，同源测写 rowEl 绝不会把 minHeight 越锁越高
+      const headerEl = container.querySelector<HTMLElement>(".ut-header")!;
+      Object.defineProperty(headerRowEl, "offsetHeight", {
+        configurable: true,
+        get: () => Math.max(40, parseInt(headerRowEl.style.minHeight || "0", 10)),
+      });
+      Object.defineProperty(headerEl, "offsetHeight", {
+        configurable: true,
+        get: () => headerRowEl.offsetHeight + 1,
+      });
+      const headerRoCb = observedCallbacks.get(headerEl);
+      for (let i = 0; i < 3; i++) {
+        headerRoCb?.([], {} as ResizeObserver);
+      }
+      expect(headerRowEl.style.minHeight).toBe("40px");
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver;
+    }
+  });
 });

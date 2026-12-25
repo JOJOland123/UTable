@@ -26,8 +26,10 @@ export interface ScrollControllerOptions {
   getScrollbarXPosition: () => "bottom" | "top";
   getHeaderHeight: () => number;
   getPinnedTopHeight: () => number;
+  /** 吸顶/吸底位移写入后、外层视口重绘前同步触发，用于同帧驱动吸底分页/状态栏/滚动条偏移 */
+  onStickySync?: () => void;
   onAfterStickySync?: () => void;
-  onExternalViewportChange?: (autoWindow: AutoViewportWindow) => void;
+  onExternalViewportChange?: (autoWindow: AutoViewportWindow, stickyAlreadySynced: boolean) => void;
 }
 
 const AUTO_VIEWPORT_BUFFER_PX = 320;
@@ -99,8 +101,12 @@ export class ScrollController {
   private readonly getScrollbarXPosition: () => "bottom" | "top";
   private readonly getHeaderHeight: () => number;
   private readonly getPinnedTopHeight: () => number;
+  private readonly onStickySync?: () => void;
   private readonly onAfterStickySync?: () => void;
-  private readonly onExternalViewportChange?: (autoWindow: AutoViewportWindow) => void;
+  private readonly onExternalViewportChange?: (
+    autoWindow: AutoViewportWindow,
+    stickyAlreadySynced: boolean,
+  ) => void;
 
   private scrollHost: HTMLElement | Window | null = null;
   private extraScrollHosts: HTMLElement[] = [];
@@ -136,6 +142,7 @@ export class ScrollController {
     this.getScrollbarXPosition = options.getScrollbarXPosition;
     this.getHeaderHeight = options.getHeaderHeight;
     this.getPinnedTopHeight = options.getPinnedTopHeight;
+    this.onStickySync = options.onStickySync;
     this.onAfterStickySync = options.onAfterStickySync;
     this.onExternalViewportChange = options.onExternalViewportChange;
 
@@ -289,7 +296,8 @@ export class ScrollController {
       }
       this.resetLoadingOverlay();
       if (hadBottom) {
-        this.onAfterStickySync?.();
+        if (this.onStickySync) this.onStickySync();
+        else this.onAfterStickySync?.();
       }
     } else if (needed) {
       this.lastAutoWinTop = null;
@@ -307,7 +315,8 @@ export class ScrollController {
         this.resetLoadingOverlay();
       }
       if (cleared) {
-        this.onAfterStickySync?.();
+        if (this.onStickySync) this.onStickySync();
+        else this.onAfterStickySync?.();
       }
     }
   }
@@ -591,7 +600,8 @@ export class ScrollController {
       }
       this.resetLoadingOverlay();
       if (hadOffset) {
-        this.onAfterStickySync?.();
+        if (this.onStickySync) this.onStickySync();
+        else this.onAfterStickySync?.();
       }
       return;
     }
@@ -672,6 +682,11 @@ export class ScrollController {
     if (nextStickyTop !== this.lastStickyTop) {
       this.applyStickyTransform(nextStickyTop);
     }
+    let stickySynced = false;
+    if (stickyChanged && this.onStickySync) {
+      this.onStickySync();
+      stickySynced = true;
+    }
     if (nextLoadingTop !== null) {
       this.applyLoadingOverlayGeometry(nextLoadingTop, nextLoadingHeight);
     } else {
@@ -689,11 +704,11 @@ export class ScrollController {
         this.lastAutoWinTop = nextTopInt;
         this.lastAutoWinHeight = nextHeightInt;
         this.lastAutoInViewport = autoWindow.inViewport;
-        this.onExternalViewportChange?.(autoWindow);
-      } else if (stickyChanged) {
+        this.onExternalViewportChange?.(autoWindow, stickySynced);
+      } else if (stickyChanged && !stickySynced) {
         this.onAfterStickySync?.();
       }
-    } else if (stickyChanged) {
+    } else if (stickyChanged && !stickySynced) {
       this.onAfterStickySync?.();
     }
   }

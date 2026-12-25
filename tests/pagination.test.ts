@@ -632,4 +632,200 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     g1.destroy();
     host1.remove();
   });
+
+  it("syncs sticky pagination in the same scroll tick before viewport render and re-syncs when onExternalViewportChange changes auto body height (deltaH !== 0)", () => {
+    const observedRowCallbacks = new Map<Element, ResizeObserverCallback>();
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+
+    class MockResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe(target: Element) {
+        observedRowCallbacks.set(target, this.cb);
+      }
+      unobserve(target: Element) {
+        observedRowCallbacks.delete(target);
+      }
+      disconnect() {
+        for (const [el, cb] of observedRowCallbacks.entries()) {
+          if (cb === this.cb) observedRowCallbacks.delete(el);
+        }
+      }
+    }
+
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+    const scrollHost = document.createElement("div");
+    scrollHost.style.cssText = "width:640px;height:300px;overflow-y:auto;";
+    Object.defineProperty(scrollHost, "clientHeight", { configurable: true, value: 300 });
+    Object.defineProperty(scrollHost, "clientTop", { configurable: true, value: 0 });
+    scrollHost.getBoundingClientRect = () =>
+      ({
+        top: 100,
+        bottom: 400,
+        left: 0,
+        right: 640,
+        width: 640,
+        height: 300,
+        x: 0,
+        y: 100,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const host = document.createElement("div");
+    scrollHost.appendChild(host);
+    document.body.appendChild(scrollHost);
+
+    try {
+      let headerTransformDuringRender = "";
+      let pgTransformDuringRender = "";
+      let captureDuringRender = false;
+      let headerElRef: HTMLElement | null = null;
+      let pgWrapElRef: HTMLElement | null = null;
+
+      const grid = createGrid<ItemRow>(host, {
+        rowKey: "id",
+        height: "auto",
+        rowHeight: "auto",
+        stickyHeader: { scrollContainer: scrollHost },
+        pagination: {
+          mode: "client",
+          pageSize: 30,
+          sticky: { offsetBottom: 10 },
+        },
+        columns: [
+          {
+            field: "name",
+            title: "Name",
+            width: 300,
+            cellRenderer: {
+              mount(el, params) {
+                el.textContent = String(params.value ?? "");
+                if (captureDuringRender && headerElRef && pgWrapElRef) {
+                  headerTransformDuringRender = headerElRef.style.transform;
+                  pgTransformDuringRender = pgWrapElRef.style.transform;
+                }
+              },
+              update(el, params) {
+                el.textContent = String(params.value ?? "");
+                if (captureDuringRender && headerElRef && pgWrapElRef) {
+                  headerTransformDuringRender = headerElRef.style.transform;
+                  pgTransformDuringRender = pgWrapElRef.style.transform;
+                }
+              },
+              reuseOnRecycle: true,
+            },
+          },
+          { field: "group", title: "Group", width: 300 },
+        ],
+        data: makeRows(30),
+      });
+
+      const rootEl = host.querySelector<HTMLElement>(".ut-root")!;
+      const bodyEl = host.querySelector<HTMLElement>(".ut-body")!;
+      const headerEl = host.querySelector<HTMLElement>(".ut-header")!;
+      const pgWrapEl = host.querySelector<HTMLElement>(".ut-pagination-wrap")!;
+      headerElRef = headerEl;
+      pgWrapElRef = pgWrapEl;
+
+      Object.defineProperty(rootEl, "offsetWidth", { configurable: true, value: 640 });
+      Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: 1280 });
+      Object.defineProperty(rootEl, "clientHeight", { configurable: true, value: 1280 });
+      Object.defineProperty(rootEl, "clientTop", { configurable: true, value: 0 });
+      Object.defineProperty(bodyEl, "offsetHeight", { configurable: true, value: 1200 });
+
+      let rootTop = 100;
+      const syncMockRects = () => {
+        rootEl.getBoundingClientRect = () =>
+          ({
+            top: rootTop,
+            bottom: rootTop + 1280,
+            left: 0,
+            right: 640,
+            width: 640,
+            height: 1280,
+            x: 0,
+            y: rootTop,
+            toJSON: () => ({}),
+          }) as DOMRect;
+        bodyEl.getBoundingClientRect = () =>
+          ({
+            top: rootTop + 40,
+            bottom: rootTop + 1240,
+            left: 0,
+            right: 640,
+            width: 640,
+            height: 1200,
+            x: 0,
+            y: rootTop + 40,
+            toJSON: () => ({}),
+          }) as DOMRect;
+      };
+
+      // 初始同步一次（rootTop = 100 -> stickyTop = 0, pgInset = (1380 - (400 - 10)) = 990）
+      syncMockRects();
+      scrollHost.dispatchEvent(new Event("scroll"));
+      expect(headerEl.style.transform).toBe("");
+      expect(pgWrapEl.style.transform).toBe("translate3d(0, -990px, 0)");
+
+      // 1. 同帧优先同步验证：常规滚速向下滚 120px（rootTop = -20 -> stickyTop = 120, pgInset = 870）
+      //    在 onExternalViewportChange 驱动行渲染执行时，吸顶表头与吸底分页均已同帧更新到位
+      rootTop = -20;
+      syncMockRects();
+      captureDuringRender = true;
+      scrollHost.dispatchEvent(new Event("scroll"));
+      captureDuringRender = false;
+
+      expect(headerTransformDuringRender).toBe("translate3d(0, 120px, 0)");
+      expect(pgTransformDuringRender).toBe("translate3d(0, -870px, 0)");
+      expect(headerEl.style.transform).toBe("translate3d(0, 120px, 0)");
+      expect(pgWrapEl.style.transform).toBe("translate3d(0, -870px, 0)");
+
+      // 2. deltaH !== 0 场景：动态行高测量使 virtualHeight 增加 +60px（scheduleRender 尚未执行 rAF），
+      //    紧接着触发 scroll 产生 onExternalViewportChange -> renderSync() 发生 deltaH = +60，
+      //    验证吸底分页不会因 stickyBarsSyncedInTick 漏掉二次同步，立即叠加 +60px 偏移
+      const visibleRow = Array.from(host.querySelectorAll<HTMLElement>(".ut-body .ut-row")).find(
+        (el) => el.style.display !== "none",
+      )!;
+      expect(visibleRow).toBeDefined();
+      const rowCb = observedRowCallbacks.get(visibleRow);
+      expect(rowCb).toBeDefined();
+      rowCb!(
+        [
+          {
+            target: visibleRow,
+            borderBoxSize: [{ blockSize: 100, inlineSize: 640 }],
+            contentBoxSize: [{ blockSize: 100, inlineSize: 640 }],
+            devicePixelContentBoxSize: [{ blockSize: 100, inlineSize: 640 }],
+            contentRect: {
+              width: 640,
+              height: 100,
+              top: 0,
+              left: 0,
+              right: 640,
+              bottom: 100,
+              x: 0,
+              y: 0,
+              toJSON: () => ({}),
+            },
+          } as unknown as ResizeObserverEntry,
+        ],
+        {} as ResizeObserver,
+      );
+
+      // 在下一次 scroll 事件中（rootTop = -140 -> 基础 pgInset = 750，加上 deltaH = +60 -> 最终应为 810px）
+      rootTop = -140;
+      syncMockRects();
+      scrollHost.dispatchEvent(new Event("scroll"));
+
+      expect(bodyEl.style.height).toBe("1260px");
+      expect(headerEl.style.transform).toBe("translate3d(0, 240px, 0)");
+      expect(pgWrapEl.style.transform).toBe("translate3d(0, -810px, 0)");
+
+      grid.destroy();
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver;
+      scrollHost.remove();
+    }
+  });
 });

@@ -241,6 +241,7 @@ export function createGrid<Row = Record<string, unknown>>(
   let lastRenderedScrollTop = -1;
   let lastRenderedScrollLeft = -1;
   let externalAutoWindow: AutoViewportWindow | null = null;
+  let pendingClearHeaderMinHeight = false;
   let lastAutoWindowTop = -1;
   let measurePending = false;
   let isFastDragging = false;
@@ -1186,6 +1187,7 @@ export function createGrid<Row = Record<string, unknown>>(
     onColumnResize: (colId, nextWidth) => {
       focusExpandController.close();
       const appliedWidth = columnModel.resizeColumn(colId, nextWidth);
+      pendingClearHeaderMinHeight = true;
       invalidateAutoRowHeights();
       layoutVersion += 1;
       forceRender = true;
@@ -1382,11 +1384,11 @@ export function createGrid<Row = Record<string, unknown>>(
     getScrollbarXPosition: () => scrollbarXPosition,
     getHeaderHeight: () => headerHeight,
     getPinnedTopHeight: () => pinnedTopHeight + stickyGroupBarHeight,
-    onAfterStickySync: () => {
+    onStickySync: () => {
       pendingAutoScrollDelta = 0;
       syncScrollbars(getBodyViewportHeight(), columnModel.totalWidth);
     },
-    onExternalViewportChange: (autoWindow) => {
+    onExternalViewportChange: (autoWindow, stickyAlreadySynced) => {
       pendingAutoScrollDelta = 0;
       const nextWinTop = autoWindow.inViewport ? Math.round(autoWindow.top) : -1;
       const deltaY =
@@ -1412,7 +1414,7 @@ export function createGrid<Row = Record<string, unknown>>(
       }
       externalAutoWindow = autoWindow;
       try {
-        renderSync();
+        renderSync(stickyAlreadySynced);
       } finally {
         externalAutoWindow = null;
       }
@@ -1547,7 +1549,7 @@ export function createGrid<Row = Record<string, unknown>>(
     }
   };
 
-  const renderSync = (): void => {
+  const renderSync = (stickyAlreadySynced = false): void => {
     if (destroyed) return;
     renderPending = false;
 
@@ -1566,6 +1568,7 @@ export function createGrid<Row = Record<string, unknown>>(
       : externalAutoWindow;
     const scrollDelta = pendingAutoScrollDelta;
     pendingAutoScrollDelta = 0;
+    let autoBodyHeightChanged = false;
     if (autoHeightMode && renderCount > 0) {
       const targetBodyPx = `${targetBodyH}px`;
       let deltaH = 0;
@@ -1574,6 +1577,7 @@ export function createGrid<Row = Record<string, unknown>>(
         bodyEl.style.height = targetBodyPx;
         lastAutoBodyHeightPx = targetBodyPx;
         lastAutoBodyHeight = targetBodyH;
+        autoBodyHeightChanged = true;
         scrollController.scheduleSync();
       }
       const netBottomDelta = deltaH - scrollDelta;
@@ -1584,6 +1588,7 @@ export function createGrid<Row = Record<string, unknown>>(
       bodyEl.style.height = "";
       lastAutoBodyHeightPx = "";
       lastAutoBodyHeight = 0;
+      autoBodyHeightChanged = true;
       scrollController.scheduleSync();
     } else if (scrollDelta !== 0) {
       scrollController.adjustBottomInsetsBy(-scrollDelta);
@@ -1690,12 +1695,16 @@ export function createGrid<Row = Record<string, unknown>>(
           lastAutoWindowTop = activeWindowTop;
         }
       }
+      const scrollLeftChanged = scrollLeft !== lastRenderedScrollLeft;
       lastRenderedScrollLeft = scrollLeft;
-      syncScrollbars(bodyViewportHeight, totalWidth, scrollLeft);
+      if (!stickyAlreadySynced || autoBodyHeightChanged || scrollLeftChanged) {
+        syncScrollbars(bodyViewportHeight, totalWidth, scrollLeft);
+      }
       return;
     }
 
-    if (scrollTopChanged || scrollLeft !== lastRenderedScrollLeft || dataChanged || filterChanged) {
+    const scrollLeftChanged = scrollLeft !== lastRenderedScrollLeft;
+    if (scrollTopChanged || scrollLeftChanged || dataChanged || filterChanged) {
       focusExpandController.onScroll();
       filterPopoverController.close();
       errorTooltipController.hide();
@@ -1744,6 +1753,10 @@ export function createGrid<Row = Record<string, unknown>>(
       lastAriaColCount = nextAriaCols;
     }
 
+    if (pendingClearHeaderMinHeight) {
+      pendingClearHeaderMinHeight = false;
+      headerRenderer.clearMinHeightLock();
+    }
     const shouldRenderHeader =
       xRangeChanged || layoutChanged || sortChanged || filterChanged || selectionChanged;
     if (showHeaderEnabled && shouldRenderHeader) {
@@ -1824,7 +1837,15 @@ export function createGrid<Row = Record<string, unknown>>(
       pinnedBottomHeight = 0;
     }
 
-    syncScrollbars(bodyViewportHeight, totalWidth, scrollLeft);
+    if (
+      !stickyAlreadySynced ||
+      autoBodyHeightChanged ||
+      scrollLeftChanged ||
+      layoutChanged ||
+      pinnedChanged
+    ) {
+      syncScrollbars(bodyViewportHeight, totalWidth, scrollLeft);
+    }
 
     if (spanLayerRenderer && options.spanMethod) {
       spanLayerRenderer.render({
@@ -1969,7 +1990,8 @@ export function createGrid<Row = Record<string, unknown>>(
   const syncViewportMetrics = (): boolean => {
     const nextWidth = viewportEl.clientWidth || rootEl.clientWidth;
     const nextViewportTop = viewportEl.offsetTop;
-    const nextHeader = showHeaderEnabled ? (headerEl.offsetHeight || headerHeight) : 0;
+    const measuredHeader = showHeaderEnabled ? headerEl.offsetHeight : 0;
+    const nextHeader = showHeaderEnabled ? (measuredHeader || headerHeight) : 0;
     const nextPinnedTop = pinnedRowRenderer.getTopHeight();
     const nextPinnedBottom = pinnedRowRenderer.getBottomHeight();
     const nextBodyHeight = isAutoHeightMode()
@@ -1986,10 +2008,15 @@ export function createGrid<Row = Record<string, unknown>>(
       viewportTopOffset = nextViewportTop;
       changed = true;
     }
-    if (nextWidth > 0 && nextWidth !== viewportWidth) {
+    const widthChanged = nextWidth > 0 && nextWidth !== viewportWidth;
+    if (widthChanged) {
       viewportWidth = nextWidth;
       rootEl.style.setProperty("--ut-viewport-w", `${nextWidth}px`);
       columnModel.layout(viewportWidth);
+      if (options.fit !== false) {
+        headerRenderer.clearMinHeightLock();
+        pendingClearHeaderMinHeight = true;
+      }
       layoutVersion += 1;
       changed = true;
     }
@@ -2544,6 +2571,13 @@ export function createGrid<Row = Record<string, unknown>>(
     }
   }
   renderSync();
+  if (showHeaderEnabled) {
+    const measuredHeader = headerEl.offsetHeight;
+    if (measuredHeader > 0) {
+      headerHeight = measuredHeader;
+    }
+    headerRenderer.lockCurrentRowHeight();
+  }
   if (currentScrollLeft > 0) {
     viewportEl.scrollLeft = currentScrollLeft;
   }
@@ -2681,6 +2715,8 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     setColumns(nextColumns: ColumnDef<Row>[]) {
       focusExpandController.close();
+      headerRenderer.clearMinHeightLock();
+      pendingClearHeaderMinHeight = true;
       columnModel.setColumns(nextColumns, viewportWidth);
       layoutVersion += 1;
       forceRender = true;
@@ -2691,6 +2727,8 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     applyColumnState(state: ColumnStateSnapshot[]) {
       focusExpandController.close();
+      headerRenderer.clearMinHeightLock();
+      pendingClearHeaderMinHeight = true;
       columnModel.applyColumnState(state);
       layoutVersion += 1;
       forceRender = true;
@@ -3189,6 +3227,8 @@ export function createGrid<Row = Record<string, unknown>>(
     setDensity(density: GridDensity): void {
       if (currentDensity === density) return;
       currentDensity = density;
+      headerRenderer.clearMinHeightLock();
+      pendingClearHeaderMinHeight = true;
       rootEl.classList.toggle("ut-density-compact", density === "compact");
       rootEl.classList.toggle("ut-density-comfortable", density === "comfortable");
       syncViewportMetrics();
@@ -3196,6 +3236,8 @@ export function createGrid<Row = Record<string, unknown>>(
       renderSync();
     },
     setThemeTokens(tokens: GridThemeTokens | null): void {
+      headerRenderer.clearMinHeightLock();
+      pendingClearHeaderMinHeight = true;
       applyThemeTokens(rootEl, tokens, appliedThemeTokenKeys);
       syncViewportMetrics();
       forceRender = true;
@@ -3222,6 +3264,8 @@ export function createGrid<Row = Record<string, unknown>>(
     setShowHeader(show: boolean): void {
       if (showHeaderEnabled === show) return;
       showHeaderEnabled = show;
+      headerRenderer.clearMinHeightLock();
+      pendingClearHeaderMinHeight = true;
       headerEl.style.display = show ? "" : "none";
       rootEl.classList.toggle("ut-no-header", !show);
       if (!show) {
@@ -3243,6 +3287,9 @@ export function createGrid<Row = Record<string, unknown>>(
     setColumnDefaults(defaults: Partial<ColumnDefaults<Row>>): void {
       if (!columnModel.setDefaults(defaults)) return;
       const affectsWidth = "minWidth" in defaults;
+      if (affectsWidth || "editIcon" in defaults) {
+        pendingClearHeaderMinHeight = true;
+      }
       if (affectsWidth) {
         invalidateAutoRowHeights();
         syncViewportMetrics();
@@ -3270,6 +3317,7 @@ export function createGrid<Row = Record<string, unknown>>(
     setShowHeaderOverflow(mode: OverflowMode | undefined): void {
       if (!isObject(mode) && Object.is(currentShowHeaderOverflow, mode)) return;
       currentShowHeaderOverflow = mode;
+      pendingClearHeaderMinHeight = true;
       cellTooltipController.hide();
       layoutVersion += 1;
       forceRender = true;

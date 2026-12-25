@@ -128,6 +128,8 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
   private activeResizeColId: string | null = null;
   private activeResizeCleanup: (() => void) | null = null;
   private lastResizeEndTime = 0;
+  private lockedMinHeight = 0;
+  private rowResizeObserver: ResizeObserver | null = null;
 
   constructor(options: HeaderRendererOptions<Row>) {
     this.headerEl = options.headerEl;
@@ -170,6 +172,47 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
 
     this.rowEl.addEventListener("pointerdown", this.handlePointerDown);
     this.rowEl.addEventListener("click", this.handleClick);
+
+    if (typeof ResizeObserver !== "undefined") {
+      this.rowResizeObserver = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const boxHeight = entry.borderBoxSize?.[0]?.blockSize;
+        const nextH = Math.round(boxHeight && boxHeight > 0 ? boxHeight : entry.contentRect.height);
+        if (nextH > this.lockedMinHeight) {
+          this.lockMinHeight(nextH);
+        }
+      });
+      this.rowResizeObserver.observe(this.rowEl);
+    }
+  }
+
+  /**
+   * 单调锁定表头最小高度（只增不减），防止多行表头列被横向虚拟化卸载后表头高度塌陷跳动。
+   * @param heightPx 实测表头行高度（px，须与 rowEl 同源，不含外层 .ut-header 边框）
+   */
+  lockMinHeight(heightPx: number): void {
+    const nextH = Math.round(heightPx);
+    if (nextH > this.lockedMinHeight) {
+      this.lockedMinHeight = nextH;
+      this.rowEl.style.minHeight = `${nextH}px`;
+    }
+  }
+
+  /** 以当前表头行自身实际高度锁定最小高度（同源读取 rowEl.offsetHeight，避免边框差值循环撑高） */
+  lockCurrentRowHeight(): void {
+    const nextH = this.rowEl.offsetHeight;
+    if (nextH > 0) {
+      this.lockMinHeight(nextH);
+    }
+  }
+
+  /** 清空表头最小高度锁，使密度/列配置/换行等布局变化后可重新自适应高度 */
+  clearMinHeightLock(): void {
+    this.lockedMinHeight = 0;
+    if (this.rowEl.style.minHeight !== "") {
+      this.rowEl.style.minHeight = "";
+    }
   }
 
   private createSlot(): PooledHeaderCell<Row> {
@@ -1066,6 +1109,8 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
 
   /** 销毁表头渲染器与拖拽监听 */
   destroy(): void {
+    this.rowResizeObserver?.disconnect();
+    this.rowResizeObserver = null;
     this.activeResizeCleanup?.();
     this.rowEl.removeEventListener("pointerdown", this.handlePointerDown);
     this.rowEl.removeEventListener("click", this.handleClick);

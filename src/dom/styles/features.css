@@ -465,6 +465,7 @@ body.ut-resizing-row {
   border-top: 1px solid var(--ut-border-color, #e5e7eb);
   box-sizing: border-box;
   will-change: transform;
+  contain: layout style;
 }
 
 .ut-status-bar + .ut-pagination-wrap {
