@@ -105,6 +105,7 @@ export type {
   RowTransformStage,
   RowValidator,
   SearchConfig,
+  SearchHighlightMode,
   SearchMatch,
   SearchResult,
   SelectionConfig,

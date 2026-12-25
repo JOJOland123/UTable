@@ -1393,6 +1393,9 @@ export function createGrid<Row = Record<string, unknown>>(
       pendingAutoScrollDelta = 0;
       syncScrollbars(getBodyViewportHeight(), columnModel.totalWidth);
     },
+    onStickyTopChange: (stickyTop) => {
+      searchController.setStickyTop(stickyTop);
+    },
     onExternalViewportChange: (autoWindow, stickyAlreadySynced) => {
       pendingAutoScrollDelta = 0;
       const nextWinTop = autoWindow.inViewport ? Math.round(autoWindow.top) : -1;
@@ -1925,6 +1928,9 @@ export function createGrid<Row = Record<string, unknown>>(
 
     if (virtualEngine.isDynamicHeight && !isYDragging() && !isFastDragging) {
       scheduleUnmeasuredCheck();
+    }
+    if (searchController.hasMatches()) {
+      searchController.scheduleTextHighlightSync();
     }
   };
 

@@ -10,6 +10,7 @@ interface SearchableColMeta<Row> {
   directKey: string | null;
   extraDirectKeys: Array<{ field: string; directKey: string | null }> | null;
   formatter?: LayoutColumn<Row>["def"]["formatter"];
+  searchValue?: LayoutColumn<Row>["def"]["searchValue"];
 }
 
 export interface SearchQueryParams<Row> {
@@ -34,11 +35,12 @@ function buildSearchableCols<Row>(
     if (def.type) continue;
     const field = def.field;
     const hasFields = Boolean(def.fields && def.fields.length > 0);
-    if (!field && !hasFields && !(allowFormatterOnNoField && def.formatter)) {
+    const hasSearchValue = Boolean(def.searchValue);
+    if (!hasSearchValue && !field && !hasFields && !(allowFormatterOnNoField && def.formatter)) {
       continue;
     }
     let extraDirectKeys: Array<{ field: string; directKey: string | null }> | null = null;
-    if (def.fields && def.fields.length > 0) {
+    if (!hasSearchValue && def.fields && def.fields.length > 0) {
       extraDirectKeys = [];
       for (let f = 0; f < def.fields.length; f++) {
         const ef = def.fields[f]!;
@@ -54,6 +56,7 @@ function buildSearchableCols<Row>(
       directKey: field ? (field.includes(".") ? null : field) : null,
       extraDirectKeys,
       formatter: def.formatter,
+      searchValue: def.searchValue,
     });
   }
   return searchableCols;
@@ -99,7 +102,21 @@ export class SearchModel<Row = Record<string, unknown>> {
       let matchedField = meta.field;
       let hit = false;
 
-      if (meta.field) {
+      if (meta.searchValue) {
+        const rawVal = meta.field
+          ? meta.directKey !== null
+            ? record[meta.directKey]
+            : getValueByPath(row, meta.field)
+          : undefined;
+        const customVal = meta.searchValue({ value: rawVal, row, rowIndex: dataIndex });
+        if (customVal !== undefined && customVal !== null) {
+          const text = isString(customVal) ? customVal : String(customVal);
+          if (text) {
+            const hay = caseSensitive ? text : text.toLowerCase();
+            if (hay.includes(needle)) hit = true;
+          }
+        }
+      } else if (meta.field) {
         const rawVal =
           meta.directKey !== null ? record[meta.directKey] : getValueByPath(row, meta.field);
         if (meta.formatter) {

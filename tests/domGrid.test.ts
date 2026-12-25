@@ -3351,4 +3351,278 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
       scrollHost.remove();
     }
   });
+
+  it("syncs .ut-search-bar transform with stickyHeader when opened mid-scroll and during subsequent scrolling", () => {
+    const scrollHost = document.createElement("div");
+    scrollHost.style.cssText = "height: 400px; overflow-y: auto;";
+    const autoHost = document.createElement("div");
+    autoHost.style.cssText = "width: 640px;";
+    scrollHost.appendChild(autoHost);
+    document.body.appendChild(scrollHost);
+
+    try {
+      Object.defineProperty(scrollHost, "clientHeight", { configurable: true, value: 400 });
+      Object.defineProperty(scrollHost, "clientWidth", { configurable: true, value: 640 });
+      scrollHost.getBoundingClientRect = () => new DOMRect(0, 0, 640, 400);
+
+      const grid = createGrid<Employee>(autoHost, {
+        columns,
+        data: makeRows(40),
+        height: "auto",
+        rowHeight: 40,
+        search: true,
+        stickyHeader: { scrollContainer: scrollHost },
+        getRowKey: (r) => r.id,
+      });
+      activeGrids.push(grid);
+
+      const rootEl = autoHost.querySelector<HTMLElement>(".ut-root")!;
+      const headerEl = autoHost.querySelector<HTMLElement>(".ut-header")!;
+      const bodyEl = autoHost.querySelector<HTMLElement>(".ut-body")!;
+      Object.defineProperty(rootEl, "offsetWidth", { configurable: true, value: 640 });
+      Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: 1640 });
+      Object.defineProperty(rootEl, "clientHeight", { configurable: true, value: 1640 });
+      Object.defineProperty(rootEl, "clientTop", { configurable: true, value: 0 });
+      Object.defineProperty(headerEl, "offsetHeight", { configurable: true, value: 40 });
+      Object.defineProperty(bodyEl, "offsetHeight", { configurable: true, value: 1600 });
+
+      let rootTop = -240;
+      const syncRects = () => {
+        rootEl.getBoundingClientRect = () => new DOMRect(0, rootTop, 640, 1640);
+        bodyEl.getBoundingClientRect = () => new DOMRect(0, rootTop + 40, 640, 1600);
+      };
+
+      // 1. 先滚到中间再打开查找浮条：创建瞬间即对齐当前粘性表头偏移
+      syncRects();
+      scrollHost.dispatchEvent(new Event("scroll"));
+      expect(headerEl.style.transform).toBe("translate3d(0, 240px, 0)");
+
+      grid.openSearch();
+      const searchBar = autoHost.querySelector<HTMLElement>(".ut-search-bar")!;
+      expect(searchBar).toBeTruthy();
+      expect(searchBar.hidden).toBe(false);
+      expect(searchBar.style.transform).toBe("translate3d(0, 240px, 0)");
+
+      // 2. 继续向下滚动：查找浮条与粘性表头保持同帧一致
+      rootTop = -520;
+      syncRects();
+      scrollHost.dispatchEvent(new Event("scroll"));
+      expect(headerEl.style.transform).toBe("translate3d(0, 520px, 0)");
+      expect(searchBar.style.transform).toBe("translate3d(0, 520px, 0)");
+
+      // 3. 滚回顶部：两者同步清空 transform
+      rootTop = 0;
+      syncRects();
+      scrollHost.dispatchEvent(new Event("scroll"));
+      expect(headerEl.style.transform).toBe("");
+      expect(searchBar.style.transform).toBe("");
+    } finally {
+      scrollHost.remove();
+    }
+  });
+
+  it("skips replaceActive / replaceAll on searchValue columns without mutating underlying field values", () => {
+    interface ReplaceRow {
+      id: number;
+      status: number | null;
+      note: string;
+    }
+    const container = createContainer();
+    const grid = createGrid<ReplaceRow>(container, {
+      columns: [
+        {
+          field: "status",
+          title: "状态",
+          width: 120,
+          searchValue: ({ row }) => (row.status === null ? "待处理" : `状态-${row.status}`),
+        },
+        { field: "note", title: "备注", width: 160 },
+      ],
+      data: [
+        { id: 1, status: null, note: "待处理订单" },
+        { id: 2, status: 1, note: "正常" },
+      ],
+      search: true,
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+
+    const found = grid.find("待处理");
+    expect(found.total).toBe(2);
+    expect(found.activeMatch?.colId).toBe("status");
+
+    // 1. 当前激活命中为 searchValue 列：replaceActive 应返回 false 且不把 null 篡改为 ""
+    expect(grid.replaceActive("已完成")).toBe(false);
+    expect(grid.getDisplayData()[0]?.status).toBeNull();
+
+    // 2. replaceAll 仅替换普通 note 列，跳过 searchValue 列
+    expect(grid.replaceAll("已完成")).toBe(1);
+    expect(grid.getDisplayData()[0]?.status).toBeNull();
+    expect(grid.getDisplayData()[0]?.note).toBe("已完成订单");
+  });
+
+  it("highlights matched keyword text via CSS Custom Highlight API across both/text/cell modes and multi-grid coexistence", () => {
+    const fakeRegistry = new Map<string, { ranges: AbstractRange[]; size: number }>();
+    class FakeHighlight {
+      readonly ranges: AbstractRange[];
+      readonly size: number;
+      constructor(...ranges: AbstractRange[]) {
+        this.ranges = ranges;
+        this.size = ranges.length;
+      }
+    }
+    const origCss = globalThis.CSS;
+    const origHighlight = (globalThis as unknown as { Highlight?: unknown }).Highlight;
+    const fakeCss = Object.assign(Object.create(origCss ?? {}), {
+      supports: origCss?.supports?.bind(origCss) ?? (() => true),
+      highlights: fakeRegistry,
+    });
+    Object.defineProperty(globalThis, "CSS", { configurable: true, value: fakeCss });
+    Object.defineProperty(globalThis, "Highlight", { configurable: true, value: FakeHighlight });
+
+    try {
+      // 1. 默认 highlightMode: "both" 同时支持纯文本列与嵌套 DOM 自定义单元格
+      const c1 = createContainer();
+      const g1 = createGrid<{ id: number; name: string; tag: string }>(c1, {
+        columns: [
+          { field: "name", title: "名称", width: 160 },
+          {
+            field: "tag",
+            title: "标签插槽",
+            width: 180,
+            cellRenderer: {
+              mount(cellHost, { row }) {
+                const wrap = document.createElement("div");
+                const span = document.createElement("span");
+                span.textContent = `航司-${row.tag}`;
+                wrap.appendChild(span);
+                cellHost.appendChild(wrap);
+              },
+            },
+          },
+        ],
+        data: [
+          { id: 1, name: "CA101", tag: "CA" },
+          { id: 2, name: "MU202", tag: "CA" },
+        ],
+        search: true,
+        getRowKey: (r) => r.id,
+      });
+      activeGrids.push(g1);
+      const root1 = c1.querySelector<HTMLElement>(".ut-root")!;
+      expect(root1.dataset.searchHighlight).toBeUndefined();
+
+      g1.find("ca");
+      // 命中 3 个格：row1.name (active: 1 range), row1.tag (match: 1 range), row2.tag (match: 1 range)
+      expect(fakeRegistry.get("ut-search-active")?.size).toBe(1);
+      expect(fakeRegistry.get("ut-search-match")?.size).toBe(2);
+
+      // 2. highlightMode: "text" 设置 data-search-highlight="text" 且多实例共存互不覆盖
+      const c2 = createContainer();
+      const g2 = createGrid<{ id: number; name: string }>(c2, {
+        columns: [{ field: "name", title: "名称", width: 160 }],
+        data: [{ id: 10, name: "CA999" }],
+        search: { highlightMode: "text" },
+        getRowKey: (r) => r.id,
+      });
+      activeGrids.push(g2);
+      const root2 = c2.querySelector<HTMLElement>(".ut-root")!;
+      expect(root2.dataset.searchHighlight).toBe("text");
+
+      g2.find("CA");
+      expect(fakeRegistry.get("ut-search-active")?.size).toBe(2);
+      expect(fakeRegistry.get("ut-search-match")?.size).toBe(2);
+
+      // 关闭 g2 不影响 g1 的高亮
+      g2.closeSearch();
+      expect(fakeRegistry.get("ut-search-active")?.size).toBe(1);
+      expect(fakeRegistry.get("ut-search-match")?.size).toBe(2);
+
+      // 关闭 g1 后全部清空
+      g1.closeSearch();
+      expect(fakeRegistry.has("ut-search-active")).toBe(false);
+      expect(fakeRegistry.has("ut-search-match")).toBe(false);
+
+      // 3. highlightMode: "cell" 不写入 CSS.highlights
+      const c3 = createContainer();
+      const g3 = createGrid<{ id: number; name: string }>(c3, {
+        columns: [{ field: "name", title: "名称", width: 160 }],
+        data: [{ id: 20, name: "CA888" }],
+        search: { highlightMode: "cell" },
+        getRowKey: (r) => r.id,
+      });
+      activeGrids.push(g3);
+      g3.find("CA");
+      expect(fakeRegistry.has("ut-search-active")).toBe(false);
+      expect(fakeRegistry.has("ut-search-match")).toBe(false);
+
+      // 4. 同文本节点多次命中、findNext/findPrev 激活切换、caseSensitive、Unicode İ 不抛 IndexSizeError、setData/destroy 清理
+      const c4 = createContainer();
+      const g4 = createGrid<{ id: number; text: string }>(c4, {
+        columns: [{ field: "text", title: "文本", width: 220 }],
+        data: [
+          { id: 1, text: "ca-CA-ca" },
+          { id: 2, text: "İSTANBUL-ca" },
+        ],
+        search: { highlightMode: "both" },
+        getRowKey: (r) => r.id,
+      });
+      activeGrids.push(g4);
+
+      g4.find("ca");
+      // row1 激活格内有 3 处命中，row2 普通命中格内有 1 处命中（且含 İ 不抛 IndexSizeError）
+      expect(fakeRegistry.get("ut-search-active")?.size).toBe(3);
+      expect(fakeRegistry.get("ut-search-match")?.size).toBe(1);
+
+      // findNext 切换至 row2 激活：active 变为 1，match 变为 3
+      g4.findNext();
+      expect(fakeRegistry.get("ut-search-active")?.size).toBe(1);
+      expect(fakeRegistry.get("ut-search-match")?.size).toBe(3);
+
+      // 区分大小写：仅命中 row1 中 1 处大写 "CA"
+      g4.find("CA", { caseSensitive: true });
+      expect(fakeRegistry.get("ut-search-active")?.size).toBe(1);
+      expect(fakeRegistry.has("ut-search-match")).toBe(false);
+
+      // setData (clearOnDataReset) 清空高亮
+      g4.setData([{ id: 3, text: "ca-new" }]);
+      expect(fakeRegistry.has("ut-search-active")).toBe(false);
+      expect(fakeRegistry.has("ut-search-match")).toBe(false);
+
+      // 命中后直接 destroy 清理且不残留
+      g4.find("ca");
+      expect(fakeRegistry.get("ut-search-active")?.size).toBe(1);
+      g4.destroy();
+      expect(fakeRegistry.has("ut-search-active")).toBe(false);
+      expect(fakeRegistry.has("ut-search-match")).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, "CSS", { configurable: true, value: origCss });
+      Object.defineProperty(globalThis, "Highlight", { configurable: true, value: origHighlight });
+    }
+
+    // 5. 运行时不支持 CSS.highlights 时，highlightMode: "text" 自动回退单元格高亮且不抛错
+    const origCssNoHl = globalThis.CSS;
+    const origHlNoHl = (globalThis as unknown as { Highlight?: unknown }).Highlight;
+    Object.defineProperty(globalThis, "CSS", {
+      configurable: true,
+      value: { supports: origCssNoHl?.supports?.bind(origCssNoHl) ?? (() => true) },
+    });
+    Object.defineProperty(globalThis, "Highlight", { configurable: true, value: undefined });
+    try {
+      const c5 = createContainer();
+      const g5 = createGrid<{ id: number; name: string }>(c5, {
+        columns: [{ field: "name", title: "名称", width: 160 }],
+        data: [{ id: 1, name: "FALLBACK" }],
+        search: { highlightMode: "text" },
+        getRowKey: (r) => r.id,
+      });
+      activeGrids.push(g5);
+      const root5 = c5.querySelector<HTMLElement>(".ut-root")!;
+      expect(root5.dataset.searchHighlight).toBeUndefined();
+      expect(g5.find("FALLBACK").total).toBe(1);
+    } finally {
+      Object.defineProperty(globalThis, "CSS", { configurable: true, value: origCssNoHl });
+      Object.defineProperty(globalThis, "Highlight", { configurable: true, value: origHlNoHl });
+    }
+  });
 });

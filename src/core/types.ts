@@ -534,6 +534,9 @@ export interface ContextMenuConfig<Row = Record<string, unknown>> {
   ) => ContextMenuItem<Row>[];
 }
 
+/** 查找命中高亮方式 */
+export type SearchHighlightMode = "cell" | "text" | "both";
+
 /** 查找替换配置 */
 export interface SearchConfig {
   /** 是否启用 Ctrl+F 查找面板（默认 true） */
@@ -542,6 +545,8 @@ export interface SearchConfig {
   allowReplace?: boolean;
   /** 最大命中条数上限（默认 20000） */
   maxMatches?: number;
+  /** 搜索命中高亮方式：'cell' 仅高亮单元格 | 'text' 仅高亮命中关键词 | 'both' 单元格与关键词同时高亮（默认 'both'） */
+  highlightMode?: SearchHighlightMode;
 }
 
 /** 单条查找命中坐标 */
@@ -776,6 +781,12 @@ export interface ColumnDef<Row = Record<string, unknown>> {
   headerRenderer?: CustomMountAdapter<HeaderRenderParams<Row>>;
   /** 纯文本格式化函数 */
   formatter?: (params: { value: unknown; row: Row; rowIndex: number }) => string;
+  /** 列级自定义表内查找取值函数（专用于插槽/自定义渲染列参与 Ctrl+F 搜索，优先级高于 formatter / field / fields，不影响渲染与导出） */
+  searchValue?: (params: {
+    value: unknown;
+    row: Row;
+    rowIndex: number;
+  }) => string | number | null | undefined;
   /** 列级控制是否允许单元格框选（默认继承表格级 rangeSelection；设 false 时该列始终允许原生划词） */
   rangeSelection?: boolean;
   /** 列级覆盖复制取值策略 */

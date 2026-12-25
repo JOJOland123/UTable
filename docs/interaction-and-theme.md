@@ -43,7 +43,7 @@
 ## 5. 整页粘性表头与吸底横向滚动条 (`stickyHeader` + `OverlayScrollbar`)
 
 - **OverlayScrollbar 自绘悬浮滚动条**：彻底零布局占位，支持 Pointer Capture 防脱手与大表最小滑块保护；支持 `scrollbarXPosition: "bottom" | "top"` 动态将横向滚动条切至表头上方或表体底部。
-- **整页吸顶 (`stickyHeader`)**：支持配置外层滚动容器（`scrollContainer`）、顶部/底部安全留白（`offsetTop` / `offsetBottom`）、KeepAlive 切页滚动记忆（`rememberScrollKey`）以及微前端 `transform: scale()` 坐标兼容；当表格高度超过外层可视区域时，表头自动吸顶，横向滚动条自动进入 `is-sticky` 全宽停靠态紧贴外层可视底边，不透行。
+- **整页吸顶 (`stickyHeader`)**：支持配置外层滚动容器（`scrollContainer`）、顶部/底部安全留白（`offsetTop` / `offsetBottom`）、KeepAlive 切页滚动记忆（`rememberScrollKey`）以及微前端 `transform: scale()` 坐标兼容；当表格高度超过外层可视区域时，表头与表内 `Ctrl+F` 查找浮条同步吸顶，横向滚动条自动进入 `is-sticky` 全宽停靠态紧贴外层可视底边，不透行。
 
 ## 6. 行拖拽、行高拖拽与列宽拖拽
 

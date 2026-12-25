@@ -28,6 +28,8 @@ export interface ScrollControllerOptions {
   getPinnedTopHeight: () => number;
   /** 吸顶/吸底位移写入后、外层视口重绘前同步触发，用于同帧驱动吸底分页/状态栏/滚动条偏移 */
   onStickySync?: () => void;
+  /** 粘性表头吸顶偏移变化时同帧回调，用于驱动表内悬浮查找条等随表头同步吸顶 */
+  onStickyTopChange?: (stickyTop: number) => void;
   onAfterStickySync?: () => void;
   onExternalViewportChange?: (autoWindow: AutoViewportWindow, stickyAlreadySynced: boolean) => void;
 }
@@ -134,6 +136,7 @@ export class ScrollController {
   private readonly getHeaderHeight: () => number;
   private readonly getPinnedTopHeight: () => number;
   private readonly onStickySync?: () => void;
+  private readonly onStickyTopChange?: (stickyTop: number) => void;
   private readonly onAfterStickySync?: () => void;
   private readonly onExternalViewportChange?: (
     autoWindow: AutoViewportWindow,
@@ -177,6 +180,7 @@ export class ScrollController {
     this.getHeaderHeight = options.getHeaderHeight;
     this.getPinnedTopHeight = options.getPinnedTopHeight;
     this.onStickySync = options.onStickySync;
+    this.onStickyTopChange = options.onStickyTopChange;
     this.onAfterStickySync = options.onAfterStickySync;
     this.onExternalViewportChange = options.onExternalViewportChange;
 
@@ -783,6 +787,7 @@ export class ScrollController {
     this.pinnedTopEl.style.transform = tf;
     this.stickyGroupEl.style.transform = tf;
     this.headerEl.classList.toggle("is-page-sticky", stickyTop > 0);
+    this.onStickyTopChange?.(stickyTop);
   }
 
   /** 将 auto-height 下的 loading 遮罩贴合到「表格 ∩ 可视视口」交集矩形，避免超大模糊层并保证居中 */

@@ -115,4 +115,80 @@ describe("SearchModel", () => {
     expect(cleared.total).toBe(0);
     expect(search.hasMatches()).toBe(false);
   });
+
+  it("supports column-level searchValue for slot/custom columns with highest priority, even on >60-col wide tables", () => {
+    interface OrderRow {
+      id: number;
+      pnr: string;
+      status: number;
+      overdueDays: number;
+    }
+    const statusMap: Record<number, string> = { 1: "未出票", 2: "已出票" };
+    const rows: OrderRow[] = [
+      { id: 1, pnr: "ABC123", status: 1, overdueDays: 57 },
+      { id: 2, pnr: "XYZ999", status: 2, overdueDays: 0 },
+    ];
+    const colModel = new ColumnModel<OrderRow>();
+    const cols: ColumnDef<OrderRow>[] = [
+      // 1. 纯插槽列（无 field/fields），通过 searchValue 暴露多字段与派生标签
+      {
+        title: "订单综合",
+        width: 240,
+        searchValue: ({ row }) =>
+          `${row.pnr} ${row.overdueDays > 0 ? `超${row.overdueDays}天` : ""}`.trim(),
+      },
+      // 2. 有 field 但插槽做了字典翻译：searchValue 优先级高于原始 field，不误命中数字编码
+      {
+        field: "status",
+        title: "状态",
+        width: 120,
+        searchValue: ({ value }) => statusMap[value as number] ?? "",
+      },
+      // 3. 返回 null/空串可显式排除该列参与搜索
+      {
+        field: "pnr",
+        title: "忽略列",
+        width: 100,
+        searchValue: () => null,
+      },
+    ];
+    // 追加 65 列构造 >60 列宽表，验证显式声明的 searchValue 不会被宽表优化跳过
+    for (let i = 0; i < 65; i++) {
+      cols.push({ field: `extra_${i}`, title: `Extra ${i}`, width: 90 });
+    }
+    colModel.setColumns(cols, 1200);
+
+    const search = new SearchModel<OrderRow>();
+
+    // 命中纯插槽列派生文案
+    const overdueRes = search.search({
+      query: "超57天",
+      getRowCount: () => rows.length,
+      getItemAtRenderIndex: (r) => ({ row: rows[r]!, rowKey: rows[r]!.id, dataIndex: r }),
+      columns: colModel.getDisplayColumns(),
+    });
+    expect(overdueRes.total).toBe(1);
+    expect(overdueRes.activeMatch?.rowKey).toBe(1);
+    expect(overdueRes.activeMatch?.colId).toBe(colModel.getDisplayColumns()[0]!.colId);
+
+    // 命中字典翻译中文，不误命中原始数字编码 "1"
+    const statusTextRes = search.search({
+      query: "未出票",
+      getRowCount: () => rows.length,
+      getItemAtRenderIndex: (r) => ({ row: rows[r]!, rowKey: rows[r]!.id, dataIndex: r }),
+      columns: colModel.getDisplayColumns(),
+    });
+    expect(statusTextRes.total).toBe(1);
+    expect(statusTextRes.activeMatch?.colId).toBe("status");
+
+    const rawCodeRes = search.search({
+      query: "1",
+      getRowCount: () => rows.length,
+      getItemAtRenderIndex: (r) => ({ row: rows[r]!, rowKey: rows[r]!.id, dataIndex: r }),
+      columns: colModel.getDisplayColumns(),
+    });
+    // 只应命中第 1 列 ABC123 中的 "1"，不命中 status=1 也不命中被 searchValue:()=>null 排除的第 3 列
+    expect(rawCodeRes.total).toBe(1);
+    expect(rawCodeRes.activeMatch?.colId).toBe(colModel.getDisplayColumns()[0]!.colId);
+  });
 });

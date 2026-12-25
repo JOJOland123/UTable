@@ -156,13 +156,25 @@
   background-color: rgba(56, 189, 248, 0.06);
 }
 
-:is(.ut-root[data-theme="dark"], :where(html.dark) .ut-root:not([data-theme-locked="1"])) .ut-cell.is-search-match {
+:is(.ut-root[data-theme="dark"], :where(html.dark) .ut-root:not([data-theme-locked="1"])):not([data-search-highlight="text"]) .ut-cell.is-search-match {
   background-color: rgba(234, 179, 8, 0.2);
 }
 
-:is(.ut-root[data-theme="dark"], :where(html.dark) .ut-root:not([data-theme-locked="1"])) .ut-cell.is-search-active {
+:is(.ut-root[data-theme="dark"], :where(html.dark) .ut-root:not([data-theme-locked="1"])):not([data-search-highlight="text"]) .ut-cell.is-search-active {
   background-color: rgba(245, 158, 11, 0.32);
   box-shadow: inset 0 0 0 2px #f59e0b;
+}
+
+.ut-root[data-theme="dark"] ::highlight(ut-search-match),
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) ::highlight(ut-search-match) {
+  background-color: var(--ut-search-text-match-bg, #ca8a04);
+  color: var(--ut-search-text-match-color, #fefce8);
+}
+
+.ut-root[data-theme="dark"] ::highlight(ut-search-active),
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) ::highlight(ut-search-active) {
+  background-color: var(--ut-search-text-active-bg, #ea580c);
+  color: var(--ut-search-text-active-color, #ffffff);
 }
 
 :is(.ut-root[data-theme="dark"], :where(html.dark) .ut-root:not([data-theme-locked="1"])) .ut-cell.is-focus-expanded,

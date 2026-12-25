@@ -109,7 +109,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `rangeSelection`     | `boolean`                          | 否   | `false`    | Excel 风格单元格框选（按需开启，支持列级覆盖） |
 | `clipboard`          | `boolean \| ClipboardConfig<Row>`   | 否   | 开启         | Ctrl/Cmd+C 复制、Ctrl/Cmd+V 粘贴   |
 | `contextMenu`        | `boolean \| ContextMenuConfig<Row>` | 否   | `false`    | 右键菜单                           |
-| `search`             | `boolean \| SearchConfig`           | 否   | `false`    | Ctrl+F 表内查找替换                |
+| `search`             | `boolean \| SearchConfig`           | 否   | `false`    | Ctrl+F 表内查找替换（支持 `highlightMode: "cell" \| "text" \| "both"`，默认 `"both"`） |
 | `statusBar`          | `boolean \| StatusBarConfig`        | 否   | `false`    | 底部聚合状态栏                     |
 | `undoRedo`           | `boolean \| UndoRedoConfig`         | 否   | `false`    | 撤销重做与脏单元格标记             |
 | `flashChanges`       | `boolean \| FlashConfig`            | 否   | `false`    | 值变化时单元格闪烁                 |
@@ -172,6 +172,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `tooltipFormatter` | `(params: CellTooltipRenderParams<Row>) => string \| null \| undefined`        | 否   | —         | 列级自定义 Tooltip 纯文本（返回 `null` / 空串可按行抑制） |
 | `tooltipRenderer` | `CustomMountAdapter<CellTooltipRenderParams<Row>>`                              | 否   | —         | 原生专用：列级自定义 Tooltip DOM 挂载适配器（Vue 不暴露） |
 | `formatter`       | `({ value, row, rowIndex }) => string`                                          | 否   | —         | 纯文本格式化                                         |
+| `searchValue`     | `({ value, row, rowIndex }) => string \| number \| null \| undefined`           | 否   | —         | 列级自定义表内查找文本（专用于插槽/自定义列参与 `Ctrl+F` 搜索，优先级高于 `formatter` / `field` / `fields`，返回 `null` 或空串可排除该列） |
 | `cellRenderer`    | `CustomMountAdapter<CellRenderParams<Row>>`                                     | 否   | —         | 原生专用：单元格自定义 DOM 渲染（Vue 不暴露，请用插槽） |
 | `headerRenderer`  | `CustomMountAdapter<HeaderRenderParams<Row>>`                                   | 否   | —         | 原生专用：表头自定义 DOM 渲染（Vue 不暴露，请用插槽） |
 | `rangeSelection`  | `boolean`                                                                         | 否   | 继承表格   | 列级控制是否允许单元格框选（`false` 时该列始终允许原生划词） |

@@ -36,6 +36,7 @@ export class SearchBarController {
   private caseSensitive = false;
   private showReplace = false;
   private openState = false;
+  private stickyTop = 0;
   private debounceTimer: number | null = null;
   private destroyed = false;
 
@@ -212,6 +213,24 @@ export class SearchBarController {
     this.caseBtn = caseBtn;
     this.counterEl = counter;
     this.syncReplaceVisibility();
+    this.applyStickyTop();
+  }
+
+  private applyStickyTop(): void {
+    if (!this.barEl) return;
+    this.barEl.style.transform =
+      this.stickyTop > 0 ? `translate3d(0, ${this.stickyTop}px, 0)` : "";
+  }
+
+  /**
+   * 同步粘性表头垂直吸顶偏移，使查找浮条随表头同步停靠在视口右上角
+   * @param top 相对于表格根容器顶部的吸顶偏移量（px）
+   */
+  setStickyTop(top: number): void {
+    const next = top > 0 ? top : 0;
+    if (next === this.stickyTop) return;
+    this.stickyTop = next;
+    this.applyStickyTop();
   }
 
   private syncReplaceVisibility(): void {
@@ -250,7 +269,7 @@ export class SearchBarController {
     } else if (this.queryInput.value.trim()) {
       this.triggerSearchNow(this.queryInput.value);
     }
-    this.queryInput.focus();
+    this.queryInput.focus({ preventScroll: true });
     this.queryInput.select();
   }
 
@@ -292,6 +311,7 @@ export class SearchBarController {
     this.destroyed = true;
     this.clearDebounceTimer();
     this.openState = false;
+    this.stickyTop = 0;
     this.barEl?.remove();
     this.barEl = null;
     this.queryInput = null;

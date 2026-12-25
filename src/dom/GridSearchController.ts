@@ -9,10 +9,12 @@ import {
   type LayoutColumn,
   type RowKey,
   type SearchConfig,
+  type SearchHighlightMode,
   type SearchMatch,
   type SearchResult,
 } from "../core";
 import { SearchBarController } from "./SearchBarController";
+import { SearchTextHighlighter } from "./SearchTextHighlighter";
 
 /** 单行批量替换聚合桶 */
 export interface SearchReplacementRowBucket<Row> {
@@ -64,6 +66,7 @@ function replaceCellQueryValue(
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const regex = new RegExp(escaped, caseSensitive ? "g" : "gi");
   const nextStr = baseText.replace(regex, replacement);
+  if (nextStr === baseText) return oldValue;
   if (isNumber(oldValue)) {
     const trimmed = nextStr.trim();
     const num = Number(trimmed);
@@ -83,6 +86,7 @@ export class GridSearchController<Row> {
   private readonly maxMatches: number;
   private readonly model = new SearchModel<Row>();
   private readonly bar: SearchBarController;
+  private readonly textHighlighter: SearchTextHighlighter | null;
   private readonly opts: GridSearchControllerOptions<Row>;
   private cancelActiveAsync: (() => void) | null = null;
 
@@ -93,6 +97,10 @@ export class GridSearchController<Row> {
       opts.searchConfig && (opts.searchConfig === true || opts.searchConfig.enabled !== false),
     );
     this.maxMatches = Math.max(100, searchObj?.maxMatches ?? 20_000);
+    const highlightMode: SearchHighlightMode = searchObj?.highlightMode ?? "both";
+    this.textHighlighter = this.enabled
+      ? new SearchTextHighlighter(opts.rootEl, highlightMode)
+      : null;
 
     this.bar = new SearchBarController({
       rootEl: opts.rootEl,
@@ -122,6 +130,7 @@ export class GridSearchController<Row> {
                 jumpedFirst = true;
                 opts.syncAllVisualHighlights();
                 this.scrollToMatch(res.activeMatch);
+                this.syncTextHighlights(res);
               }
             },
             onComplete: (res) => {
@@ -132,6 +141,7 @@ export class GridSearchController<Row> {
               if (!jumpedFirst && res.activeMatch) {
                 this.scrollToMatch(res.activeMatch);
               }
+              this.syncTextHighlights(res);
               opts.emitSearchChange(res);
             },
           },
@@ -194,6 +204,26 @@ export class GridSearchController<Row> {
     this.bar.open(initialQuery);
   }
 
+  /** 同步当前视口内命中格的关键词文本高亮（并预约下一帧补齐 Vue Teleport 异步插槽） */
+  private syncTextHighlights(res: SearchResult = this.model.getResult()): void {
+    if (!this.textHighlighter) return;
+    if (res.total === 0) {
+      this.textHighlighter.clear();
+      return;
+    }
+    this.textHighlighter.sync(res.query, res.caseSensitive);
+    this.scheduleTextHighlightSync();
+  }
+
+  /** 在虚拟滚动重绘或插槽异步挂载后，合帧刷新当前视口的关键词文本高亮 */
+  scheduleTextHighlightSync(): void {
+    if (!this.textHighlighter || !this.model.hasMatches()) return;
+    this.textHighlighter.scheduleSync(() => {
+      const res = this.model.getResult();
+      return { query: res.query, caseSensitive: res.caseSensitive };
+    });
+  }
+
   /** 关闭查找浮层并清空高亮与命中状态 */
   close(): void {
     this.cancelAsync();
@@ -201,6 +231,7 @@ export class GridSearchController<Row> {
       this.bar.close();
     }
     const res = this.model.clear();
+    this.textHighlighter?.clear();
     this.opts.syncAllVisualHighlights();
     this.opts.emitSearchChange(res);
   }
@@ -208,7 +239,9 @@ export class GridSearchController<Row> {
   /** 数据重置时清空搜索命中状态并同步工具条 */
   clearOnDataReset(): void {
     if (!this.enabled) return;
+    this.cancelAsync();
     const res = this.model.clear();
+    this.textHighlighter?.clear();
     this.bar.syncResult(res);
     this.opts.emitSearchChange(res);
   }
@@ -237,6 +270,7 @@ export class GridSearchController<Row> {
     if (opts?.jumpToFirst !== false && res.activeMatch) {
       this.scrollToMatch(res.activeMatch);
     }
+    this.syncTextHighlights(res);
     this.opts.emitSearchChange(res);
     return res;
   }
@@ -247,6 +281,7 @@ export class GridSearchController<Row> {
     this.bar.syncResult(res);
     this.opts.syncAllVisualHighlights();
     this.scrollToMatch(res.activeMatch);
+    this.syncTextHighlights(res);
     this.opts.emitSearchChange(res);
     return res;
   }
@@ -257,6 +292,7 @@ export class GridSearchController<Row> {
     this.bar.syncResult(res);
     this.opts.syncAllVisualHighlights();
     this.scrollToMatch(res.activeMatch);
+    this.syncTextHighlights(res);
     this.opts.emitSearchChange(res);
     return res;
   }
@@ -270,6 +306,14 @@ export class GridSearchController<Row> {
     const snapshot = this.model.getResult();
     const match = snapshot.activeMatch;
     if (!match || !match.field) return false;
+    const displayCols = this.opts.getDisplayColumns();
+    for (let i = 0; i < displayCols.length; i++) {
+      const col = displayCols[i]!;
+      if (col.colId === match.colId) {
+        if (col.def.searchValue) return false;
+        break;
+      }
+    }
     const item = this.opts.getItemAtRenderIndex(match.renderIndex);
     if (!item) return false;
     const oldValue = getValueByPath(item.row, match.field);
@@ -316,6 +360,7 @@ export class GridSearchController<Row> {
     });
     this.bar.syncResult(nextRes);
     this.opts.afterReplaceRender([{ rowKey: item.rowKey, colId: match.colId }]);
+    this.syncTextHighlights(nextRes);
     this.opts.emitSearchChange(nextRes);
     return true;
   }
@@ -334,10 +379,18 @@ export class GridSearchController<Row> {
     const flashTargets: Array<{ rowKey: RowKey; colId: string }> = [];
     const grouped = new Map<RowKey, SearchReplacementRowBucket<Row>>();
     const seenCell = new Set<string>();
+    const searchValueColIds = new Set<string>();
+    const displayCols = this.opts.getDisplayColumns();
+    for (let c = 0; c < displayCols.length; c++) {
+      const col = displayCols[c]!;
+      if (col.def.searchValue) {
+        searchValueColIds.add(col.colId);
+      }
+    }
 
     for (let i = 0; i < allMatches.length; i++) {
       const match = allMatches[i]!;
-      if (!match.field) continue;
+      if (!match.field || searchValueColIds.has(match.colId)) continue;
       const cellToken = `${String(match.rowKey)}:${match.field}`;
       if (seenCell.has(cellToken)) continue;
       seenCell.add(cellToken);
@@ -400,8 +453,17 @@ export class GridSearchController<Row> {
     });
     this.bar.syncResult(nextRes);
     this.opts.afterReplaceRender(flashTargets);
+    this.syncTextHighlights(nextRes);
     this.opts.emitSearchChange(nextRes);
     return histBatch.length;
+  }
+
+  /**
+   * 同步粘性表头吸顶偏移到查找浮条
+   * @param top 吸顶偏移量（px）
+   */
+  setStickyTop(top: number): void {
+    this.bar.setStickyTop(top);
   }
 
   /** 刷新查找浮层多语言文案 */
@@ -411,6 +473,7 @@ export class GridSearchController<Row> {
 
   /** 销毁查找浮层并中止异步搜索 */
   destroy(): void {
+    this.textHighlighter?.destroy();
     this.bar.destroy();
     this.cancelAsync();
     this.model.clear();
