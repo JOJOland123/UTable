@@ -1,6 +1,6 @@
 import type { LayoutColumn } from "./ColumnModel";
 import type { RowKey, SearchMatch, SearchResult } from "./types";
-import { getValueByPath, isString } from "./utils";
+import { getValueByPath, isArray, isString } from "./utils";
 
 const makeMatchKey = (rowKey: RowKey, colId: string): string => `${String(rowKey)}:${colId}`;
 
@@ -109,7 +109,19 @@ export class SearchModel<Row = Record<string, unknown>> {
             : getValueByPath(row, meta.field)
           : undefined;
         const customVal = meta.searchValue({ value: rawVal, row, rowIndex: dataIndex });
-        if (customVal !== undefined && customVal !== null) {
+        if (isArray(customVal)) {
+          for (let i = 0; i < customVal.length; i++) {
+            const val = customVal[i];
+            if (val === undefined || val === null || val === "") continue;
+            const text = isString(val) ? val : String(val);
+            if (!text) continue;
+            const hay = caseSensitive ? text : text.toLowerCase();
+            if (hay.includes(needle)) {
+              hit = true;
+              break;
+            }
+          }
+        } else if (customVal !== undefined && customVal !== null) {
           const text = isString(customVal) ? customVal : String(customVal);
           if (text) {
             const hay = caseSensitive ? text : text.toLowerCase();

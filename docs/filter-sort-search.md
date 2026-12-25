@@ -82,27 +82,31 @@ grid.on("sort-change", reloadRemote);
 
 开启 `search: true` 后，焦点在表格内部按 `Ctrl+F`（或调用 `openSearch(initialQuery?)`）打开右上角悬浮查找条：
 
-- **后台分段检索不卡输入**：超过 `2,000` 行时自动防抖，超过 `5,000` 行切换为每次 6ms 的时间片后台分段扫描，输入新关键字会立刻取消旧任务，在 50,000 × 500 大表里打字依然流畅。
-- **高亮模式可配置 (`search.highlightMode`)**：支持 `"cell"`（仅高亮单元格）、`"text"`（仅重点标亮命中关键词）与 `"both"`（默认：单元格淡底定位 + 关键词文本重点标亮）。文本高亮基于浏览器原生 CSS Custom Highlight API（`CSS.highlights` + `::highlight(ut-search-match / ut-search-active)`），**不插入 `<mark>` 节点、零破坏 Vue 插槽 VNode**，旧浏览器自动回退单元格高亮；支持通过 `--ut-search-text-match-bg` / `--ut-search-text-active-bg` 等 CSS 变量自定义配色并内置暗黑主题适配。
-- **粘性表头同步吸顶**：开启 `stickyHeader` 向下滚动时，查找浮条随粘性表头同帧吸顶停靠在视口右上角；滚到页面中段再按 `Ctrl+F` 打开也会直接对齐当前表头位置且不触发滚动跳动。
-- **插槽 / 多字段列搜索**：查找引擎在纯数据层扫描（兼容虚拟滚动未挂载行），取值规则如下：
-  1. **`searchValue`**（最高优先级，权威文本）：适合含状态字典翻译、标签拼接的自定义插槽列，不影响单元格渲染、复制、导出，且不参与 `replaceActive` / `replaceAll` 写回（保护底层字段编码不被误改）；返回 `null` 或 `""` 可将该列显式排除出搜索，且不受 60+ 列宽表跳过策略影响。
-  2. **默认取值 + `fields` 联合补充**：未配置 `searchValue` 时，优先匹配 `formatter` / `field`；若同时声明了 `fields: ["pnr", "bigCode", "orderNo"]`，未命中时会继续补充扫描 `fields` 里的其余字段并精准高亮该格，纯多字段插槽无需手写函数。
-- 支持高亮命中格与当前激活命中格、`Enter` / `Shift+Enter` 上下跳转；支持 **单格替换 (`replaceActive`)** 与 **全表批量替换 (`replaceAll`)**，全部纳入 `Ctrl+Z` 原子撤销栈。
+- **大表不卡输入**：超 2,000 行自动防抖，超 5,000 行切后台分段扫描，打字和滚动都流畅。
+- **高亮模式 (`search.highlightMode`)**：支持 `"cell"`（高亮单元格）、`"text"`（只高亮命中文字）和 `"both"`（默认，格子淡底 + 关键词重点标亮）。基于原生 `CSS.highlights`，不改 DOM 结构，直接兼容 Vue 插槽和暗黑模式，旧浏览器自动回退单元格高亮。
+- **随粘性表头吸顶**：开启 `stickyHeader` 向下滚动时，查找条紧跟表头停在右上角，滚到页面中间按 `Ctrl+F` 也不会跳回顶部。
+- **插槽 / 多字段搜索**：数据层直接扫描（未滚到的行也能搜到）：
+  - **纯多字段插槽**：列上配 `fields: ["pnr", "bigCode"]`，不用写函数。
+  - **带中文翻译 / 拼接文案的插槽**：配 `searchValue`，可返回单值或数组（自动忽略 `null` / `undefined` / `""`，保留 `0`，避免跨项误拼）。配了 `searchValue` 后该列只按它的返回值搜索，不影响渲染、复制和替换；返回 `null`、`""` 或 `[]` 可排除该列。
+- **跳转与替换**：`Enter` / `Shift+Enter` 上下跳转，支持 `replaceActive` / `replaceAll` 且接入 `Ctrl+Z` 撤销。
 - 常用 API：`openSearch()`、`closeSearch()`、`find(query, opts)`、`findNext()`、`findPrev()`、`replaceActive(text)`、`replaceAll(text)`。
 
 ```ts
 const columns = [
-  // 场景 1：纯多字段插槽，直接声明 fields 数组
-  { title: "编码", fields: ["pnr", "bigCode"], width: 160 },
-  // 场景 2：插槽内含状态翻译 / 派生文案，使用 searchValue（不影响渲染与复制）
+  // 纯多字段插槽：直接列 fields
+  { field: "pnr", fields: ["pnr", "bigCode"], title: "编码", width: 160 },
+  // 含中文翻译 / 标签拼接：searchValue 直接返回数组
   {
     field: "status",
     title: "订单状态",
-    width: 140,
-    searchValue: ({ row }) => `${statusMap[row.status] ?? ""} ${row.overdueDays > 0 ? `超${row.overdueDays}天` : ""}`,
+    width: 160,
+    searchValue: ({ row }) => [
+      row.pnr,
+      statusMap[row.status],
+      row.overdueDays > 0 ? `超${row.overdueDays}天` : null,
+    ],
   },
-  // 场景 3：操作列或隐藏编码列，返回 null 排除参与搜索
+  // 操作列：返回 null 不参与搜索
   { title: "操作", width: 120, searchValue: () => null },
 ];
 ```

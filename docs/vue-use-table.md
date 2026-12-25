@@ -174,3 +174,34 @@ Vue 层将复选框、单选框、序号、展开行、行拖拽手柄与右侧�
 - **前端切片分页**：配置 `pagination: { mode: "client", pageSize: 20 }` 时自动在过滤排序后切片渲染，`getData()` 与 `getDisplayData()` 保持全量/全量筛选数据不变，且 `show-seq` / `type: "seq"` 自动跨页连续编号。
 - **吸底置底 (`sticky`)**：配置 `pagination: { sticky: true }` 或 `{ sticky: { offsetBottom: 12 } }` 复用底层 `ScrollController` 单次监听与 GPU `translate3d` 上浮，零额外滚动监听，且自动将底部横向滚动条抬升到分页条上方防重叠。
 - **自定义 `#pagination` 插槽**：提供 `<template #pagination="{ currentPage, pageSize, total, pageCount, setPage, setPageSize }">` 时自动隐藏内置分页 UI，并将插槽内容挂载到吸底容器内，直接继承吸底能力。
+
+## 7. 表内查找与插槽搜索
+
+开启 `search: true`（或 `{ highlightMode: "both" | "text" | "cell" }`，默认 `"both"`）后按 `Ctrl+F` 即可表内查找，关键词文字会自动高亮且不破坏 Vue 插槽。
+
+- **纯多字段插槽**：直接配 `fields: ["pnr", "bigCode"]`。
+- **含 Store 字典转中文的插槽**：用 `computed` 把字典转成 `Map`，在 `searchValue` 里返回数组即可（在函数内读 `.value`，异步字典返回后自动生效；空值自动跳过）：
+
+```vue
+<script setup lang="ts">
+import { computed } from "vue";
+import { useTable, type VueColumnDef } from "utable-grid/vue";
+
+const statusMap = computed(
+  () => new Map(dictStore.statusList.map((item) => [item.value, item.label])),
+);
+
+const columns: VueColumnDef<OrderRow>[] = [
+  { field: "pnr", fields: ["pnr", "bigCode"], title: "编码", slots: { default: "pnr" } },
+  {
+    field: "status",
+    title: "状态",
+    slots: { default: "status" },
+    searchValue: ({ row }) => [statusMap.value.get(row.status), row.overdueText],
+  },
+  { title: "操作", slots: { default: "action" }, searchValue: () => null },
+];
+
+const [UTable] = useTable<OrderRow>({ rowKey: "id", columns, search: true });
+</script>
+```

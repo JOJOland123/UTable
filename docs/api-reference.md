@@ -153,7 +153,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `type`            | `"checkbox" \| "radio" \| "expand" \| "drag" \| "seq"`                            | 否   | —         | 内置功能列：多选 / 单选 / 展开 / 行拖拽手柄 / 序号列 |
 | `seqStartIndex`   | `number`                                                                        | 否   | `1`       | 内置序号列起始值（仅 `type: "seq"` 生效，分页场景可传 `(page - 1) * pageSize + 1`） |
 | `field`           | `string`                                                                        | 否   | —         | 取值字段，支持点路径 `'order.buyer.name'`          |
-| `fields`          | `string[]`                                                                      | 否   | —         | 一格多表单关联的字段，用于校验定位与 `errors` 下发 |
+| `fields`          | `string[]`                                                                      | 否   | —         | 一格多表单关联的字段，用于校验定位、`errors` 下发与 `Ctrl+F` 表内多字段查找 |
 | `titleHelp`       | `string`                                                                        | 否   | —         | 表头问号提示                                         |
 | `editIcon`        | `boolean \| string`                                                             | 否   | 继承表格  | 表头可编辑铅笔图标（`true` 使用默认提示，传字符串自定义文案，`false` 排除单列；表格级传 `false` 时强制全表隐藏） |
 | `width`           | `number`                                                                        | 否   | 自动分配   | 列宽（px）；不设置时按剩余空间分配                   |
@@ -172,7 +172,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `tooltipFormatter` | `(params: CellTooltipRenderParams<Row>) => string \| null \| undefined`        | 否   | —         | 列级自定义 Tooltip 纯文本（返回 `null` / 空串可按行抑制） |
 | `tooltipRenderer` | `CustomMountAdapter<CellTooltipRenderParams<Row>>`                              | 否   | —         | 原生专用：列级自定义 Tooltip DOM 挂载适配器（Vue 不暴露） |
 | `formatter`       | `({ value, row, rowIndex }) => string`                                          | 否   | —         | 纯文本格式化                                         |
-| `searchValue`     | `({ value, row, rowIndex }) => string \| number \| null \| undefined`           | 否   | —         | 列级自定义表内查找文本（专用于插槽/自定义列参与 `Ctrl+F` 搜索，优先级高于 `formatter` / `field` / `fields`，返回 `null` 或空串可排除该列） |
+| `searchValue`     | `({ value, row, rowIndex }) => SearchValueResult`（即单值或 `readonly (string \| number \| null \| undefined)[]`） | 否   | —         | 列级自定义表内查找取值（专用于插槽/自定义列参与 `Ctrl+F` 搜索，优先级高于 `formatter` / `field` / `fields`；返回数组时逐项独立短路匹配并自动跳过 `undefined`/`null`/`""`，避免手动拼接大串与跨字段误命中；返回 `null`、`""` 或空数组可排除该列） |
 | `cellRenderer`    | `CustomMountAdapter<CellRenderParams<Row>>`                                     | 否   | —         | 原生专用：单元格自定义 DOM 渲染（Vue 不暴露，请用插槽） |
 | `headerRenderer`  | `CustomMountAdapter<HeaderRenderParams<Row>>`                                   | 否   | —         | 原生专用：表头自定义 DOM 渲染（Vue 不暴露，请用插槽） |
 | `rangeSelection`  | `boolean`                                                                         | 否   | 继承表格   | 列级控制是否允许单元格框选（`false` 时该列始终允许原生划词） |
@@ -351,6 +351,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `enabled` | `boolean` | `true` | 启用 Ctrl+F |
 | `allowReplace` | `boolean` | `true` | 允许替换 |
 | `maxMatches` | `number` | `20000` | 最多命中条数 |
+| `highlightMode` | `"cell" \| "text" \| "both"` | `"both"` | 高亮方式：仅单元格 / 仅关键词文本 / 单元格+关键词同时高亮 |
 
 ### 4.14 FlashConfig 变更闪烁
 

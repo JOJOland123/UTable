@@ -577,6 +577,12 @@ export interface SearchResult {
   truncated: boolean;
 }
 
+/** 列级 searchValue 单项返回值 */
+export type SearchValuePrimitive = string | number | null | undefined;
+
+/** 列级 searchValue 返回值：支持单值或只读数组（数组逐项独立匹配并自动忽略空值，避免跨字段误拼） */
+export type SearchValueResult = SearchValuePrimitive | readonly SearchValuePrimitive[];
+
 /** 单元格数据变更闪烁提示配置 */
 export interface FlashConfig {
   /** 是否启用变更闪烁（默认 true） */
@@ -781,12 +787,12 @@ export interface ColumnDef<Row = Record<string, unknown>> {
   headerRenderer?: CustomMountAdapter<HeaderRenderParams<Row>>;
   /** 纯文本格式化函数 */
   formatter?: (params: { value: unknown; row: Row; rowIndex: number }) => string;
-  /** 列级自定义表内查找取值函数（专用于插槽/自定义渲染列参与 Ctrl+F 搜索，优先级高于 formatter / field / fields，不影响渲染与导出） */
+  /** 列级自定义表内查找取值函数（专用于插槽/自定义渲染列参与 Ctrl+F 搜索，支持返回单值或数组；数组逐项短路匹配并自动忽略空值，优先级高于 formatter / field / fields，不影响渲染与导出） */
   searchValue?: (params: {
     value: unknown;
     row: Row;
     rowIndex: number;
-  }) => string | number | null | undefined;
+  }) => SearchValueResult;
   /** 列级控制是否允许单元格框选（默认继承表格级 rangeSelection；设 false 时该列始终允许原生划词） */
   rangeSelection?: boolean;
   /** 列级覆盖复制取值策略 */

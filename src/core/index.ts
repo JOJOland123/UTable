@@ -108,6 +108,8 @@ export type {
   SearchHighlightMode,
   SearchMatch,
   SearchResult,
+  SearchValuePrimitive,
+  SearchValueResult,
   SelectionConfig,
   SelectionState,
   SortItem,
