@@ -2804,4 +2804,110 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     const root2 = c2.querySelector<HTMLElement>(".ut-root")!;
     expect(root2.classList.contains("ut-scrollbar-always")).toBe(true);
   });
+
+  it("activates .ut-fast-scrolling and narrows overscan during rapid external auto-height scroll, then restores after idle", async () => {
+    const scrollHost = document.createElement("div");
+    scrollHost.style.overflowY = "auto";
+    scrollHost.style.height = "200px";
+    Object.defineProperty(scrollHost, "clientHeight", { configurable: true, value: 200 });
+    Object.defineProperty(scrollHost, "clientTop", { configurable: true, value: 0 });
+    scrollHost.getBoundingClientRect = () =>
+      ({
+        top: 0,
+        bottom: 200,
+        left: 0,
+        right: 640,
+        width: 640,
+        height: 200,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const autoHost = document.createElement("div");
+    scrollHost.appendChild(autoHost);
+    document.body.appendChild(scrollHost);
+
+    const grid = createGrid<Employee>(autoHost, {
+      columns,
+      data: makeRows(80),
+      rowHeight: 40,
+      stickyHeader: { scrollContainer: scrollHost },
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+
+    const rootEl = autoHost.querySelector<HTMLElement>(".ut-root")!;
+    const bodyEl = autoHost.querySelector<HTMLElement>(".ut-body")!;
+    Object.defineProperty(rootEl, "offsetWidth", { configurable: true, value: 640 });
+    Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: 3240 });
+    Object.defineProperty(rootEl, "clientHeight", { configurable: true, value: 3240 });
+    Object.defineProperty(rootEl, "clientTop", { configurable: true, value: 0 });
+    Object.defineProperty(bodyEl, "offsetHeight", { configurable: true, value: 3200 });
+
+    let bodyTop = 40;
+    const mockRects = () => {
+      rootEl.getBoundingClientRect = () =>
+        ({
+          top: bodyTop - 40,
+          bottom: bodyTop + 3200,
+          left: 0,
+          right: 640,
+          width: 640,
+          height: 3240,
+          x: 0,
+          y: bodyTop - 40,
+          toJSON: () => ({}),
+        }) as DOMRect;
+      bodyEl.getBoundingClientRect = () =>
+        ({
+          top: bodyTop,
+          bottom: bodyTop + 3200,
+          left: 0,
+          right: 640,
+          width: 640,
+          height: 3200,
+          x: 0,
+          y: bodyTop,
+          toJSON: () => ({}),
+        }) as DOMRect;
+    };
+
+    mockRects();
+    scrollHost.dispatchEvent(new Event("scroll"));
+    expect(rootEl.classList.contains("ut-fast-scrolling")).toBe(false);
+
+    // 常规慢速滚轮（deltaY = 80 < 200）不误触发 .ut-fast-scrolling
+    bodyTop = -40;
+    mockRects();
+    scrollHost.dispatchEvent(new Event("scroll"));
+    expect(rootEl.classList.contains("ut-fast-scrolling")).toBe(false);
+
+    // 模拟外层滚动条快速拖动跳转 1000px（deltaY >= 200）
+    bodyTop = -1040;
+    mockRects();
+    scrollHost.dispatchEvent(new Event("scroll"));
+    expect(rootEl.classList.contains("ut-fast-scrolling")).toBe(true);
+    // 200px 视口 / 40px 行高 = 5 行 + overscan=1 上下各 1 行 -> 至多 8 行（远少于常规 overscan=5 时的 15 行）
+    const fastRowCount = getVisibleRows(autoHost).length;
+    expect(fastRowCount).toBeLessThanOrEqual(8);
+
+    // 快滚态下切入全屏 -> 立即清理 .ut-fast-scrolling，不残留到固定高度模式
+    grid.toggleMaximize(true);
+    expect(rootEl.classList.contains("ut-fast-scrolling")).toBe(false);
+    grid.toggleMaximize(false);
+
+    // 再次快速跳转并等待 100ms 空闲自动恢复正常态与常规 overscan
+    bodyTop = -1800;
+    mockRects();
+    scrollHost.dispatchEvent(new Event("scroll"));
+    expect(rootEl.classList.contains("ut-fast-scrolling")).toBe(true);
+
+    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(rootEl.classList.contains("ut-fast-scrolling")).toBe(false);
+    expect(getVisibleRows(autoHost).length).toBeGreaterThan(fastRowCount);
+
+    scrollHost.remove();
+  });
 });

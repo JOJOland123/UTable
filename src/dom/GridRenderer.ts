@@ -244,6 +244,7 @@ export function createGrid<Row = Record<string, unknown>>(
   let lastAutoWindowTop = -1;
   let measurePending = false;
   let isFastDragging = false;
+  let externalFastScrollClassActive = false;
   let scrollIdleTimer: number | null = null;
   let suppressAnchorCompensationUntil = 0;
   /** 记录已被用户通过底边手柄手工固定高度的行主键，避免动态 ResizeObserver 覆盖 */
@@ -1387,6 +1388,28 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     onExternalViewportChange: (autoWindow) => {
       pendingAutoScrollDelta = 0;
+      const nextWinTop = autoWindow.inViewport ? Math.round(autoWindow.top) : -1;
+      const deltaY =
+        lastAutoWindowTop >= 0 && nextWinTop >= 0 ? Math.abs(nextWinTop - lastAutoWindowTop) : 0;
+      if (deltaY > 0) {
+        if (deltaY >= 200) {
+          isFastDragging = true;
+          if (!externalFastScrollClassActive) {
+            rootEl.classList.add("ut-fast-scrolling");
+            externalFastScrollClassActive = true;
+          }
+          if (virtualEngine.isDynamicHeight) {
+            suppressAnchorCompensationUntil = performance.now() + 180;
+          }
+        }
+        // 仅在有实质滚动位移（>= 16px）或尚未处于快滚态时续期，避免平滑滚动尾段 1~5px 无限延迟恢复
+        if (!externalFastScrollClassActive || deltaY >= 16) {
+          if (scrollIdleTimer !== null) {
+            window.clearTimeout(scrollIdleTimer);
+          }
+          scrollIdleTimer = window.setTimeout(handleScrollIdle, 100);
+        }
+      }
       externalAutoWindow = autoWindow;
       try {
         renderSync();
@@ -1531,10 +1554,19 @@ export function createGrid<Row = Record<string, unknown>>(
     const autoHeightMode = isAutoHeightMode();
     const totalVirtualHeight = virtualEngine.getVirtualHeight();
     const renderCount = getRenderCount();
+    const targetBodyH = autoHeightMode && renderCount > 0 ? Math.max(1, Math.round(totalVirtualHeight)) : 0;
+    // 读写分离：仅在已有高度且非缩小时提前读取外层视口窗口（首帧与高度骤减需先写高度防误裁切/闪白）
+    const canReadAutoWindowBeforeResize =
+      autoHeightMode &&
+      externalAutoWindow === null &&
+      lastAutoBodyHeight > 0 &&
+      targetBodyH >= lastAutoBodyHeight;
+    let autoWindow: AutoViewportWindow | null = canReadAutoWindowBeforeResize
+      ? scrollController.getAutoViewportWindow(totalVirtualHeight)
+      : externalAutoWindow;
     const scrollDelta = pendingAutoScrollDelta;
     pendingAutoScrollDelta = 0;
     if (autoHeightMode && renderCount > 0) {
-      const targetBodyH = Math.max(1, Math.round(totalVirtualHeight));
       const targetBodyPx = `${targetBodyH}px`;
       let deltaH = 0;
       if (lastAutoBodyHeightPx !== targetBodyPx) {
@@ -1555,6 +1587,9 @@ export function createGrid<Row = Record<string, unknown>>(
       scrollController.scheduleSync();
     } else if (scrollDelta !== 0) {
       scrollController.adjustBottomInsetsBy(-scrollDelta);
+    }
+    if (autoHeightMode && autoWindow === null) {
+      autoWindow = scrollController.getAutoViewportWindow(totalVirtualHeight);
     }
 
     const bodyViewportHeight = getBodyViewportHeight();
@@ -1579,12 +1614,9 @@ export function createGrid<Row = Record<string, unknown>>(
       virtualEngine.getVirtualHeight() / Math.max(1, getRenderCount()),
     );
     const overscan =
-      isYDragging() && !options.spanMethod
+      (isYDragging() || isFastDragging) && !options.spanMethod
         ? 1
         : Math.max(2, Math.min(autoHeightMode ? 5 : 4, Math.ceil(220 / avgRowHeight)));
-    const autoWindow = autoHeightMode
-      ? (externalAutoWindow ?? scrollController.getAutoViewportWindow(totalVirtualHeight))
-      : null;
     const yRange =
       autoWindow && !autoWindow.inViewport
         ? {
@@ -1992,12 +2024,28 @@ export function createGrid<Row = Record<string, unknown>>(
     scrollInteraction?.stopInertia();
   };
 
+  const resetFastScrollState = (): void => {
+    if (scrollIdleTimer !== null) {
+      window.clearTimeout(scrollIdleTimer);
+      scrollIdleTimer = null;
+    }
+    isFastDragging = false;
+    if (externalFastScrollClassActive) {
+      rootEl.classList.remove("ut-fast-scrolling");
+      externalFastScrollClassActive = false;
+    }
+  };
+
   const handleScrollIdle = (): void => {
     scrollIdleTimer = null;
     if (destroyed) return;
     const wasFastDragging = isFastDragging;
     isFastDragging = false;
-    if (wasFastDragging && virtualEngine.isDynamicHeight) {
+    if (externalFastScrollClassActive) {
+      rootEl.classList.remove("ut-fast-scrolling");
+      externalFastScrollClassActive = false;
+    }
+    if (wasFastDragging) {
       forceRender = true;
       scheduleRender();
     }
@@ -2516,6 +2564,7 @@ export function createGrid<Row = Record<string, unknown>>(
         lastAutoBodyHeight = 0;
       }
       pendingAutoScrollDelta = 0;
+      resetFastScrollState();
       cachedBodyHeight = 0;
       viewportHeight = 0;
     }
@@ -2843,6 +2892,7 @@ export function createGrid<Row = Record<string, unknown>>(
           lastAutoBodyHeight = 0;
         }
         pendingAutoScrollDelta = 0;
+        resetFastScrollState();
         cachedBodyHeight = 0;
         viewportHeight = 0;
       } else {
@@ -3352,10 +3402,7 @@ export function createGrid<Row = Record<string, unknown>>(
       stopTouchInertia();
       rangeController.destroy();
       keyboardController.destroy();
-      if (scrollIdleTimer !== null) {
-        window.clearTimeout(scrollIdleTimer);
-        scrollIdleTimer = null;
-      }
+      resetFastScrollState();
       clipboardController.destroy();
       cellFlashController.destroy();
       emit("destroy");

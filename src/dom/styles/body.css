@@ -25,7 +25,7 @@
   background-color: var(--ut-row-stripe-bg);
 }
 
-.ut-root.ut-hover-row .ut-row:hover {
+.ut-root.ut-hover-row:not(.ut-fast-scrolling) .ut-row:hover {
   background-color: var(--ut-row-hover-bg);
 }
 
@@ -34,8 +34,8 @@
   background-color: var(--ut-row-selected-bg);
 }
 
-.ut-root.ut-hover-row .ut-row.is-selected:hover,
-.ut-root.ut-hover-row .ut-row.is-radio-selected:hover {
+.ut-root.ut-hover-row:not(.ut-fast-scrolling) .ut-row.is-selected:hover,
+.ut-root.ut-hover-row:not(.ut-fast-scrolling) .ut-row.is-radio-selected:hover {
   background-color: var(--ut-row-selected-hover-bg);
 }
 
