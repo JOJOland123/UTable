@@ -2,6 +2,11 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.8.2 (2026-12-25)
+
+### 新特性
+- **table**: 前置功能列默认宽度调整为 40px/48px、默认左固定、优化序号列内边距并清空 radio 默认表头
+
 ## v0.8.1 (2026-12-25)
 
 ### 新特性
