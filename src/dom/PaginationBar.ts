@@ -150,6 +150,9 @@ export class PaginationBar {
     menu.setAttribute("role", "listbox");
     const theme = this.rootEl.dataset.theme;
     if (theme) menu.dataset.theme = theme;
+    if (this.rootEl.dataset.themeLocked === "1") {
+      menu.dataset.themeLocked = "1";
+    }
 
     for (let i = 0; i < sizesList.length; i++) {
       const sizeVal = sizesList[i]!;

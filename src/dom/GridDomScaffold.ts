@@ -59,6 +59,9 @@ export function createGridDomScaffold<Row>(
   rootEl.className = buildRootClassName(options, false, density);
   rootEl.dataset.utGridId = gridId;
   rootEl.dataset.theme = theme;
+  if (options.theme !== undefined) {
+    rootEl.dataset.themeLocked = "1";
+  }
   rootEl.setAttribute("role", "grid");
   rootEl.tabIndex = -1;
   applyContainerSize(rootEl, getEffectiveHeight(options.height, options.stickyHeader));

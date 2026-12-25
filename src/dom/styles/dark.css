@@ -2,7 +2,8 @@
  * 9. 暗黑主题 (Dark Mode: data-theme="dark")
  * ============================================================================ */
 
-.ut-root[data-theme="dark"] {
+.ut-root[data-theme="dark"],
+:where(html.dark .ut-root:not([data-theme-locked="1"])) {
   color-scheme: dark;
   --ut-bg: #11161d;
   --ut-header-bg: #171e27;
@@ -26,6 +27,7 @@
   --ut-primary-hover: #0ea5e9;
   --ut-primary-soft: rgba(56, 189, 248, 0.16);
   --ut-surface-elevated: #171e27;
+  --ut-loading-bg: rgba(17, 22, 29, 0.72);
   --ut-input-bg: #0f141b;
   --ut-control-bg: #1e2733;
   --ut-control-hover-bg: #263140;
@@ -35,7 +37,8 @@
 }
 
 @supports (color: color-mix(in oklab, white, black)) {
-  .ut-root[data-theme="dark"] {
+  .ut-root[data-theme="dark"],
+  :where(html.dark .ut-root:not([data-theme-locked="1"])) {
     --ut-row-hover-bg: color-mix(in oklab, var(--ut-primary-color) 10%, var(--ut-bg));
     --ut-row-selected-bg: color-mix(in oklab, var(--ut-primary-color) 18%, var(--ut-bg));
     --ut-row-selected-hover-bg: color-mix(in oklab, var(--ut-primary-color) 24%, var(--ut-bg));
@@ -195,22 +198,27 @@
 }
 
 .ut-root[data-theme="dark"] .ut-scrollbar-thumb,
-.ut-root[data-theme="dark"] .ut-scrollbar--x.is-sticky .ut-scrollbar-thumb {
+.ut-root[data-theme="dark"] .ut-scrollbar--x.is-sticky .ut-scrollbar-thumb,
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) .ut-scrollbar-thumb,
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) .ut-scrollbar--x.is-sticky .ut-scrollbar-thumb {
   background-color: rgba(148, 163, 184, 0.42);
   box-shadow: none;
 }
 
-.ut-root[data-theme="dark"] .ut-scrollbar:hover .ut-scrollbar-thumb {
+.ut-root[data-theme="dark"] .ut-scrollbar:hover .ut-scrollbar-thumb,
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) .ut-scrollbar:hover .ut-scrollbar-thumb {
   background-color: rgba(148, 163, 184, 0.7);
   box-shadow: none;
 }
 
-.ut-root[data-theme="dark"] .ut-scrollbar.is-dragging .ut-scrollbar-thumb {
+.ut-root[data-theme="dark"] .ut-scrollbar.is-dragging .ut-scrollbar-thumb,
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) .ut-scrollbar.is-dragging .ut-scrollbar-thumb {
   background-color: rgba(56, 189, 248, 0.85);
   box-shadow: 0 1px 4px rgba(56, 189, 248, 0.35);
 }
 
-.ut-root[data-theme="dark"] .ut-scrollbar--x.is-sticky {
+.ut-root[data-theme="dark"] .ut-scrollbar--x.is-sticky,
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) .ut-scrollbar--x.is-sticky {
   background-color: rgba(21, 27, 35, 0.96);
   border-top-color: rgba(148, 163, 184, 0.24);
   box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.4);
@@ -262,32 +270,43 @@
 }
 
 
-.ut-root[data-theme="dark"] .ut-pagination-wrap.is-sticky {
+.ut-root[data-theme="dark"] .ut-loading-box,
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) .ut-loading-box {
+  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.5);
+}
+
+.ut-root[data-theme="dark"] .ut-pagination-wrap.is-sticky,
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) .ut-pagination-wrap.is-sticky {
   box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.45);
 }
 
-.ut-root[data-theme="dark"] .ut-pagination-btn {
+.ut-root[data-theme="dark"] .ut-pagination-btn,
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) .ut-pagination-btn {
   background-color: rgba(148, 163, 184, 0.14);
   color: #cbd5e1;
 }
 
-.ut-root[data-theme="dark"] .ut-pagination-btn:hover:not(:disabled):not(.is-active) {
+.ut-root[data-theme="dark"] .ut-pagination-btn:hover:not(:disabled):not(.is-active),
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) .ut-pagination-btn:hover:not(:disabled):not(.is-active) {
   background-color: rgba(148, 163, 184, 0.22);
   color: var(--ut-primary-color, #38bdf8);
 }
 
-.ut-root[data-theme="dark"] .ut-pagination-btn.is-active {
+.ut-root[data-theme="dark"] .ut-pagination-btn.is-active,
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) .ut-pagination-btn.is-active {
   border-color: #0284c7;
   background-color: #0284c7;
   color: #ffffff;
 }
 
-.ut-root[data-theme="dark"] .ut-pagination-btn:disabled {
+.ut-root[data-theme="dark"] .ut-pagination-btn:disabled,
+:where(html.dark) .ut-root:not([data-theme-locked="1"]) .ut-pagination-btn:disabled {
   background-color: rgba(148, 163, 184, 0.06);
   color: #64748b;
 }
 
-.ut-pagination-size-menu[data-theme="dark"] {
+.ut-pagination-size-menu[data-theme="dark"],
+:where(html.dark) .ut-pagination-size-menu:not([data-theme-locked="1"]) {
   background-color: #1e2733;
   border-color: rgba(148, 163, 184, 0.24);
   box-shadow:
@@ -295,18 +314,22 @@
     0 2px 6px rgba(0, 0, 0, 0.32);
 }
 
-.ut-pagination-size-menu[data-theme="dark"] .ut-pagination-size-option {
+.ut-pagination-size-menu[data-theme="dark"] .ut-pagination-size-option,
+:where(html.dark) .ut-pagination-size-menu:not([data-theme-locked="1"]) .ut-pagination-size-option {
   color: #e2e8f0;
 }
 
-.ut-pagination-size-menu[data-theme="dark"] .ut-pagination-size-option:hover {
+.ut-pagination-size-menu[data-theme="dark"] .ut-pagination-size-option:hover,
+:where(html.dark) .ut-pagination-size-menu:not([data-theme-locked="1"]) .ut-pagination-size-option:hover {
   background-color: rgba(148, 163, 184, 0.12);
 }
 
-.ut-pagination-size-menu[data-theme="dark"] .ut-pagination-size-option.is-selected {
+.ut-pagination-size-menu[data-theme="dark"] .ut-pagination-size-option.is-selected,
+:where(html.dark) .ut-pagination-size-menu:not([data-theme-locked="1"]) .ut-pagination-size-option.is-selected {
   color: var(--ut-primary-color, #38bdf8);
 }
 
-.ut-pagination-size-menu[data-theme="dark"] .ut-pagination-size-check-wrap {
+.ut-pagination-size-menu[data-theme="dark"] .ut-pagination-size-check-wrap,
+:where(html.dark) .ut-pagination-size-menu:not([data-theme-locked="1"]) .ut-pagination-size-check-wrap {
   color: var(--ut-primary-color, #38bdf8);
 }

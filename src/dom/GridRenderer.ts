@@ -3163,6 +3163,7 @@ export function createGrid<Row = Record<string, unknown>>(
       return computeStatusBarSummary();
     },
     setTheme(theme: GridTheme): void {
+      rootEl.dataset.themeLocked = "1";
       if (currentTheme === theme) return;
       currentTheme = theme;
       rootEl.dataset.theme = theme;
