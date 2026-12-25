@@ -2,6 +2,17 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.8.0 (2026-12-25)
+
+### 新特性
+- **search**: 支持列级 searchValue、可配置关键词文本高亮及查找浮条随粘性表头吸顶
+
+### 性能优化
+- **dom**: 优化普通滚轮动态行测高时机并将吸底分页升级为原生 position:sticky
+
+### 问题修复
+- 滚轮停滚自动复检溢出 Tooltip 并优化上下择优与极矮视口边界
+
 ## v0.7.7 (2026-12-25)
 
 ### 问题修复
