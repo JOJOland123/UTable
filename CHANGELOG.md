@@ -2,6 +2,11 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.7.7 (2026-12-25)
+
+### 问题修复
+- 锁定表头最小高度防横滚塌陷并优化吸底分页同帧同步与布局隔离
+
 ## v0.7.6 (2026-12-25)
 
 ### 新特性
