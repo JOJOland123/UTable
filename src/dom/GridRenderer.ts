@@ -1677,7 +1677,7 @@ export function createGrid<Row = Record<string, unknown>>(
         focusExpandController.onScroll();
         filterPopoverController.close();
         errorTooltipController.hide();
-        cellTooltipController.hide();
+        cellTooltipController.onScroll();
       }
       syncStickyGroupBar(yRange.anchorRowIndex);
       if (rangeChanged) {
@@ -1704,7 +1704,12 @@ export function createGrid<Row = Record<string, unknown>>(
     }
 
     const scrollLeftChanged = scrollLeft !== lastRenderedScrollLeft;
-    if (scrollTopChanged || scrollLeftChanged || dataChanged || filterChanged) {
+    if (scrollTopChanged || scrollLeftChanged) {
+      focusExpandController.onScroll();
+      filterPopoverController.close();
+      errorTooltipController.hide();
+      cellTooltipController.onScroll();
+    } else if (dataChanged || filterChanged) {
       focusExpandController.onScroll();
       filterPopoverController.close();
       errorTooltipController.hide();

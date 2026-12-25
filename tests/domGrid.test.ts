@@ -3059,4 +3059,197 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
       globalThis.ResizeObserver = OriginalResizeObserver;
     }
   });
+
+  it("rechecks element under stationary cursor after wheel scroll and shows overflow tooltip without moving mouse out and back in", async () => {
+    const container = createContainer();
+    const longRows = makeRows(40).map((r) => ({
+      ...r,
+      dept: `超长溢出文本_第${r.id}行_用于验证滚轮滑动后停留在溢出单元格上方自动展示气泡`,
+    }));
+    const grid = createGrid<Employee>(container, {
+      columns,
+      data: longRows,
+      rowHeight: 40,
+      height: 200,
+      showOverflow: "tooltip",
+      tooltip: { showDelay: 40 },
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+
+    const rootEl = container.querySelector<HTMLElement>(".ut-root")!;
+    // 模拟鼠标在表格内滚动滚轮（记录指针坐标，随后不再触发 pointerover）
+    const wheelEvt = new WheelEvent("wheel", { deltaY: 200, bubbles: true });
+    Object.defineProperty(wheelEvt, "clientX", { value: 120 });
+    Object.defineProperty(wheelEvt, "clientY", { value: 100 });
+    rootEl.dispatchEvent(wheelEvt);
+    grid.setScrollPosition({ scrollTop: 200 });
+
+    // 滚轮停下后模拟当前指针下方落在一个文本溢出的可见单元格上
+    const targetCell = getVisibleRows(container)[0]!.querySelector<HTMLElement>(
+      '.ut-cell[data-col-id="dept"]',
+    )!;
+    expect(targetCell).toBeTruthy();
+    Object.defineProperty(targetCell, "clientWidth", { configurable: true, value: 80 });
+    Object.defineProperty(targetCell, "scrollWidth", { configurable: true, value: 260 });
+
+    const origElementFromPoint = document.elementFromPoint;
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      writable: true,
+      value: (x: number, y: number) => (x === 120 && y === 100 ? targetCell : null),
+    });
+
+    try {
+      await new Promise((r) => setTimeout(r, 180));
+      const tip = document.querySelector<HTMLElement>(".ut-cell-tooltip");
+      expect(tip).toBeTruthy();
+      expect(tip!.hidden).toBe(false);
+      expect(tip!.textContent).toContain("超长溢出文本_");
+    } finally {
+      Object.defineProperty(document, "elementFromPoint", {
+        configurable: true,
+        writable: true,
+        value: origElementFromPoint,
+      });
+    }
+  });
+
+  it("cancels post-wheel tooltip recheck when pointer leaves rootEl before recheck delay elapses", async () => {
+    const container = createContainer();
+    const longRows = makeRows(40).map((r) => ({
+      ...r,
+      dept: `超长溢出文本_第${r.id}行_用于验证指针移出表格后取消滚轮复检`,
+    }));
+    const grid = createGrid<Employee>(container, {
+      columns,
+      data: longRows,
+      rowHeight: 40,
+      height: 200,
+      showOverflow: "tooltip",
+      tooltip: { showDelay: 40 },
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+
+    const rootEl = container.querySelector<HTMLElement>(".ut-root")!;
+    const wheelEvt = new WheelEvent("wheel", { deltaY: 200, bubbles: true });
+    Object.defineProperty(wheelEvt, "clientX", { value: 120 });
+    Object.defineProperty(wheelEvt, "clientY", { value: 100 });
+    rootEl.dispatchEvent(wheelEvt);
+    grid.setScrollPosition({ scrollTop: 200 });
+
+    const targetCell = getVisibleRows(container)[0]!.querySelector<HTMLElement>(
+      '.ut-cell[data-col-id="dept"]',
+    )!;
+    expect(targetCell).toBeTruthy();
+    Object.defineProperty(targetCell, "clientWidth", { configurable: true, value: 80 });
+    Object.defineProperty(targetCell, "scrollWidth", { configurable: true, value: 260 });
+
+    const origElementFromPoint = document.elementFromPoint;
+    const elementFromPointSpy = vi.fn((x: number, y: number) =>
+      x === 120 && y === 100 ? targetCell : null,
+    );
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      writable: true,
+      value: elementFromPointSpy,
+    });
+
+    try {
+      // 在复检延迟（120ms）到达前鼠标移出表格根节点 -> 取消待执行的复检定时器
+      await new Promise((r) => setTimeout(r, 30));
+      rootEl.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false }));
+
+      await new Promise((r) => setTimeout(r, 160));
+      expect(elementFromPointSpy).not.toHaveBeenCalled();
+      const tip = document.querySelector<HTMLElement>(".ut-cell-tooltip");
+      expect(!tip || tip.hidden).toBe(true);
+    } finally {
+      Object.defineProperty(document, "elementFromPoint", {
+        configurable: true,
+        writable: true,
+        value: origElementFromPoint,
+      });
+    }
+  });
+
+  it("flips tooltip placement to bottom when top space is insufficient and clamps top >= 8px in ultra-short viewports", () => {
+    const container = createContainer();
+    const grid = createGrid<Employee>(container, {
+      columns,
+      data: makeRows(3),
+      rowHeight: 40,
+      showOverflow: "tooltip",
+      tooltip: { showDelay: 0, enterable: false },
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+
+    const cell = container.querySelector<HTMLElement>(
+      '.ut-row[data-row-index="0"] .ut-cell[data-col-id="dept"]',
+    )!;
+    Object.defineProperty(cell, "clientWidth", { configurable: true, value: 60 });
+    Object.defineProperty(cell, "scrollWidth", { configurable: true, value: 240 });
+
+    const origInnerHeight = window.innerHeight;
+    const origInnerWidth = window.innerWidth;
+
+    const setViewport = (width: number, height: number): void => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: height });
+    };
+
+    try {
+      setViewport(1024, 600);
+      // 首次触发挂载单例 Tooltip DOM
+      cell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      const tip = document.body.querySelector<HTMLElement>(".ut-cell-tooltip")!;
+      expect(tip).toBeTruthy();
+
+      const reopenTooltip = (): void => {
+        cell.dispatchEvent(
+          new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }),
+        );
+        cell.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      };
+
+      // 1. 上方空间充足 -> 默认保持在上方（data-placement="top"）
+      cell.getBoundingClientRect = () => new DOMRect(100, 200, 120, 40);
+      tip.getBoundingClientRect = () => new DOMRect(0, 0, 160, 60);
+      reopenTooltip();
+      expect(tip.hidden).toBe(false);
+      expect(tip.dataset.placement).toBe("top");
+      expect(parseFloat(tip.style.top)).toBe(136);
+
+      // 2. 上方空间不足且下方空间充足 -> 自动翻到下方（data-placement="bottom"）
+      cell.getBoundingClientRect = () => new DOMRect(100, 20, 120, 40);
+      tip.getBoundingClientRect = () => new DOMRect(0, 0, 160, 80);
+      reopenTooltip();
+      expect(tip.hidden).toBe(false);
+      expect(tip.dataset.placement).toBe("bottom");
+      expect(parseFloat(tip.style.top)).toBe(64);
+
+      // 3. 极矮视口（下方空间相对更大，但 tip 高度超过整个视口）-> 翻到下方且 top 夹紧至 8px，绝不为负
+      setViewport(1024, 100);
+      cell.getBoundingClientRect = () => new DOMRect(100, 10, 120, 30);
+      tip.getBoundingClientRect = () => new DOMRect(0, 0, 160, 120);
+      reopenTooltip();
+      expect(tip.hidden).toBe(false);
+      expect(tip.dataset.placement).toBe("bottom");
+      expect(parseFloat(tip.style.top)).toBe(8);
+
+      // 4. 极矮视口（上方空间相对更大，但仍放不下完整 tip）-> 留在上方且 top 夹紧至 8px，绝不为负
+      setViewport(1024, 100);
+      cell.getBoundingClientRect = () => new DOMRect(100, 60, 120, 30);
+      tip.getBoundingClientRect = () => new DOMRect(0, 0, 160, 120);
+      reopenTooltip();
+      expect(tip.hidden).toBe(false);
+      expect(tip.dataset.placement).toBe("top");
+      expect(parseFloat(tip.style.top)).toBe(8);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: origInnerWidth });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: origInnerHeight });
+    }
+  });
 });

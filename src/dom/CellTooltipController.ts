@@ -78,12 +78,17 @@ export class CellTooltipController<Row = Record<string, unknown>> {
   private docListenersBound = false;
   private showTimer: number | null = null;
   private hideTimer: number | null = null;
+  private recheckTimer: number | null = null;
+  private lastPointerX: number | null = null;
+  private lastPointerY: number | null = null;
   private destroyed = false;
 
   constructor(options: CellTooltipControllerOptions<Row>) {
     this.opts = options;
     this.opts.rootEl.addEventListener("pointerover", this.handlePointerOver);
     this.opts.rootEl.addEventListener("pointerout", this.handlePointerOut);
+    this.opts.rootEl.addEventListener("pointerleave", this.handleRootPointerLeave);
+    this.opts.rootEl.addEventListener("wheel", this.handleWheel, { passive: true });
     this.opts.rootEl.addEventListener("focusin", this.handleFocusIn);
   }
 
@@ -413,11 +418,20 @@ export class CellTooltipController<Row = Record<string, unknown>> {
     const pad = 8;
     const gap = 4;
 
+    const spaceAbove = anchorRect.top - pad - gap;
+    const spaceBelow = window.innerHeight - anchorRect.bottom - pad - gap;
     let placement: "top" | "bottom" = "top";
     let top = anchorRect.top - tipRect.height - gap;
     if (top < pad) {
-      placement = "bottom";
-      top = Math.min(anchorRect.bottom + gap, window.innerHeight - tipRect.height - pad);
+      if (spaceBelow >= tipRect.height || spaceBelow >= spaceAbove) {
+        placement = "bottom";
+        top = Math.max(
+          pad,
+          Math.min(anchorRect.bottom + gap, window.innerHeight - tipRect.height - pad),
+        );
+      } else {
+        top = pad;
+      }
     }
 
     const left = Math.max(
@@ -553,7 +567,26 @@ export class CellTooltipController<Row = Record<string, unknown>> {
     this.hide();
   };
 
-  private readonly handlePointerOver = (event: PointerEvent): void => {
+  private clearRecheckTimer(): void {
+    if (this.recheckTimer !== null) {
+      window.clearTimeout(this.recheckTimer);
+      this.recheckTimer = null;
+    }
+  }
+
+  private readonly handleRootPointerLeave = (): void => {
+    this.lastPointerX = null;
+    this.lastPointerY = null;
+    this.clearRecheckTimer();
+  };
+
+  private readonly handleWheel = (event: WheelEvent): void => {
+    if (this.destroyed) return;
+    this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
+  };
+
+  private evaluatePointerTarget(rawTarget: EventTarget | null, immediate = false): void {
     if (this.destroyed) return;
     const settings = this.getSettings();
     if (!settings.enabled) {
@@ -561,7 +594,7 @@ export class CellTooltipController<Row = Record<string, unknown>> {
       return;
     }
 
-    const candidate = this.getCandidateAnchor(event.target);
+    const candidate = this.getCandidateAnchor(rawTarget);
     if (!candidate) {
       this.clearShowTimer();
       this.pendingAnchor = null;
@@ -577,7 +610,7 @@ export class CellTooltipController<Row = Record<string, unknown>> {
 
     if (candidate.anchor === this.activeAnchor && this.tooltipEl && !this.tooltipEl.hidden) {
       this.clearHideTimer();
-      if (settings.showDelay <= 0) {
+      if (settings.showDelay <= 0 || immediate) {
         const matched = this.matchTooltipTarget(candidate.targetEl, settings);
         if (!matched) this.hide();
       }
@@ -591,7 +624,7 @@ export class CellTooltipController<Row = Record<string, unknown>> {
     this.clearShowTimer();
     this.pendingAnchor = candidate.anchor;
 
-    if (settings.showDelay <= 0) {
+    if (settings.showDelay <= 0 || immediate) {
       const matched = this.matchTooltipTarget(candidate.targetEl, settings);
       if (!matched) {
         this.pendingAnchor = null;
@@ -633,6 +666,14 @@ export class CellTooltipController<Row = Record<string, unknown>> {
       this.activeAnchor = matched.anchor;
       this.renderTarget(matched, latestSettings);
     }, settings.showDelay);
+  }
+
+  private readonly handlePointerOver = (event: PointerEvent): void => {
+    if (this.destroyed) return;
+    this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
+    this.clearRecheckTimer();
+    this.evaluatePointerTarget(event.target, false);
   };
 
   private readonly handlePointerOut = (event: PointerEvent): void => {
@@ -662,10 +703,29 @@ export class CellTooltipController<Row = Record<string, unknown>> {
     }
   };
 
+  /** 滚屏时立即隐藏旧气泡，并在滚屏停止后自动复检当前指针下方的新单元格（解决滚轮滑到溢出项不触发 pointerover 问题） */
+  onScroll(): void {
+    this.hide();
+    if (this.destroyed || this.lastPointerX === null || this.lastPointerY === null) return;
+    const settings = this.getSettings();
+    if (!settings.enabled) return;
+    const delay = Math.max(120, settings.showDelay);
+    this.recheckTimer = window.setTimeout(() => {
+      this.recheckTimer = null;
+      if (this.destroyed || this.lastPointerX === null || this.lastPointerY === null) return;
+      if (typeof document.elementFromPoint !== "function") return;
+      const elUnderPointer = document.elementFromPoint(this.lastPointerX, this.lastPointerY);
+      if (elUnderPointer && this.opts.rootEl.contains(elUnderPointer)) {
+        this.evaluatePointerTarget(elUnderPointer, true);
+      }
+    }, delay);
+  }
+
   /** 主动隐藏气泡（滚屏/展开/数据变更时调用） */
   hide(): void {
     this.clearShowTimer();
     this.clearHideTimer();
+    this.clearRecheckTimer();
     this.pointerInTooltip = false;
     this.pendingAnchor = null;
     this.activeAnchor = null;
@@ -684,8 +744,12 @@ export class CellTooltipController<Row = Record<string, unknown>> {
     if (this.destroyed) return;
     this.destroyed = true;
     this.hide();
+    this.lastPointerX = null;
+    this.lastPointerY = null;
     this.opts.rootEl.removeEventListener("pointerover", this.handlePointerOver);
     this.opts.rootEl.removeEventListener("pointerout", this.handlePointerOut);
+    this.opts.rootEl.removeEventListener("pointerleave", this.handleRootPointerLeave);
+    this.opts.rootEl.removeEventListener("wheel", this.handleWheel);
     this.opts.rootEl.removeEventListener("focusin", this.handleFocusIn);
     if (this.tooltipEl) {
       this.tooltipEl.removeEventListener("pointerenter", this.handleTooltipPointerEnter);
