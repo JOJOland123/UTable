@@ -149,7 +149,8 @@
   pointer-events: none;
 }
 
-.ut-root:hover .ut-scrollbar,
+.ut-root.ut-scrollbar-always > .ut-scrollbar,
+.ut-root:hover > .ut-scrollbar,
 .ut-scrollbar.is-active,
 .ut-scrollbar.is-dragging {
   opacity: 1;

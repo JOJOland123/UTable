@@ -755,6 +755,12 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.grid?.setScrollbarXPosition(pos);
   }
 
+  /** 动态切换是否默认常驻显示滚动条 */
+  setAlwaysShowScrollbar(always: boolean): void {
+    this.setState({ alwaysShowScrollbar: always });
+    this.grid?.setAlwaysShowScrollbar(always);
+  }
+
   /** 动态设置多级分组聚合配置 */
   setGrouping(config: GroupConfig<Row> | null): void {
     this.setState({ grouping: config ?? undefined });

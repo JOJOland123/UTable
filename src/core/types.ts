@@ -1138,6 +1138,8 @@ export interface GridOptions<Row = Record<string, unknown>> {
   stickyHeader?: boolean | StickyHeaderConfig;
   /** 横向滚动条挂载位置（默认 bottom，支持切至 top） */
   scrollbarXPosition?: "bottom" | "top";
+  /** 是否常驻显示滚动条（默认 false，仅在悬停或滚动期间显现；设为 true 时有溢出即常驻显示） */
+  alwaysShowScrollbar?: boolean;
   /** 全局默认行高模式 */
   rowHeight?: RowHeightMode<Row>;
   /** 是否允许鼠标拖拽单行底部边缘实时调整行高 */
@@ -1389,6 +1391,8 @@ export interface GridInstance<Row = Record<string, unknown>> {
   setPinnedBottomRows(rows: Row[]): void;
   /** 动态切换横向滚动条挂载位置（底部或紧贴表头上方） */
   setScrollbarXPosition(pos: "bottom" | "top"): void;
+  /** 动态切换是否默认常驻显示滚动条 */
+  setAlwaysShowScrollbar(always: boolean): void;
   /**
    * 编程式调整同区列展示顺序。
    * @param sourceColId 被移动列 ID

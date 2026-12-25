@@ -204,6 +204,7 @@ export function createGrid<Row = Record<string, unknown>>(
   let cachedBodyHeight = 0;
   let lastAnchorRowIndex = 0;
   let scrollbarXPosition: "bottom" | "top" = options.scrollbarXPosition ?? "bottom";
+  let alwaysShowScrollbar = Boolean(options.alwaysShowScrollbar);
   let activeStickyGroupKey: RowKey | null = null;
   let lastStickyGroupKey: RowKey | null = null;
 
@@ -1000,6 +1001,7 @@ export function createGrid<Row = Record<string, unknown>>(
     setPinnedTopRows: (r) => instance.setPinnedTopRows(r),
     setPinnedBottomRows: (r) => instance.setPinnedBottomRows(r),
     setScrollbarXPosition: (pos) => instance.setScrollbarXPosition(pos),
+    setAlwaysShowScrollbar: (always) => instance.setAlwaysShowScrollbar(always),
     reorderColumn: (s, t, p) => instance.reorderColumn(s, t, p),
     setGrouping: (cfg) => instance.setGrouping(cfg),
     toggleGroup: (k, e) => instance.toggleGroup(k, e),
@@ -2744,6 +2746,11 @@ export function createGrid<Row = Record<string, unknown>>(
       scrollbarXPosition = pos;
       scrollController.syncSticky();
       syncScrollbars(getBodyViewportHeight(), columnModel.totalWidth);
+    },
+    setAlwaysShowScrollbar(always: boolean): void {
+      if (alwaysShowScrollbar === always) return;
+      alwaysShowScrollbar = always;
+      rootEl.classList.toggle("ut-scrollbar-always", always);
     },
     reorderColumn(sourceColId: string, targetColId: string, position: "before" | "after"): void {
       if (!columnModel.reorderColumn(sourceColId, targetColId, position)) return;

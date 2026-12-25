@@ -1126,4 +1126,51 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     expect(wrapperEl.style.height).toBe("100%");
     expect(vueHostEl.style.height).toBe("100%");
   });
+
+  it("defaults alwaysShowScrollbar to false and syncs reactive prop & tableApi", async () => {
+    const alwaysProp = ref<boolean | undefined>(undefined);
+    const [TableComp, tableApi] = useTable<{ id: number; name: string }>({
+      rowKey: "id",
+      columns: [
+        { field: "id", title: "ID", width: 80 },
+        { field: "name", title: "姓名", width: 120 },
+      ],
+      data: [{ id: 1, name: "张三" }],
+    });
+
+    const { host } = mountVue(() =>
+      createApp({
+        render: () =>
+          h(TableComp, {
+            alwaysShowScrollbar: alwaysProp.value,
+          }),
+      }),
+    );
+    await nextTick();
+    await nextTick();
+
+    const rootEl = host.querySelector<HTMLElement>(".ut-root")!;
+    // 默认不常驻显示滚动条
+    expect(rootEl.classList.contains("ut-scrollbar-always")).toBe(false);
+
+    // 响应式 prop 切换 true -> false
+    alwaysProp.value = true;
+    await nextTick();
+    await nextTick();
+    expect(rootEl.classList.contains("ut-scrollbar-always")).toBe(true);
+
+    alwaysProp.value = false;
+    await nextTick();
+    await nextTick();
+    expect(rootEl.classList.contains("ut-scrollbar-always")).toBe(false);
+
+    // tableApi.setProps 与 tableApi.setAlwaysShowScrollbar 命令式切换
+    tableApi.setProps({ alwaysShowScrollbar: true });
+    await nextTick();
+    expect(rootEl.classList.contains("ut-scrollbar-always")).toBe(true);
+
+    tableApi.setAlwaysShowScrollbar(false);
+    await nextTick();
+    expect(rootEl.classList.contains("ut-scrollbar-always")).toBe(false);
+  });
 });

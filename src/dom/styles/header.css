@@ -25,7 +25,7 @@
   gap: 6px;
   height: var(--ut-header-group-height, 32px);
   padding: 4px var(--ut-cell-padding-x);
-  font-size: 12px;
+  font-size: var(--ut-header-font-size, var(--ut-font-size));
   font-weight: 600;
   color: var(--ut-header-text-color);
   background-color: var(--ut-header-bg);
@@ -52,7 +52,7 @@
   align-items: center;
   gap: 6px;
   padding: 6px var(--ut-cell-padding-x);
-  font-size: 12.5px;
+  font-size: var(--ut-header-font-size, var(--ut-font-size));
   font-weight: 600;
   letter-spacing: 0.005em;
   color: var(--ut-header-text-color);

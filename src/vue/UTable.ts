@@ -169,6 +169,8 @@ export const UTable = defineComponent({
     highlightCrosshair: { type: Boolean, default: undefined },
     /** 横向悬浮滚动条挂载位置（底部或紧贴表头上方） */
     scrollbarXPosition: { type: String as PropType<"bottom" | "top">, default: undefined },
+    /** 是否常驻显示滚动条（默认 false，仅悬停或滚动期间显现；设为 true 时有溢出即常驻显示） */
+    alwaysShowScrollbar: { type: Boolean, default: undefined },
     /** 多级数据分组与聚合配置 */
     grouping: {
       type: Object as PropType<GroupConfig<Record<string, unknown>>>,
@@ -368,6 +370,7 @@ export const UTable = defineComponent({
       if (props.border !== undefined) merged.border = props.border;
       if (props.highlightCrosshair !== undefined) merged.highlightCrosshair = props.highlightCrosshair;
       if (props.scrollbarXPosition !== undefined) merged.scrollbarXPosition = props.scrollbarXPosition;
+      if (props.alwaysShowScrollbar !== undefined) merged.alwaysShowScrollbar = props.alwaysShowScrollbar;
       if (props.grouping !== undefined) merged.grouping = props.grouping;
       if (props.locale !== undefined) merged.locale = props.locale;
       if (props.loading !== undefined) merged.loading = props.loading;
@@ -693,6 +696,9 @@ export const UTable = defineComponent({
           if (patch.scrollbarXPosition !== undefined) {
             grid.setScrollbarXPosition(patch.scrollbarXPosition);
           }
+          if (patch.alwaysShowScrollbar !== undefined) {
+            grid.setAlwaysShowScrollbar(patch.alwaysShowScrollbar);
+          }
           if (patch.grouping !== undefined) {
             grid.setGrouping(patch.grouping);
           }
@@ -816,6 +822,7 @@ export const UTable = defineComponent({
           props.loading,
           props.pagination,
           props.stickyHeader,
+          props.alwaysShowScrollbar,
         ] as const,
       (next, prev) => {
         if (!grid) return;
@@ -847,6 +854,7 @@ export const UTable = defineComponent({
           loading,
           pagination,
           stickyHeader,
+          alwaysShowScrollbar,
         ] = next;
         if (theme !== prev[0] && theme) grid.setTheme(theme);
         if (density !== prev[1] && density) grid.setDensity(density);
@@ -956,6 +964,9 @@ export const UTable = defineComponent({
         if (stickyHeader !== prev[26]) {
           grid.setStickyHeader(stickyHeader);
           syncEffectiveFillHeight(latestHeight, stickyHeader);
+        }
+        if (alwaysShowScrollbar !== prev[27] && alwaysShowScrollbar !== undefined) {
+          grid.setAlwaysShowScrollbar(alwaysShowScrollbar);
         }
       },
     );

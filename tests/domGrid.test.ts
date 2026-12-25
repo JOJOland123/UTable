@@ -2773,4 +2773,35 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
 
     scrollHost.remove();
   });
+
+  it("defaults alwaysShowScrollbar to false and toggles .ut-scrollbar-always dynamically", () => {
+    const c1 = createContainer();
+    const g1 = createGrid<Employee>(c1, {
+      columns,
+      data: makeRows(3),
+      rowHeight: 40,
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(g1);
+    const root1 = c1.querySelector<HTMLElement>(".ut-root")!;
+    expect(root1.classList.contains("ut-scrollbar-always")).toBe(false);
+
+    g1.setAlwaysShowScrollbar(true);
+    expect(root1.classList.contains("ut-scrollbar-always")).toBe(true);
+
+    g1.setAlwaysShowScrollbar(false);
+    expect(root1.classList.contains("ut-scrollbar-always")).toBe(false);
+
+    const c2 = createContainer();
+    const g2 = createGrid<Employee>(c2, {
+      columns,
+      data: makeRows(3),
+      rowHeight: 40,
+      alwaysShowScrollbar: true,
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(g2);
+    const root2 = c2.querySelector<HTMLElement>(".ut-root")!;
+    expect(root2.classList.contains("ut-scrollbar-always")).toBe(true);
+  });
 });

@@ -446,6 +446,7 @@ export function buildRootClassName<Row>(
   if (density === "compact") cls += " ut-density-compact";
   else if (density === "comfortable") cls += " ut-density-comfortable";
   if (options.highlightHoverRow !== false) cls += " ut-hover-row";
+  if (options.alwaysShowScrollbar) cls += " ut-scrollbar-always";
   if ((options.rowGap ?? 0) > 0) cls += " ut-has-row-gap";
   if (maximized) cls += " is-maximized";
   return cls;
