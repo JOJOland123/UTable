@@ -2,6 +2,11 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.8.1 (2026-12-25)
+
+### 新特性
+- **search**: 支持列级 searchValue 返回数组并精简补充 Vue 查找文档与单测
+
 ## v0.8.0 (2026-12-25)
 
 ### 新特性

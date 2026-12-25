@@ -1,4 +1,4 @@
-export const UTABLE_VERSION = "0.8.0";
+export const UTABLE_VERSION = "0.8.1";
 
 export { ColumnModel } from "./ColumnModel";
 export type {
