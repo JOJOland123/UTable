@@ -1331,7 +1331,12 @@ export function createGrid<Row = Record<string, unknown>>(
     const xTopOffset = headerHeight + stickyTopOffset + 1;
     const statusBarH = statusBarRenderer.getHeight();
     const paginationH = paginationController.getHeight();
-    paginationController.setStickyOffset(paginationBottomInset);
+    const useNativePgSticky = statusBarH === 0 && scrollController.canUseNativePaginationSticky();
+    paginationController.setStickyOffset(
+      paginationBottomInset,
+      useNativePgSticky,
+      scrollController.getPaginationStickyOffsetBottom(),
+    );
     const bottomBarsH = statusBarH + paginationH;
     const isPaginationStickyActive = paginationH > 0 && paginationBottomInset > 0;
     statusBarRenderer.setStickyOffset(isPaginationStickyActive ? paginationBottomInset : 0);
@@ -1404,8 +1409,11 @@ export function createGrid<Row = Record<string, unknown>>(
             suppressAnchorCompensationUntil = performance.now() + 180;
           }
         }
-        // 仅在有实质滚动位移（>= 16px）或尚未处于快滚态时续期，避免平滑滚动尾段 1~5px 无限延迟恢复
-        if (!externalFastScrollClassActive || deltaY >= 16) {
+        // 仅在快滚态且有实质滚动位移（>= 16px）时调度/续期恢复定时器，普通慢速滚轮不挂定时器
+        if (
+          (isFastDragging || externalFastScrollClassActive) &&
+          (scrollIdleTimer === null || deltaY >= 16)
+        ) {
           if (scrollIdleTimer !== null) {
             window.clearTimeout(scrollIdleTimer);
           }
@@ -1915,12 +1923,7 @@ export function createGrid<Row = Record<string, unknown>>(
     syncEmptyState(getRenderCount() === 0);
     errorTooltipController.syncActiveAnchor();
 
-    if (
-      virtualEngine.isDynamicHeight &&
-      !isYDragging() &&
-      !isFastDragging &&
-      scrollIdleTimer === null
-    ) {
+    if (virtualEngine.isDynamicHeight && !isYDragging() && !isFastDragging) {
       scheduleUnmeasuredCheck();
     }
   };
@@ -2098,10 +2101,12 @@ export function createGrid<Row = Record<string, unknown>>(
         suppressAnchorCompensationUntil = performance.now() + 180;
       }
 
-      if (scrollIdleTimer !== null) {
-        window.clearTimeout(scrollIdleTimer);
+      if (fromDrag || deltaY >= 150 || isFastDragging) {
+        if (scrollIdleTimer !== null) {
+          window.clearTimeout(scrollIdleTimer);
+        }
+        scrollIdleTimer = window.setTimeout(handleScrollIdle, 140);
       }
-      scrollIdleTimer = window.setTimeout(handleScrollIdle, 140);
     }
 
     scrollbarY.showActivity();

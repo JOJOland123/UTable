@@ -464,7 +464,6 @@ body.ut-resizing-row {
   background-clip: border-box;
   border-top: 1px solid var(--ut-border-color, #e5e7eb);
   box-sizing: border-box;
-  will-change: transform;
   contain: layout style;
 }
 
@@ -472,9 +471,18 @@ body.ut-resizing-row {
   margin-top: 0;
 }
 
+.ut-pagination-wrap.is-native-sticky {
+  position: sticky;
+  bottom: var(--ut-pg-sticky-bottom, 0px);
+}
+
 .ut-pagination-wrap.is-sticky {
   z-index: 34;
   box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.ut-pagination-wrap.is-sticky:not(.is-native-sticky) {
+  will-change: transform;
 }
 
 /* 吸底时 .ut-root 下外框尚在视口外，用伪元素补齐 1px 下边框（同时覆盖内置条与 #pagination 插槽） */

@@ -3252,4 +3252,103 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: origInnerHeight });
     }
   });
+
+  it("measures unmeasured dynamic-height rows immediately on slow scroll without scrollIdleTimer blocking, while deferring measurement during fast scroll (deltaY >= 200)", async () => {
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    class NoopResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = NoopResizeObserver as unknown as typeof ResizeObserver;
+
+    const origGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
+    const scrollHost = document.createElement("div");
+    scrollHost.style.cssText = "width:640px;height:200px;overflow-y:auto;";
+    Object.defineProperty(scrollHost, "clientHeight", { configurable: true, value: 200 });
+    Object.defineProperty(scrollHost, "clientTop", { configurable: true, value: 0 });
+    scrollHost.getBoundingClientRect = () => new DOMRect(0, 0, 640, 200);
+
+    const autoHost = document.createElement("div");
+    scrollHost.appendChild(autoHost);
+    document.body.appendChild(scrollHost);
+
+    try {
+      // 按行号分段返回自然高度：首屏与缓冲区内行（0..21）保持 40px，慢滚新入视口行（22..39）为 100px，快滚目标行（>=40）为 120px
+      HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+        if (this.classList.contains("ut-row")) {
+          const idx = Number(this.dataset.rowIndex);
+          const h = idx >= 40 ? 120 : idx >= 22 ? 100 : 40;
+          return new DOMRect(0, 0, 640, h);
+        }
+        return origGetBoundingClientRect.call(this);
+      };
+
+      const grid = createGrid<Employee>(autoHost, {
+        columns,
+        data: makeRows(80),
+        rowHeight: "auto",
+        stickyHeader: { scrollContainer: scrollHost },
+        getRowKey: (r) => r.id,
+      });
+      activeGrids.push(grid);
+
+      const rootEl = autoHost.querySelector<HTMLElement>(".ut-root")!;
+      const bodyEl = autoHost.querySelector<HTMLElement>(".ut-body")!;
+      Object.defineProperty(rootEl, "offsetWidth", { configurable: true, value: 640 });
+      Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: 3240 });
+      Object.defineProperty(rootEl, "clientHeight", { configurable: true, value: 3240 });
+      Object.defineProperty(rootEl, "clientTop", { configurable: true, value: 0 });
+      Object.defineProperty(bodyEl, "offsetHeight", { configurable: true, value: 3200 });
+
+      let bodyTop = 40;
+      const syncRects = () => {
+        const curBodyH = parseFloat(bodyEl.style.height) || 3200;
+        rootEl.getBoundingClientRect = () => new DOMRect(0, bodyTop - 40, 640, curBodyH + 40);
+        bodyEl.getBoundingClientRect = () => new DOMRect(0, bodyTop, 640, curBodyH);
+      };
+
+      syncRects();
+      scrollHost.dispatchEvent(new Event("scroll"));
+      // 等待首屏挂载后的首帧测量收敛
+      await new Promise((r) => requestAnimationFrame(r));
+      await new Promise((r) => requestAnimationFrame(r));
+      const heightAfterInit = parseFloat(bodyEl.style.height);
+      expect(heightAfterInit).toBe(3200);
+
+      // 1. 普通慢速滚轮（每步 deltaY = 80 < 200，连续推进进入 22..39 行区间）：
+      //    不触发 .ut-fast-scrolling，也不受 scrollIdleTimer(100ms) 阻塞，单帧 rAF 即完成新行测高
+      for (let step = 0; step < 8; step++) {
+        bodyTop -= 80;
+        syncRects();
+        scrollHost.dispatchEvent(new Event("scroll"));
+      }
+      expect(rootEl.classList.contains("ut-fast-scrolling")).toBe(false);
+
+      await new Promise((r) => requestAnimationFrame(r));
+      const heightAfterSlowScroll = parseFloat(bodyEl.style.height);
+      expect(heightAfterSlowScroll).toBeGreaterThan(heightAfterInit);
+
+      // 2. 快速滚动跳转（deltaY = 1600 >= 200，直接跳入 >=40 行区间）：
+      //    进入 .ut-fast-scrolling 保护期，单帧 rAF 内延后测量（总高度暂不变动），避免快滚掉帧
+      bodyTop -= 1600;
+      syncRects();
+      scrollHost.dispatchEvent(new Event("scroll"));
+      expect(rootEl.classList.contains("ut-fast-scrolling")).toBe(true);
+
+      await new Promise((r) => requestAnimationFrame(r));
+      expect(parseFloat(bodyEl.style.height)).toBe(heightAfterSlowScroll);
+
+      // 3. 等待 100ms+ 空闲退出快滚态后，handleScrollIdle 自动触发补测并修正总高度
+      await new Promise((r) => setTimeout(r, 150));
+      await new Promise((r) => requestAnimationFrame(r));
+      await new Promise((r) => requestAnimationFrame(r));
+      expect(rootEl.classList.contains("ut-fast-scrolling")).toBe(false);
+      expect(parseFloat(bodyEl.style.height)).toBeGreaterThan(heightAfterSlowScroll);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = origGetBoundingClientRect;
+      globalThis.ResizeObserver = OriginalResizeObserver;
+      scrollHost.remove();
+    }
+  });
 });

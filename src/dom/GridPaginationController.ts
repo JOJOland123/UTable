@@ -373,9 +373,11 @@ export class GridPaginationController<Row> {
   /**
    * 设置分页条吸底偏移量
    * @param offset 距视口底部的偏移像素
+   * @param nativeSticky 是否启用原生 CSS position: sticky 吸底
+   * @param offsetBottom 原生吸底时距滚动容器底部的留白像素
    */
-  setStickyOffset(offset: number): void {
-    this.bar.setStickyOffset(offset);
+  setStickyOffset(offset: number, nativeSticky = false, offsetBottom = 0): void {
+    this.bar.setStickyOffset(offset, nativeSticky, offsetBottom);
   }
 
   /** 获取自定义分页插槽挂载容器 */

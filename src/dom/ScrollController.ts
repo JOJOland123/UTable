@@ -34,6 +34,38 @@ export interface ScrollControllerOptions {
 
 const AUTO_VIEWPORT_BUFFER_PX = 320;
 
+function supportsOverflowClip(): boolean {
+  return (
+    typeof CSS !== "undefined" &&
+    typeof CSS.supports === "function" &&
+    CSS.supports("overflow", "clip")
+  );
+}
+
+function isOverflowStickySafe(val: string): boolean {
+  return val === "" || val === "visible" || val === "clip";
+}
+
+function hasBlockingStickyAncestor(
+  rootEl: HTMLElement,
+  scrollHost: HTMLElement | Window | null,
+): boolean {
+  let cur: HTMLElement | null = rootEl.parentElement;
+  while (
+    cur &&
+    cur !== scrollHost &&
+    cur !== document.documentElement &&
+    cur !== document.body
+  ) {
+    const style = window.getComputedStyle(cur);
+    if (!isOverflowStickySafe(style.overflowY) || !isOverflowStickySafe(style.overflowX)) {
+      return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
 function findScrollableAncestor(el: HTMLElement): HTMLElement | Window {
   let cur: HTMLElement | null = el.parentElement;
   while (cur && cur !== document.documentElement && cur !== document.body) {
@@ -111,6 +143,8 @@ export class ScrollController {
   private scrollHost: HTMLElement | Window | null = null;
   private extraScrollHosts: HTMLElement[] = [];
   private clipAncestors: HTMLElement[] = [];
+  private hasIntermediateClipAncestor = false;
+  private hostBottomClipped = false;
   private resizeObserver: ResizeObserver | null = null;
   private rafId: number | null = null;
   private trackingBound = false;
@@ -203,6 +237,7 @@ export class ScrollController {
     const host = this.findScrollHost();
     this.scrollHost = host;
     this.clipAncestors = collectClipAncestors(this.rootEl, host);
+    this.hasIntermediateClipAncestor = hasBlockingStickyAncestor(this.rootEl, host);
     this.extraScrollHosts = [];
     this.wasConnected = this.rootEl.isConnected;
     host.addEventListener("scroll", this.handleHostScroll, { passive: true });
@@ -249,6 +284,8 @@ export class ScrollController {
     window.removeEventListener("resize", this.scheduleSync);
     this.scrollHost = null;
     this.clipAncestors = [];
+    this.hasIntermediateClipAncestor = false;
+    this.hostBottomClipped = false;
     this.lastAutoWinTop = null;
     this.trackingBound = false;
   }
@@ -277,7 +314,9 @@ export class ScrollController {
     if (clipChanged) {
       this.unbindTrackingHost();
       this.bindTrackingHost();
+      return;
     }
+    this.hasIntermediateClipAncestor = hasBlockingStickyAncestor(this.rootEl, nextHost);
   }
 
   /** 模式切换（如 height <-> auto / toggleMaximize）后动态启用或释放外层滚动监听 */
@@ -354,6 +393,23 @@ export class ScrollController {
     return this.lastPaginationBottomInset;
   }
 
+  /** 当前是否具备启用原生 CSS position: sticky 吸底分页条的条件 */
+  canUseNativePaginationSticky(): boolean {
+    return (
+      supportsOverflowClip() &&
+      this.isAutoHeightMode() &&
+      this.isPaginationStickyEnabled() &&
+      !this.hasIntermediateClipAncestor &&
+      !this.hostBottomClipped &&
+      this.lastScaleY === 1
+    );
+  }
+
+  /** 获取吸底分页条距滚动容器底部的留白偏移（px） */
+  getPaginationStickyOffsetBottom(): number {
+    return this.getPaginationStickyObj().offsetBottom ?? this.getConfigObj().offsetBottom ?? 0;
+  }
+
   /**
    * 纯数值增量同步吸顶表头偏移（零 DOM 读取、零强制回流）：
    * 当动态行高补偿触发外层滚动增量平移时，同帧同步修正已吸顶的表头/置顶行位移。
@@ -427,6 +483,7 @@ export class ScrollController {
     let bottom = winH;
     let hostTop = 0;
     let hostBottom = winH;
+    let rawHostInnerBottom: number | null = null;
     let hostMeasured = false;
 
     for (let i = 0; i < this.clipAncestors.length; i++) {
@@ -438,6 +495,7 @@ export class ScrollController {
       if (innerBottom < bottom) bottom = innerBottom;
       if (el === this.scrollHost) {
         hostTop = innerTop;
+        rawHostInnerBottom = innerBottom;
         hostBottom = Math.min(winH, innerBottom);
         hostMeasured = true;
       }
@@ -447,13 +505,16 @@ export class ScrollController {
       const hostEl = this.scrollHost as HTMLElement;
       const hRect = hostEl.getBoundingClientRect();
       hostTop = hRect.top + hostEl.clientTop;
-      hostBottom = Math.min(winH, hostTop + hostEl.clientHeight);
+      rawHostInnerBottom = hostTop + hostEl.clientHeight;
+      hostBottom = Math.min(winH, rawHostInnerBottom);
     }
 
     if (bottom > top) {
       hostTop = Math.max(top, hostTop);
       hostBottom = Math.min(bottom, hostBottom);
     }
+
+    this.hostBottomClipped = rawHostInnerBottom !== null && rawHostInnerBottom > hostBottom + 1;
 
     return { top, bottom, hostTop, hostBottom };
   }
@@ -611,6 +672,7 @@ export class ScrollController {
     const paginationStickyEnabled = this.isPaginationStickyEnabled();
     const autoMode = this.isAutoHeightMode();
     const loadingActive = Boolean(this.loadingOverlayEl && autoMode && this.isLoading?.());
+    const prevHostBottomClipped = this.hostBottomClipped;
     const clip = this.computeClipBounds();
 
     // 读阶段集中完成，复用同一份 rootRect 与 hostBounds，避免重复触发布局读取
@@ -676,7 +738,8 @@ export class ScrollController {
     const stickyChanged =
       nextStickyTop !== this.lastStickyTop ||
       nextBottomInset !== this.lastBottomInset ||
-      nextPaginationBottomInset !== this.lastPaginationBottomInset;
+      nextPaginationBottomInset !== this.lastPaginationBottomInset ||
+      this.hostBottomClipped !== prevHostBottomClipped;
     this.lastBottomInset = nextBottomInset;
     this.lastPaginationBottomInset = nextPaginationBottomInset;
     if (nextStickyTop !== this.lastStickyTop) {

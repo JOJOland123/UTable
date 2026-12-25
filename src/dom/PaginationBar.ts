@@ -109,6 +109,9 @@ export class PaginationBar {
   private visible = false;
   private cachedHeight = 0;
   private lastStickyOffset = 0;
+  private lastIsSticky = false;
+  private lastNativeSticky = false;
+  private lastStickyBottom = "";
   private lastRenderKey = "";
   private lastOpts: PaginationBarRenderOptions | null = null;
 
@@ -292,14 +295,42 @@ export class PaginationBar {
     return this.visible;
   }
 
-  /** 由 ScrollController 驱动的 GPU 吸底偏移（仅值变化时写入 transform，零布局读取） */
-  setStickyOffset(insetPx: number): void {
-    const next = this.visible && insetPx > 0 ? Math.round(insetPx) : 0;
-    if (next === this.lastStickyOffset) return;
-    this.lastStickyOffset = next;
+  /** 由 ScrollController 驱动的吸底定位（优先原生 position: sticky，不满足条件时降级为 GPU translate3d） */
+  setStickyOffset(insetPx: number, nativeSticky = false, offsetBottomPx = 0): void {
+    const useNative = this.visible && nativeSticky;
+    const isSticky = this.visible && insetPx > 0;
+    const nextOffset = !useNative && isSticky ? Math.round(insetPx) : 0;
+    const roundedBottom = useNative ? Math.round(offsetBottomPx) : 0;
+    const nextBottom = useNative && roundedBottom !== 0 ? `${roundedBottom}px` : "";
+    if (
+      useNative === this.lastNativeSticky &&
+      isSticky === this.lastIsSticky &&
+      nextOffset === this.lastStickyOffset &&
+      nextBottom === this.lastStickyBottom
+    ) {
+      return;
+    }
     if (!this.wrapEl) return;
-    this.wrapEl.style.transform = next > 0 ? `translate3d(0, -${next}px, 0)` : "";
-    this.wrapEl.classList.toggle("is-sticky", next > 0);
+    if (useNative !== this.lastNativeSticky) {
+      this.lastNativeSticky = useNative;
+      this.wrapEl.classList.toggle("is-native-sticky", useNative);
+    }
+    if (nextBottom !== this.lastStickyBottom) {
+      this.lastStickyBottom = nextBottom;
+      if (nextBottom) {
+        this.wrapEl.style.setProperty("--ut-pg-sticky-bottom", nextBottom);
+      } else {
+        this.wrapEl.style.removeProperty("--ut-pg-sticky-bottom");
+      }
+    }
+    if (nextOffset !== this.lastStickyOffset) {
+      this.lastStickyOffset = nextOffset;
+      this.wrapEl.style.transform = nextOffset > 0 ? `translate3d(0, -${nextOffset}px, 0)` : "";
+    }
+    if (isSticky !== this.lastIsSticky) {
+      this.lastIsSticky = isSticky;
+      this.wrapEl.classList.toggle("is-sticky", isSticky);
+    }
   }
 
   /** 动态刷新国际化文案 */
@@ -323,10 +354,19 @@ export class PaginationBar {
       this.cachedHeight = 0;
       if (this.wrapEl) {
         this.wrapEl.style.display = "none";
-        if (this.lastStickyOffset !== 0) {
+        if (
+          this.lastStickyOffset !== 0 ||
+          this.lastIsSticky ||
+          this.lastNativeSticky ||
+          this.lastStickyBottom !== ""
+        ) {
           this.lastStickyOffset = 0;
+          this.lastIsSticky = false;
+          this.lastNativeSticky = false;
+          this.lastStickyBottom = "";
           this.wrapEl.style.transform = "";
-          this.wrapEl.classList.remove("is-sticky");
+          this.wrapEl.style.removeProperty("--ut-pg-sticky-bottom");
+          this.wrapEl.classList.remove("is-sticky", "is-native-sticky");
         }
       }
       if (wasVisible) {
@@ -551,6 +591,9 @@ export class PaginationBar {
     this.visible = false;
     this.cachedHeight = 0;
     this.lastStickyOffset = 0;
+    this.lastIsSticky = false;
+    this.lastNativeSticky = false;
+    this.lastStickyBottom = "";
     this.lastRenderKey = "";
     this.lastOpts = null;
   }

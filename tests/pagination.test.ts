@@ -179,7 +179,9 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     window.dispatchEvent(new Event("scroll"));
 
     expect(wrapEl.classList.contains("is-sticky")).toBe(true);
-    expect(wrapEl.style.transform).toBe("translate3d(0, -212px, 0)");
+    expect(wrapEl.classList.contains("is-native-sticky")).toBe(true);
+    expect(wrapEl.style.transform).toBe("");
+    expect(wrapEl.style.getPropertyValue("--ut-pg-sticky-bottom")).toBe("12px");
     expect(scrollbarXEl.classList.contains("is-sticky")).toBe(true);
     const xBottomPx = parseFloat(scrollbarXEl.style.bottom || "0");
     expect(xBottomPx).toBeGreaterThanOrEqual(212 + 40);
@@ -553,9 +555,10 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     // Header should stick flush to wrapEl top without 1px border gap: 100 - (-20 + 1) = 119px
     expect(headerEl.classList.contains("is-page-sticky")).toBe(true);
     expect(headerEl.style.transform).toBe("translate3d(0, 119px, 0)");
-    // Pagination wrap should stick to wrapEl bottom: (-20 + 1 + 720) - 460 = 241px
+    // Pagination wrap uses native position: sticky when no statusBar or intermediate overflow:hidden ancestor exists
     expect(pgWrapEl.classList.contains("is-sticky")).toBe(true);
-    expect(pgWrapEl.style.transform).toBe("translate3d(0, -241px, 0)");
+    expect(pgWrapEl.classList.contains("is-native-sticky")).toBe(true);
+    expect(pgWrapEl.style.transform).toBe("");
 
     // Switching page while scrolled down in height: "auto" mode must auto-scroll wrapEl back to top
     wrapEl.scrollTop = 120;
@@ -593,7 +596,9 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     expect(headerEl.classList.contains("is-page-sticky")).toBe(false);
     expect(headerEl.style.transform).toBe("");
     expect(pgWrapEl.classList.contains("is-sticky")).toBe(false);
+    expect(pgWrapEl.classList.contains("is-native-sticky")).toBe(false);
     expect(pgWrapEl.style.transform).toBe("");
+    expect(pgWrapEl.style.getPropertyValue("--ut-pg-sticky-bottom")).toBe("");
     expect(scrollbarXEl.classList.contains("is-sticky")).toBe(false);
 
     app.unmount();
@@ -672,8 +677,26 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
         y: 100,
         toJSON: () => ({}),
       }) as DOMRect;
+    // 包裹一层中间 overflow: hidden 祖先，以在 translate3d 降级路径上验证同帧同步与 deltaH 增量补偿
+    const clipWrap = document.createElement("div");
+    clipWrap.style.cssText = "overflow-x:hidden;overflow-y:hidden;";
+    Object.defineProperty(clipWrap, "clientHeight", { configurable: true, value: 300 });
+    Object.defineProperty(clipWrap, "clientTop", { configurable: true, value: 0 });
+    clipWrap.getBoundingClientRect = () =>
+      ({
+        top: 100,
+        bottom: 400,
+        left: 0,
+        right: 640,
+        width: 640,
+        height: 300,
+        x: 0,
+        y: 100,
+        toJSON: () => ({}),
+      }) as DOMRect;
     const host = document.createElement("div");
-    scrollHost.appendChild(host);
+    clipWrap.appendChild(host);
+    scrollHost.appendChild(clipWrap);
     document.body.appendChild(scrollHost);
 
     try {
@@ -826,6 +849,180 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     } finally {
       globalThis.ResizeObserver = OriginalResizeObserver;
       scrollHost.remove();
+    }
+  });
+
+  it("enables native CSS position: sticky pagination with offsetBottom var, falls back to translate3d on overflow:hidden / statusBar / scaleY!==1, and cleans up on exit", () => {
+    const origInnerHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+
+    const mockRootRect = (
+      rootEl: HTMLElement,
+      opts: { top: number; height: number; offsetHeight?: number; width?: number },
+    ) => {
+      const w = opts.width ?? 400;
+      const offH = opts.offsetHeight ?? opts.height;
+      Object.defineProperty(rootEl, "offsetWidth", { configurable: true, value: w });
+      Object.defineProperty(rootEl, "offsetHeight", { configurable: true, value: offH });
+      Object.defineProperty(rootEl, "clientHeight", { configurable: true, value: offH });
+      Object.defineProperty(rootEl, "clientTop", { configurable: true, value: 0 });
+      rootEl.getBoundingClientRect = () =>
+        ({
+          top: opts.top,
+          bottom: opts.top + opts.height,
+          left: 0,
+          right: w,
+          width: w,
+          height: opts.height,
+          x: 0,
+          y: opts.top,
+          toJSON: () => ({}),
+        }) as DOMRect;
+    };
+
+    try {
+      // 1. 满足条件（支持 overflow: clip、无中间 overflow: hidden 祖先、无 statusBar、scaleY === 1）
+      //    -> 启用原生 .is-native-sticky，transform === ""，写入 --ut-pg-sticky-bottom
+      const host1 = createHost(400, 500);
+      const g1 = createGrid<ItemRow>(host1, {
+        rowKey: "id",
+        height: "auto",
+        stickyHeader: true,
+        pagination: {
+          mode: "client",
+          pageSize: 10,
+          sticky: { offsetBottom: 16 },
+        },
+        columns: [
+          { field: "id", title: "ID", width: 200 },
+          { field: "name", title: "Name", width: 200 },
+        ],
+        data: makeRows(20),
+      });
+      const root1 = host1.querySelector<HTMLElement>(".ut-root")!;
+      const wrap1 = host1.querySelector<HTMLElement>(".ut-pagination-wrap")!;
+      mockRootRect(root1, { top: 100, height: 700 });
+      window.dispatchEvent(new Event("scroll"));
+
+      expect(wrap1.classList.contains("is-native-sticky")).toBe(true);
+      expect(wrap1.classList.contains("is-sticky")).toBe(true);
+      expect(wrap1.style.transform).toBe("");
+      expect(wrap1.style.getPropertyValue("--ut-pg-sticky-bottom")).toBe("16px");
+
+      // 滚动至表格底部不再溢出视口 -> 退出吸底阴影态，仍保持零 transform
+      mockRootRect(root1, { top: -200, height: 700 });
+      window.dispatchEvent(new Event("scroll"));
+      expect(wrap1.classList.contains("is-sticky")).toBe(false);
+      expect(wrap1.style.transform).toBe("");
+
+      // 再次吸底后通过 hideOnSinglePage 隐藏分页条 -> 彻底清理类名与 CSS 变量
+      mockRootRect(root1, { top: 100, height: 700 });
+      window.dispatchEvent(new Event("scroll"));
+      expect(wrap1.classList.contains("is-sticky")).toBe(true);
+      g1.setPagination({ hideOnSinglePage: true, pageSize: 50 });
+      expect(wrap1.style.display).toBe("none");
+      expect(wrap1.classList.contains("is-sticky")).toBe(false);
+      expect(wrap1.classList.contains("is-native-sticky")).toBe(false);
+      expect(wrap1.style.transform).toBe("");
+      expect(wrap1.style.getPropertyValue("--ut-pg-sticky-bottom")).toBe("");
+
+      // 恢复分页后显式关闭 sticky -> 同样彻底清理类名与样式
+      g1.setPagination({ hideOnSinglePage: false, pageSize: 10, sticky: { offsetBottom: 16 } });
+      window.dispatchEvent(new Event("scroll"));
+      expect(wrap1.classList.contains("is-native-sticky")).toBe(true);
+      g1.setPagination({ sticky: false });
+      expect(wrap1.classList.contains("is-sticky")).toBe(false);
+      expect(wrap1.classList.contains("is-native-sticky")).toBe(false);
+      expect(wrap1.style.transform).toBe("");
+      expect(wrap1.style.getPropertyValue("--ut-pg-sticky-bottom")).toBe("");
+      g1.destroy();
+      host1.remove();
+
+      // 2. 存在中间 overflow: hidden 祖先 -> 自动降级为 translate3d
+      const scrollHost = document.createElement("div");
+      scrollHost.style.cssText = "width:400px;height:400px;overflow-y:auto;";
+      Object.defineProperty(scrollHost, "clientHeight", { configurable: true, value: 400 });
+      Object.defineProperty(scrollHost, "clientTop", { configurable: true, value: 0 });
+      scrollHost.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
+
+      const hiddenAncestor = document.createElement("div");
+      hiddenAncestor.style.cssText = "overflow-x:hidden;overflow-y:hidden;";
+      Object.defineProperty(hiddenAncestor, "clientHeight", { configurable: true, value: 400 });
+      Object.defineProperty(hiddenAncestor, "clientTop", { configurable: true, value: 0 });
+      hiddenAncestor.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
+
+      const host2 = document.createElement("div");
+      hiddenAncestor.appendChild(host2);
+      scrollHost.appendChild(hiddenAncestor);
+      document.body.appendChild(scrollHost);
+
+      const g2 = createGrid<ItemRow>(host2, {
+        rowKey: "id",
+        height: "auto",
+        stickyHeader: { scrollContainer: scrollHost },
+        pagination: { mode: "client", pageSize: 10, sticky: { offsetBottom: 10 } },
+        columns: [{ field: "name", title: "Name", width: 200 }],
+        data: makeRows(20),
+      });
+      const root2 = host2.querySelector<HTMLElement>(".ut-root")!;
+      const wrap2 = host2.querySelector<HTMLElement>(".ut-pagination-wrap")!;
+      mockRootRect(root2, { top: 0, height: 600 });
+      scrollHost.dispatchEvent(new Event("scroll"));
+
+      expect(wrap2.classList.contains("is-native-sticky")).toBe(false);
+      expect(wrap2.classList.contains("is-sticky")).toBe(true);
+      expect(wrap2.style.transform).toBe("translate3d(0, -210px, 0)");
+      expect(wrap2.style.getPropertyValue("--ut-pg-sticky-bottom")).toBe("");
+      g2.destroy();
+      scrollHost.remove();
+
+      // 3. 存在 statusBar -> 自动降级为 translate3d（保持与 statusBar 同步抬升）
+      const host3 = createHost(400, 500);
+      const g3 = createGrid<ItemRow>(host3, {
+        rowKey: "id",
+        height: "auto",
+        stickyHeader: true,
+        statusBar: true,
+        pagination: { mode: "client", pageSize: 10, sticky: { offsetBottom: 12 } },
+        columns: [{ field: "name", title: "Name", width: 200 }],
+        data: makeRows(20),
+      });
+      const root3 = host3.querySelector<HTMLElement>(".ut-root")!;
+      const wrap3 = host3.querySelector<HTMLElement>(".ut-pagination-wrap")!;
+      mockRootRect(root3, { top: 100, height: 700 });
+      window.dispatchEvent(new Event("scroll"));
+
+      expect(wrap3.classList.contains("is-native-sticky")).toBe(false);
+      expect(wrap3.classList.contains("is-sticky")).toBe(true);
+      expect(wrap3.style.transform).toBe("translate3d(0, -212px, 0)");
+      expect(wrap3.style.getPropertyValue("--ut-pg-sticky-bottom")).toBe("");
+      g3.destroy();
+      host3.remove();
+
+      // 4. CSS 缩放 scaleY !== 1（rect.height !== offsetHeight）-> 自动降级为 translate3d
+      const host4 = createHost(400, 500);
+      const g4 = createGrid<ItemRow>(host4, {
+        rowKey: "id",
+        height: "auto",
+        stickyHeader: true,
+        pagination: { mode: "client", pageSize: 10, sticky: { offsetBottom: 8 } },
+        columns: [{ field: "name", title: "Name", width: 200 }],
+        data: makeRows(20),
+      });
+      const root4 = host4.querySelector<HTMLElement>(".ut-root")!;
+      const wrap4 = host4.querySelector<HTMLElement>(".ut-pagination-wrap")!;
+      // offsetHeight = 700, bounding rect height = 560 => scaleY = 0.8 !== 1
+      mockRootRect(root4, { top: 100, height: 560, offsetHeight: 700 });
+      window.dispatchEvent(new Event("scroll"));
+
+      expect(wrap4.classList.contains("is-native-sticky")).toBe(false);
+      expect(wrap4.classList.contains("is-sticky")).toBe(true);
+      expect(wrap4.style.transform).toMatch(/^translate3d\(0, -\d+px, 0\)$/);
+      expect(wrap4.style.getPropertyValue("--ut-pg-sticky-bottom")).toBe("");
+      g4.destroy();
+      host4.remove();
+    } finally {
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: origInnerHeight });
     }
   });
 });

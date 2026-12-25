@@ -33,6 +33,7 @@
 
 .ut-root.ut-auto-height {
   height: auto;
+  overflow: clip;
 }
 
 .ut-root.ut-auto-height > .ut-viewport {
