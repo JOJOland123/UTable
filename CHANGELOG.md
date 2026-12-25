@@ -2,6 +2,14 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.7.6 (2026-12-25)
+
+### 新特性
+- **vue**: 新增 UTableApi.loaded 状态、#empty 槽位透传并增强 afterFetch 与导出解包工具
+
+### 其他变更
+- 全面适配 html.dark 暗黑模式（含 loading、分页器、滚动条及全量内置浮层）
+
 ## v0.7.5 (2026-12-25)
 
 ### 新特性
