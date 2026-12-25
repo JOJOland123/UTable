@@ -2,7 +2,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp, h, nextTick, reactive, ref, toRaw, type App } from "vue";
 import { EN_US_LOCALE, type ColumnFilterMap, type GridBorderMode, type SortItem } from "../src/core";
-import { UTable, useTable, type UTableFetchEndPayload, type VueColumnDef } from "../src/vue";
+import {
+  UTable,
+  extractFetchedRows,
+  extractFetchedTotal,
+  useTable,
+  type UTableFetchEndPayload,
+  type VueColumnDef,
+} from "../src/vue";
 
 interface EmployeeRow {
   id: number;
@@ -1172,5 +1179,114 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     tableApi.setAlwaysShowScrollbar(false);
     await nextTick();
     expect(rootEl.classList.contains("ut-scrollbar-always")).toBe(false);
+  });
+
+  it("A1: tracks tableApi.loaded (false on error, true on success) and exposes loading/loaded in #empty slot", async () => {
+    let shouldFail = true;
+    const [TableComp, tableApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      columns: [{ field: "name", title: "姓名", width: 120 }],
+      immediate: false,
+      api: async () => {
+        if (shouldFail) throw new Error("network error");
+        return { records: [] };
+      },
+    });
+
+    const { host } = mountVue(() =>
+      createApp({
+        render: () =>
+          h(TableComp, null, {
+            empty: ({
+              filtered,
+              loading,
+              loaded,
+            }: {
+              filtered: boolean;
+              loading: boolean;
+              loaded: boolean;
+            }) =>
+              h(
+                "div",
+                { class: "empty-state-probe" },
+                `filtered=${filtered},loading=${loading},loaded=${loaded}`,
+              ),
+          }),
+      }),
+    );
+
+    await nextTick();
+    await nextTick();
+
+    expect(tableApi.loaded.value).toBe(false);
+    expect(host.querySelector(".empty-state-probe")?.textContent).toBe(
+      "filtered=false,loading=false,loaded=false",
+    );
+
+    // 首次请求失败：loaded 保持 false
+    await expect(tableApi.reload()).rejects.toThrow("network error");
+    await nextTick();
+    expect(tableApi.loaded.value).toBe(false);
+    expect(host.querySelector(".empty-state-probe")?.textContent).toBe(
+      "filtered=false,loading=false,loaded=false",
+    );
+
+    // 二次请求成功：loaded 置为 true 且 #empty 同步刷新
+    shouldFail = false;
+    await tableApi.reload();
+    await nextTick();
+    expect(tableApi.loaded.value).toBe(true);
+    expect(host.querySelector(".empty-state-probe")?.textContent).toBe(
+      "filtered=false,loading=false,loaded=true",
+    );
+  });
+
+  it("A3: exports extractFetchedRows/extractFetchedTotal and supports afterFetch(rawRes, rows) returning array or void", async () => {
+    const rawPayload = { data: { list: [{ id: 1, name: "A", role: "R1" }], total: 42 } };
+    expect(extractFetchedRows<EmployeeRow>(rawPayload)).toEqual([{ id: 1, name: "A", role: "R1" }]);
+    expect(extractFetchedTotal(rawPayload)).toBe(42);
+    expect(extractFetchedRows<EmployeeRow>({ custom: { items: [{ id: 9 }] } }, "custom.items")).toEqual([
+      { id: 9 },
+    ]);
+    expect(extractFetchedTotal({ meta: { count: 18 } }, "meta.count")).toBe(18);
+
+    // afterFetch 返回新数组时替换 rows
+    const seenArgs: Array<{ raw: unknown; rows: EmployeeRow[] }> = [];
+    const [TableReplace, apiReplace] = useTable<EmployeeRow>({
+      rowKey: "id",
+      columns: [{ field: "name", title: "姓名", width: 120 }],
+      immediate: false,
+      api: async () => rawPayload,
+      afterFetch: (raw, rows) => {
+        seenArgs.push({ raw, rows });
+        return rows.map((item) => ({ ...item, name: `${item.name}-transformed` }));
+      },
+    });
+    mountVue(() => createApp({ render: () => h(TableReplace) }));
+    await nextTick();
+
+    const replaced = await apiReplace.reload();
+    expect(seenArgs).toHaveLength(1);
+    expect(seenArgs[0]?.raw).toBe(rawPayload);
+    expect(seenArgs[0]?.rows).toEqual([{ id: 1, name: "A", role: "R1" }]);
+    expect(replaced[0]?.name).toBe("A-transformed");
+
+    // afterFetch 返回 void 时保留已解包 rows
+    let voidSideEffect = 0;
+    const [TableVoid, apiVoid] = useTable<EmployeeRow>({
+      rowKey: "id",
+      columns: [{ field: "name", title: "姓名", width: 120 }],
+      immediate: false,
+      api: async () => rawPayload,
+      afterFetch: (_raw, rows) => {
+        voidSideEffect = rows.length;
+      },
+    });
+    mountVue(() => createApp({ render: () => h(TableVoid) }));
+    await nextTick();
+
+    const kept = await apiVoid.reload();
+    expect(voidSideEffect).toBe(1);
+    expect(kept).toEqual([{ id: 1, name: "A", role: "R1" }]);
   });
 });

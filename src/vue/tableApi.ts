@@ -38,7 +38,16 @@ import type {
   VueColumnDef,
 } from "./types";
 
-function extractFetchedRows<Row>(res: unknown, fetchField?: string): Row[] {
+/**
+ * 从接口原始响应中提取行数组（支持直接数组、自定义 fetchField 路径及常见嵌套字段）
+ * @param res 接口原始返回值
+ * @param fetchField 可选行数组字段路径（如 'data.records'）
+ * @returns 提取出的行数组
+ */
+export function extractFetchedRows<Row = Record<string, unknown>>(
+  res: unknown,
+  fetchField?: string,
+): Row[] {
   if (isArray(res)) return res as Row[];
   if (!isObject(res)) return [];
   if (fetchField) {
@@ -65,7 +74,13 @@ function isValidTotal(val: unknown): val is number {
   return typeof val === "number" && Number.isFinite(val) && val >= 0;
 }
 
-function extractFetchedTotal(res: unknown, totalField?: string): number | null {
+/**
+ * 从接口原始响应中提取总条数（支持自定义 totalField 路径及 total / totalCount / count 等常见字段）
+ * @param res 接口原始返回值
+ * @param totalField 可选总条数字段路径（如 'data.total'）
+ * @returns 非负整数总条数，未找到时返回 null
+ */
+export function extractFetchedTotal(res: unknown, totalField?: string): number | null {
   if (!isObject(res)) return null;
   if (totalField) {
     const custom = getValueByPath(res, totalField);
@@ -143,6 +158,8 @@ export class UTableApi<Row = Record<string, unknown>> {
   public readonly state: ShallowRef<UTableProps<Row>>;
   /** 当前是否处于加载中 */
   public readonly loading = ref(false);
+  /** 是否已完成过至少一次成功的远程请求 */
+  public readonly loaded: Ref<boolean> = ref(false);
   /** 当前已勾选行主键镜像 */
   public readonly selectedKeys = shallowRef<RowKey[]>([]);
   /** 当前已勾选行数据镜像 */
@@ -281,13 +298,15 @@ export class UTableApi<Row = Record<string, unknown>> {
         stale = true;
         return this.getData();
       }
-      const rows = fetchCfg.afterFetch
-        ? await fetchCfg.afterFetch(rawRes)
-        : extractFetchedRows<Row>(rawRes, fetchCfg.fetchField);
+      const extracted = extractFetchedRows<Row>(rawRes, fetchCfg.fetchField);
+      const transformed = fetchCfg.afterFetch
+        ? await fetchCfg.afterFetch(rawRes, extracted)
+        : undefined;
       if (seq !== this.requestSeq) {
         stale = true;
         return this.getData();
       }
+      const rows = isArray(transformed) ? transformed : extracted;
       const latestPg = this.getPagination();
       if (latestPg.enabled && latestPg.mode !== "client") {
         const extractedTotal = extractFetchedTotal(rawRes, fetchCfg.totalField);
@@ -300,6 +319,7 @@ export class UTableApi<Row = Record<string, unknown>> {
       this.grid?.setData(rows);
       this.syncSelectionFromGrid();
       this.syncPaginationFromGrid();
+      this.loaded.value = true;
       fetchSucceeded = true;
       fetchedRows = rows;
       fetchedRawRes = rawRes;

@@ -130,8 +130,8 @@ export interface UTableProps<Row = Record<string, unknown>>
   searchInfo?: Record<string, unknown>;
   /** 请求前置参数钩子 */
   beforeFetch?: (params: UTableFetchParams) => UTableFetchParams | Promise<UTableFetchParams>;
-  /** 请求结果后置转换钩子 */
-  afterFetch?: (result: unknown) => Row[] | Promise<Row[]>;
+  /** 请求结果后置转换钩子（首参为原始响应，次参为已解包的行数组；返回数组则替换，返回 void/undefined 则保留已解包数组） */
+  afterFetch?: (result: unknown, rows: Row[]) => Row[] | void | Promise<Row[] | void>;
   /** 从接口返回对象中读取行数组的字段路径（如 'data.records'） */
   fetchField?: string;
   /** 从接口返回对象中读取总条数的字段路径（如 'data.total'；不传时自动兼容 total / totalCount / count / data.total 等） */
@@ -198,7 +198,12 @@ export interface VuePaginationSlotProps extends PaginationState {
 /** Vue 表格模板插槽定义 */
 export interface UTableSlots<Row = Record<string, unknown>> {
   /** 空数据状态自定义插槽 */
-  empty?: (props: { filtered: boolean; grid: GridInstance<Row> }) => VNodeChild;
+  empty?: (props: {
+    filtered: boolean;
+    grid: GridInstance<Row>;
+    loading: boolean;
+    loaded: boolean;
+  }) => VNodeChild;
   /** 行展开内容插槽 */
   expand?: (props: FullWidthRenderParams<Row>) => VNodeChild;
   /** 行展开内容插槽别名（等价于 expand） */
@@ -221,7 +226,8 @@ export interface UTableSlots<Row = Record<string, unknown>> {
         props: CellRenderParams<Row> &
           HeaderRenderParams<Row> &
           FullWidthRenderParams<Row> &
-          CellTooltipRenderParams<Row> & VuePaginationSlotProps & { filtered: boolean },
+          CellTooltipRenderParams<Row> &
+          VuePaginationSlotProps & { filtered: boolean; loading: boolean; loaded: boolean },
       ) => VNodeChild)
     | undefined;
 }

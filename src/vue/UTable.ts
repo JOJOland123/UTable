@@ -271,7 +271,10 @@ export const UTable = defineComponent({
     /** 请求结果后置转换钩子 */
     afterFetch: {
       type: Function as PropType<
-        (result: unknown) => Record<string, unknown>[] | Promise<Record<string, unknown>[]>
+        (
+          result: unknown,
+          rows: Record<string, unknown>[],
+        ) => Record<string, unknown>[] | void | Promise<Record<string, unknown>[] | void>
       >,
       default: undefined,
     },
@@ -522,7 +525,13 @@ export const UTable = defineComponent({
         ? portalPool.createAdapter<{
             filtered: boolean;
             grid: GridInstance<Record<string, unknown>>;
-          }>((p) => emptySlot(p as unknown as Record<string, unknown>))
+          }>((p) =>
+            emptySlot({
+              ...p,
+              loading: Boolean(props.loading ?? activeApi.loading.value),
+              loaded: activeApi.loaded.value,
+            } as unknown as Record<string, unknown>),
+          )
         : undefined;
 
       const tooltipSlot = slots.tooltip;

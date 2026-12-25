@@ -1,6 +1,6 @@
 export type { CustomMountAdapter } from "../core";
 export { UTable, useTableContext } from "./UTable";
-export { TableApi, UTableApi } from "./tableApi";
+export { extractFetchedRows, extractFetchedTotal, TableApi, UTableApi } from "./tableApi";
 export { UseTable, useTable } from "./useTable";
 export {
   createVueMountAdapter,
