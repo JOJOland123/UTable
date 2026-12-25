@@ -564,8 +564,9 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
         ?.textContent?.trim(),
     ).toBe("11");
 
-    // 2. 业务列存在 fixed:"left" 时，未显式覆盖的功能列自动继承左固定；显式 fixed:undefined 的 radio 不固定
+    // 2. 前置快捷列默认左固定；显式 fixed:undefined 的 radio 不固定
     expect(seqHeader.classList.contains("is-fixed-left")).toBe(true);
+    expect(seqHeader.classList.contains("ut-header-cell--seq")).toBe(true);
     expect(
       host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="checkbox"]')?.classList.contains("is-fixed-left"),
     ).toBe(true);
@@ -587,7 +588,7 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     await flushFrame();
     expect(getVisibleColOrder()).toEqual(["drag", "expand", "name", "radio", "role"]);
 
-    // 4. 恢复 showCheckbox + showSeq，并通过 setTableColumns 更新为含分组手写 checkbox 且无 left 固定的列：自动去重且不强加左固定
+    // 4. 恢复 showCheckbox + showSeq，并通过 setTableColumns 更新为含分组手写 checkbox 且无 left 固定的列：自动去重且快捷列仍默认左固定（显式 fixed: undefined 的 radio 保持中间区）
     showCheckboxRef.value = true;
     await nextTick();
     await nextTick();
@@ -602,11 +603,22 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     await nextTick();
     await flushFrame();
     const afterSetColsOrder = getVisibleColOrder();
-    expect(afterSetColsOrder).toEqual(["drag", "expand", "radio", "seq", "checkbox", "name"]);
+    expect(afterSetColsOrder).toEqual(["drag", "expand", "seq", "radio", "checkbox", "name"]);
     expect(host.querySelectorAll('.ut-header-cell[data-col-id="checkbox"]').length).toBe(1);
     expect(
       host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="seq"]')?.classList.contains("is-fixed-left"),
+    ).toBe(true);
+    expect(
+      host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="radio"]')?.classList.contains("is-fixed-left"),
     ).toBe(false);
+
+    // 5. showRadio: true 时默认表头为空串且默认左固定
+    tableApi.setProps({ showRadio: true });
+    await nextTick();
+    await flushFrame();
+    const radioHeader = host.querySelector<HTMLElement>('.ut-header-cell[data-col-id="radio"]')!;
+    expect(radioHeader.classList.contains("is-fixed-left")).toBe(true);
+    expect(radioHeader.querySelector(".ut-header-title")?.textContent ?? "").toBe("");
   });
 
   it("supports showAction shortcut prop with #action slot, default right-fixed, deduplication, and reactive toggling", async () => {

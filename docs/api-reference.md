@@ -422,11 +422,11 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `rowKey`      | `string`                                                    | 否   | —        | 行主键字段名，支持点路径，见第 1 节                                                                                          |
 | `getRowKey`   | `(row, index) => RowKey`                                    | 否   | —        | 行主键函数，优先于 `rowKey`                                                                                                |
 | `columns`     | `MaybeRefOrGetter<VueColumnDef<Row>[]>`                     | 否   | —        | 列定义，可传数组、`ref`、`computed` 或 getter                                                                            |
-| `showCheckbox` | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置多选列（`true` 或 `{ width, fixed, slots }` 局部分配，支持自动左固定与去重） |
-| `showRadio`   | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置单选列（`true` 或局部分配，支持自动左固定与去重） |
-| `showSeq`     | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置序号列（`true` 或 `{ title, seqStartIndex, ... }`，支持自动左固定与去重） |
-| `showExpand`  | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置展开箭头列（`true` 或局部分配，支持自动左固定与去重） |
-| `showDrag`    | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置行拖拽手柄列（`true` 或局部分配，支持自动左固定与去重） |
+| `showCheckbox` | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置多选列（默认 `40px` + `fixed: "left"`，传 `{ width, fixed, slots }` 可覆盖，自动去重） |
+| `showRadio`   | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置单选列（默认 `40px` + 空标题 + `fixed: "left"`，传 `{ title, width, fixed }` 可覆盖，自动去重） |
+| `showSeq`     | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置序号列（默认 `48px` + `fixed: "left"`，传 `{ title, seqStartIndex, ... }` 可覆盖，自动去重） |
+| `showExpand`  | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置展开箭头列（默认 `40px` + `fixed: "left"`，传对象可覆盖，自动去重） |
+| `showDrag`    | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷前置行拖拽手柄列（默认 `40px` + `fixed: "left"`，传对象可覆盖，自动去重） |
 | `showAction`  | `VueUtilityColumnOption<Row>`                               | 否   | `false`  | 快捷后置操作列（`true` 或 `{ title, width, fixed, ... }`，默认 `field: 'action'`、右固定、配合 `#action` 插槽，支持自动去重） |
 | `data`        | `MaybeRefOrGetter<Row[]>`                                   | 否   | —        | **单向**数据源（不支持 `v-model`），修改数据请用 `tableApi`                                                        |
 | `api`         | `(params: UTableFetchParams) => Promise<unknown> \| unknown` | 否   | —        | 远程请求函数，配合 `reload()`                                                                                              |

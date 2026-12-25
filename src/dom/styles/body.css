@@ -57,6 +57,12 @@
   padding: 0;
 }
 
+.ut-cell.ut-cell--seq,
+.ut-header-cell.ut-header-cell--seq {
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
 .ut-cell.ut-cell--seq {
   color: var(--ut-muted-color);
   font-variant-numeric: tabular-nums;

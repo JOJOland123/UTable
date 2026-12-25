@@ -16,7 +16,7 @@ export const UTILITY_SHORTCUT_SPECS = [
   { key: "showDrag", type: "drag", defaultTitle: "" },
   { key: "showExpand", type: "expand", defaultTitle: "" },
   { key: "showCheckbox", type: "checkbox", defaultTitle: "" },
-  { key: "showRadio", type: "radio", defaultTitle: "单选" },
+  { key: "showRadio", type: "radio", defaultTitle: "" },
   { key: "showSeq", type: "seq", defaultTitle: "#" },
 ] as const;
 
@@ -117,32 +117,24 @@ export function convertVueColumns<Row>(
 }
 
 /**
- * 递归扫描列配置元信息，收集已声明的功能列类型与字段名并判断是否存在左固定列
+ * 递归扫描列配置元信息，收集已声明的功能列类型与字段名
  * @param cols 待扫描的 Vue 列配置列表
  * @param existingTypes 用于记录已存在的功能列 type 集合（防重复前置）
  * @param existingFields 用于记录已存在的列 field 集合（防重复追加操作列）
- * @returns 是否存在任意左固定列
  */
 function scanColumnMeta<Row>(
   cols: readonly VueColumnDef<Row>[],
   existingTypes: Set<string>,
   existingFields: Set<string>,
-): boolean {
-  let hasLeftFixed = false;
+): void {
   for (let i = 0; i < cols.length; i++) {
     const col = cols[i]!;
-    if (col.fixed === "left") hasLeftFixed = true;
     if (col.type) existingTypes.add(col.type);
     if (col.field) existingFields.add(col.field);
-    if (
-      col.children &&
-      col.children.length > 0 &&
-      scanColumnMeta(col.children, existingTypes, existingFields)
-    ) {
-      hasLeftFixed = true;
+    if (col.children && col.children.length > 0) {
+      scanColumnMeta(col.children, existingTypes, existingFields);
     }
   }
-  return hasLeftFixed;
 }
 
 /**
@@ -170,7 +162,7 @@ export function mergeUtilityColumns(
   const existingTypes = new Set<string>();
   /** 已手写的业务列 field 集合，用于自动跳过重复追加操作列 */
   const existingFields = new Set<string>();
-  const hasLeftFixed = scanColumnMeta(columns, existingTypes, existingFields);
+  scanColumnMeta(columns, existingTypes, existingFields);
   /** 待前置的功能列列表 */
   const prepended: VueColumnDef<Record<string, unknown>>[] = [];
 
@@ -184,7 +176,7 @@ export function mergeUtilityColumns(
     const col: VueColumnDef<Record<string, unknown>> = overrides
       ? { title: spec.defaultTitle, ...overrides, type: spec.type }
       : { type: spec.type, title: spec.defaultTitle };
-    if (hasLeftFixed && !(overrides && "fixed" in overrides)) {
+    if (!(overrides && "fixed" in overrides)) {
       col.fixed = "left";
     }
     prepended.push(col);

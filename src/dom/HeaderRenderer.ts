@@ -353,6 +353,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     if (col.filter) cls += " is-filterable";
     if (isFiltered) cls += " is-filtered";
     if (col.def.type === "checkbox" || col.def.type === "radio") cls += " ut-header-cell--selector";
+    else if (col.def.type === "seq") cls += " ut-header-cell--seq";
     if (sortOrder === "asc") cls += " is-sort-asc";
     else if (sortOrder === "desc") cls += " is-sort-desc";
     if (col.align === "center" || (!col.align && col.def.type)) cls += " is-align-center";
@@ -445,11 +446,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       if (slot.customHost) slot.customHost.style.display = "none";
       slot.titleEl.style.display = "";
       const titleText =
-        col.def.type === "radio"
-          ? col.def.title || "单选"
-          : col.def.type === "seq"
-            ? col.def.title || "#"
-            : col.def.title;
+        col.def.type === "seq" ? col.def.title || "#" : (col.def.title ?? "");
       if (slot.titleNode.nodeValue !== titleText) {
         slot.titleNode.nodeValue = titleText;
       }

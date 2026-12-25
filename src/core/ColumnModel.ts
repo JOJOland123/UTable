@@ -136,8 +136,8 @@ export class ColumnModel<Row = Record<string, unknown>> {
 
   private computeLeafMinWidth(col: ColumnDef<Row>): number {
     if (isNumber(col.minWidth)) return col.minWidth;
-    if (col.type && col.type !== "seq") return 48;
-    if (col.type === "seq") return DEFAULT_MIN_COLUMN_WIDTH;
+    if (col.type && col.type !== "seq") return 40;
+    if (col.type === "seq") return 48;
     return isNumber(this.defaults.minWidth) && this.defaults.minWidth > 0
       ? this.defaults.minWidth
       : DEFAULT_MIN_COLUMN_WIDTH;
@@ -283,7 +283,7 @@ export class ColumnModel<Row = Record<string, unknown>> {
     for (let i = 0; i < activeLeaves.length; i++) {
       const leaf = activeLeaves[i]!;
       const explicitWidth = leaf.widthOverride ?? leaf.def.width;
-      const utilityDefaultWidth = leaf.def.type === "seq" ? 56 : 48;
+      const utilityDefaultWidth = leaf.def.type === "seq" ? 48 : 40;
       const base = isNumber(explicitWidth)
         ? Math.max(leaf.minWidth, explicitWidth)
         : leaf.def.type

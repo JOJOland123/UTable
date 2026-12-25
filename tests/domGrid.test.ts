@@ -1302,10 +1302,15 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     activeGrids.push(grid);
 
     const colModel = new ColumnModel<Employee>();
-    colModel.setColumns([{ type: "seq", title: "" }, { field: "name", title: "姓名" }]);
+    colModel.setColumns([
+      { type: "checkbox", title: "" },
+      { type: "seq", title: "" },
+      { field: "name", title: "姓名" },
+    ]);
     colModel.layout(800);
-    expect(colModel.getColumn("seq")?.width).toBe(56);
-    expect(colModel.getColumn("name")?.width).toBe(744);
+    expect(colModel.getColumn("checkbox")?.width).toBe(40);
+    expect(colModel.getColumn("seq")?.width).toBe(48);
+    expect(colModel.getColumn("name")?.width).toBe(712);
 
     const seqHeader = container.querySelector<HTMLElement>(".ut-header-cell[data-col-id='seq']")!;
     expect(seqHeader.textContent?.trim()).toBe("#");

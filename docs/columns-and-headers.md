@@ -12,7 +12,7 @@
 | `title` | `string` | 表头显示标题 |
 | `titleHelp` | `string` | 表头问号悬浮提示 |
 | `editIcon` | `boolean \| string` | 表头可编辑铅笔图标（传 `true` 使用默认文案 `"可编辑"`，传字符串自定义提示，传 `false` 排除表格级开启后的单列；表格级传 `false` 时强制全表隐藏） |
-| `width` / `minWidth` | `number` | 列宽与最小列宽边界限制（不设置时普通列继承表格级 `minWidth`，默认 `50px`；功能列默认 `48~56px`） |
+| `width` / `minWidth` | `number` | 列宽与最小列宽边界限制（不设置时普通列继承表格级 `minWidth`，默认 `50px`；功能列默认 `40~48px`） |
 | `flex` | `number` | 视口有富余宽度时的弹性分配权重 |
 | `fixed` | `"left" \| "right" \| null` | 左右固定列配置（视口过窄时自适应降级防锁死） |
 | `align` | `"left" \| "center" \| "right"` | 对齐方式（普通列默认继承表格级 `align`，未设时 `"left"`；内置功能列默认居中） |
@@ -26,7 +26,7 @@
 ### 1.1 内置序号列
 
 - 序号按当前展示视图的 `dataIndex + (seqStartIndex ?? 1)` 计算；若接入服务端分页，传入 `seqStartIndex: (page - 1) * pageSize + 1`（或开启内置分页默认 `seqContinuous: true`）即可跨页连号。
-- 序号列自动采用紧凑宽度 `56px`、居中与等宽数字展示，且自动忽略排序/搜索/粘贴覆盖；在置顶行与表尾汇总行中默认显示空串（配置了列级 `summary` 则正常输出汇总结果）。
+- 序号列自动采用紧凑宽度 `48px`、居中与等宽数字展示，且自动忽略排序/搜索/粘贴覆盖；在置顶行与表尾汇总行中默认显示空串（配置了列级 `summary` 则正常输出汇总结果）。
 
 <!-- framework:vue -->
 Vue 3 推荐直接通过表格级快捷 Props 开启 `showSeq`（以及 `showAction` 后置操作列），无需往业务 `columns` 中混写功能列：
