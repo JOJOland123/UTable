@@ -298,6 +298,11 @@ export class ContextMenuController<Row = Record<string, unknown>> {
     this.currentCtx = ctx;
     this.currentItems = items;
     this.menuEl.dataset.theme = this.opts.rootEl.dataset.theme ?? "light";
+    if (this.opts.rootEl.dataset.themeLocked === "1") {
+      this.menuEl.dataset.themeLocked = "1";
+    } else {
+      delete this.menuEl.dataset.themeLocked;
+    }
     this.menuEl.textContent = "";
 
     for (let i = 0; i < items.length; i++) {

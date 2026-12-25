@@ -421,6 +421,11 @@ export function createColumnSettingsPlugin<Row = Record<string, unknown>>(
         const hostRoot = bar.closest<HTMLElement>(".ut-root") ?? bar;
         attachPopupLayer(popoverEl, hostRoot, undefined, 10060, 60);
         popoverEl.dataset.theme = ctx.grid.getTheme();
+        if (hostRoot.dataset.themeLocked === "1") {
+          popoverEl.dataset.themeLocked = "1";
+        } else {
+          delete popoverEl.dataset.themeLocked;
+        }
         buildList();
         popoverEl.hidden = false;
         const btnRect = settingsBtn.getBoundingClientRect();

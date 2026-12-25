@@ -591,7 +591,8 @@
   font-size: 12px;
 }
 
-.ut-col-settings-popover[data-theme="dark"] {
+.ut-col-settings-popover[data-theme="dark"],
+:where(html.dark) .ut-col-settings-popover:not([data-theme-locked="1"]) {
   background-color: #171e27;
   border-color: rgba(148, 163, 184, 0.25);
   color: #e2e8f0;

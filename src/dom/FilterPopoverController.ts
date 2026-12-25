@@ -61,6 +61,11 @@ export class FilterPopoverController<Row = Record<string, unknown>> {
     const loc = this.opts.getLocale ? this.opts.getLocale() : DEFAULT_LOCALE;
     this.activeColId = colId;
     this.popoverEl.dataset.theme = this.opts.rootEl.dataset.theme ?? "light";
+    if (this.opts.rootEl.dataset.themeLocked === "1") {
+      this.popoverEl.dataset.themeLocked = "1";
+    } else {
+      delete this.popoverEl.dataset.themeLocked;
+    }
     this.popoverEl.textContent = "";
 
     const header = document.createElement("div");

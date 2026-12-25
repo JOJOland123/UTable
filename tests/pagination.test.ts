@@ -599,4 +599,37 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     app.unmount();
     outerHost.remove();
   });
+
+  it("leaves data-theme-locked unset when theme is omitted and propagates lock to size menu on explicit theme", () => {
+    const host1 = createHost();
+    const g1 = createGrid(host1, {
+      columns: [
+        { field: "id", title: "ID", width: 80 },
+        { field: "name", title: "Name", width: 140 },
+      ],
+      data: makeRows(30),
+      rowKey: "id",
+      pagination: { mode: "client", pageSize: 10 },
+    });
+    const root1 = host1.querySelector<HTMLElement>(".ut-root")!;
+    expect(root1.dataset.theme).toBe("light");
+    expect(root1.dataset.themeLocked).toBeUndefined();
+
+    // 打开每页条数下拉菜单：未显式锁定主题时不带 data-theme-locked，允许 html.dark 自动生效
+    const trigger1 = host1.querySelector<HTMLButtonElement>(".ut-pagination-sizes")!;
+    trigger1.click();
+    const menu1 = document.querySelector<HTMLElement>(".ut-pagination-size-menu")!;
+    expect(menu1).toBeTruthy();
+    expect(menu1.dataset.themeLocked).toBeUndefined();
+    trigger1.click();
+
+    // 显式调用 setTheme("light") 后锁定主题，并透传到下拉菜单
+    g1.setTheme("light");
+    expect(root1.dataset.themeLocked).toBe("1");
+    trigger1.click();
+    const menu2 = document.querySelector<HTMLElement>(".ut-pagination-size-menu")!;
+    expect(menu2.dataset.themeLocked).toBe("1");
+    g1.destroy();
+    host1.remove();
+  });
 });
