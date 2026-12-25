@@ -2,6 +2,14 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.7.5 (2026-12-25)
+
+### 新特性
+- 新增滚动条常驻开关 alwaysShowScrollbar、改用继承字体并支持表头字号联动
+
+### 性能优化
+- 为 auto-height 外层快速滚动补齐防回流、overscan 收窄与悬停屏蔽保护
+
 ## v0.7.4 (2026-12-24)
 
 ### 问题修复
