@@ -3771,4 +3771,60 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(headerCheckbox.disabled).toBe(true);
     expect(headerCheckbox.checked).toBe(false);
   });
+
+  it("does not apply .ut-cell--wrap to selector columns (checkbox/radio/expand/drag) when showOverflow is false", () => {
+    const container = createContainer();
+    const grid = createGrid<{ id: number; name: string }>(container, {
+      columns: [
+        { type: "drag", title: "", width: 40 },
+        { type: "expand", title: "", width: 40 },
+        { type: "radio", title: "", width: 40 },
+        {
+          type: "checkbox",
+          title: "",
+          width: 72,
+          align: "center",
+          cellRenderer: {
+            mount(el) {
+              el.textContent = "X";
+            },
+          },
+        },
+        { field: "name", title: "名称", width: 200 },
+      ],
+      data: [{ id: 1, name: "长文本测试" }],
+      rowKey: "id",
+      showOverflow: false,
+      expandable: {
+        renderer: {
+          mount(el) {
+            el.textContent = "详情";
+          },
+        },
+      },
+    });
+    activeGrids.push(grid);
+
+    const selectorCells = container.querySelectorAll<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell--selector",
+    );
+    expect(selectorCells.length).toBe(4);
+    selectorCells.forEach((cell) => {
+      expect(cell.classList.contains("ut-cell--wrap")).toBe(false);
+    });
+
+    const checkboxCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell--selector-slot",
+    )!;
+    expect(checkboxCell).not.toBeNull();
+    expect(checkboxCell.classList.contains("ut-cell--wrap")).toBe(false);
+    expect(checkboxCell.classList.contains("is-align-center")).toBe(true);
+    expect(checkboxCell.querySelector(".ut-selector-slot")?.textContent).toBe("X");
+
+    // 普通数据列在 showOverflow: false 下依然正常获得 .ut-cell--wrap
+    const nameCell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='name']",
+    )!;
+    expect(nameCell.classList.contains("ut-cell--wrap")).toBe(true);
+  });
 });

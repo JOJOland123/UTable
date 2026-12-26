@@ -520,9 +520,9 @@ export class CellPool<Row = Record<string, unknown>> {
       ? bridge.getCellOverflowSpec(col)
       : { mode: "tooltip", lines: 1 };
     const nextClampLines = overflowSpec.lines > 1 && !isSelector ? overflowSpec.lines : 0;
-    if (overflowSpec.mode === "none") {
+    if (overflowSpec.mode === "none" && !isSelector) {
       className +=
-        useBlockEllipsis && !isSelector && treeMeta === null
+        useBlockEllipsis && treeMeta === null
           ? " ut-cell--text ut-cell--wrap"
           : " ut-cell--wrap";
     } else if (nextClampLines > 1) {
@@ -654,6 +654,7 @@ export class CellPool<Row = Record<string, unknown>> {
           slot.selectorInput = null;
         }
         if (slot.lastSelectorType !== "expand") {
+          this.unmountSlot(slot);
           slot.el.textContent = "";
           slot.selectorSlotHost = null;
           slot.lastSelectorType = "expand";
@@ -761,6 +762,7 @@ export class CellPool<Row = Record<string, unknown>> {
       const selectorType: "checkbox" | "radio" =
         col.def.type === "radio" ? "radio" : "checkbox";
       if (!slot.selectorInput || !slot.selectorLabel || slot.lastSelectorType !== selectorType) {
+        this.unmountSlot(slot);
         slot.el.textContent = "";
         slot.selectorSlotHost = null;
         const label = document.createElement("label");

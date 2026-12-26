@@ -73,11 +73,18 @@
   padding: 0 10px;
   gap: 7px;
   justify-content: flex-start;
+  align-items: center;
 }
 
-.ut-cell.ut-cell--selector-slot .ut-selector-hit {
+.ut-cell.ut-cell--selector-slot .ut-selector-hit,
+.ut-cell.ut-cell--selector-slot .ut-expand-toggle {
   width: auto;
   flex: 0 0 auto;
+}
+
+.ut-cell.ut-cell--selector-slot.is-align-center .ut-selector-slot,
+.ut-cell.ut-cell--selector-slot.is-align-right .ut-selector-slot {
+  flex: 0 1 auto;
 }
 
 .ut-selector-slot {
@@ -87,6 +94,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ut-selector-slot:empty {
+  display: none;
 }
 
 .ut-selector-hit {
