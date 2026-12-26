@@ -66,6 +66,7 @@ export class KeyboardController<Row> {
     }
 
     if (event.key === "Escape") {
+      if (event.isComposing) return;
       if (this.opts.isSearchOpen()) {
         event.preventDefault();
         this.opts.closeSearch();

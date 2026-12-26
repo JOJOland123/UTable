@@ -37,6 +37,7 @@ export class SearchBarController {
   private showReplace = false;
   private openState = false;
   private isComposing = false;
+  private skipNextInputAfterComposition = false;
   private stickyTop = 0;
   private debounceTimer: number | null = null;
   private destroyed = false;
@@ -110,19 +111,31 @@ export class SearchBarController {
     input.setAttribute("aria-label", "表内查找关键词");
     input.addEventListener("compositionstart", () => {
       this.isComposing = true;
+      this.skipNextInputAfterComposition = false;
       this.clearDebounceTimer();
     });
     input.addEventListener("compositionend", () => {
       this.isComposing = false;
+      this.skipNextInputAfterComposition = true;
+      queueMicrotask(() => {
+        this.skipNextInputAfterComposition = false;
+      });
       if (this.destroyed || !this.openState) return;
       this.scheduleSearchInput(input.value);
     });
     input.addEventListener("input", (e) => {
       if (this.isComposing || (e as InputEvent).isComposing) return;
+      if (this.skipNextInputAfterComposition) {
+        this.skipNextInputAfterComposition = false;
+        return;
+      }
       this.scheduleSearchInput(input.value);
     });
     input.addEventListener("keydown", (e) => {
-      if (this.isComposing || e.isComposing) return;
+      if (this.isComposing || e.isComposing) {
+        if (e.key === "Escape") e.stopPropagation();
+        return;
+      }
       if (e.key === "Enter") {
         e.preventDefault();
         const res = e.shiftKey ? this.opts.onPrev() : this.opts.onNext();
@@ -191,6 +204,10 @@ export class SearchBarController {
     repInput.placeholder = loc.replacePlaceholder;
     repInput.setAttribute("aria-label", loc.replacePlaceholder);
     repInput.addEventListener("keydown", (e) => {
+      if (e.isComposing) {
+        if (e.key === "Escape") e.stopPropagation();
+        return;
+      }
       if (e.key === "Escape") {
         e.preventDefault();
         this.close();
@@ -276,6 +293,8 @@ export class SearchBarController {
     this.ensureMounted();
     if (!this.barEl || !this.queryInput) return;
     this.openState = true;
+    this.isComposing = false;
+    this.skipNextInputAfterComposition = false;
     this.barEl.hidden = false;
     this.syncReplaceVisibility();
 
@@ -292,6 +311,8 @@ export class SearchBarController {
   /** 关闭查找浮条 */
   close(): void {
     this.clearDebounceTimer();
+    this.isComposing = false;
+    this.skipNextInputAfterComposition = false;
     if (!this.openState) return;
     this.openState = false;
     if (this.barEl) this.barEl.hidden = true;
@@ -347,6 +368,7 @@ export class SearchBarController {
     this.clearDebounceTimer();
     this.openState = false;
     this.isComposing = false;
+    this.skipNextInputAfterComposition = false;
     this.stickyTop = 0;
     this.barEl?.remove();
     this.barEl = null;

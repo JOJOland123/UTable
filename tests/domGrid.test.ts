@@ -3654,22 +3654,27 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     const input = container.querySelector<HTMLInputElement>(".ut-search-input")!;
     const counter = container.querySelector<HTMLElement>(".ut-search-count")!;
 
-    // 1. IME 组合输入期间不触发搜索，Enter 也不误跳
+    // 1. IME 组合输入期间不触发搜索，Enter 不误跳，Escape 也不误关查找面板
     input.dispatchEvent(new Event("compositionstart"));
     input.value = "beij";
     input.dispatchEvent(new Event("input"));
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
     expect(searchChangeCount).toBe(0);
     expect(counter.textContent).toBe("0 / 0");
+    expect(container.querySelector<HTMLElement>(".ut-search-bar")!.hidden).toBe(false);
 
-    // 选词上屏触发 compositionend 后立即执行搜索
+    // 选词上屏触发 compositionend 后立即执行搜索；紧随其后的 Safari 风格同步 input 不重复触发
     input.value = "北京";
     input.dispatchEvent(new Event("compositionend"));
+    input.dispatchEvent(new Event("input"));
     expect(searchChangeCount).toBe(1);
     expect(lastTotal).toBe(1);
     expect(counter.textContent).toBe("1 / 1");
 
-    // 2. 失焦后模拟 loading + setData 刷新数据：保留输入框中的关键词并自动基于新数据重搜
+    // 2. 失焦后模拟 loading + setData 刷新数据：保留输入框中的关键词、自动重搜且不发虚假 0 事件
     input.blur();
     grid.setLoading(true);
     grid.setData([
@@ -3681,5 +3686,17 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
 
     expect(input.value).toBe("北京");
     expect(counter.textContent).toBe("1 / 2");
+    expect(searchChangeCount).toBe(2);
+    expect(lastTotal).toBe(2);
+    expect(document.activeElement).not.toBe(input);
+
+    // 3. 组合输入中途关闭面板再重开：isComposing 必须复位，后续普通输入正常触发搜索
+    input.dispatchEvent(new Event("compositionstart"));
+    grid.closeSearch();
+    grid.openSearch();
+    input.value = "广州";
+    input.dispatchEvent(new Event("input"));
+    expect(counter.textContent).toBe("1 / 1");
+    expect(lastTotal).toBe(1);
   });
 });

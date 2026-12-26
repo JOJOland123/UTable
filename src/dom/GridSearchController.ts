@@ -248,10 +248,14 @@ export class GridSearchController<Row> {
   clearOnDataReset(): void {
     if (!this.enabled) return;
     this.cancelAsync();
+    const isOpen = this.bar.isOpen();
+    const willRerun = isOpen && Boolean(this.bar.getQuery().trim());
     const res = this.model.clear();
     this.textHighlighter?.clear();
-    this.bar.syncResult(res, { preserveInput: this.bar.isOpen() });
-    this.opts.emitSearchChange(res);
+    this.bar.syncResult(res, { preserveInput: isOpen });
+    if (!willRerun) {
+      this.opts.emitSearchChange(res);
+    }
   }
 
   /** 数据重置渲染完成后，若查找面板仍打开且存在关键词则基于新数据静默重搜（不抢焦点、不跳滚） */
