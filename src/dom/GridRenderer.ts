@@ -2703,6 +2703,7 @@ export function createGrid<Row = Record<string, unknown>>(
         }
       }
       renderSync();
+      searchController.rerunIfOpen();
       refreshStatusBar();
     },
     updateRow(rowKey: RowKey, patch: Partial<Row>, source: RowChangeSource = "api") {

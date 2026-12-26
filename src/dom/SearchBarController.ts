@@ -36,6 +36,7 @@ export class SearchBarController {
   private caseSensitive = false;
   private showReplace = false;
   private openState = false;
+  private isComposing = false;
   private stickyTop = 0;
   private debounceTimer: number | null = null;
   private destroyed = false;
@@ -49,6 +50,20 @@ export class SearchBarController {
       window.clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
+  }
+
+  private scheduleSearchInput(query: string): void {
+    const count = this.opts.getRowCount?.() ?? 0;
+    if (count > 2000) {
+      this.clearDebounceTimer();
+      this.debounceTimer = window.setTimeout(() => {
+        this.debounceTimer = null;
+        if (this.destroyed || !this.openState) return;
+        this.triggerSearchNow(query);
+      }, 120);
+      return;
+    }
+    this.triggerSearchNow(query);
   }
 
   private triggerSearchNow(query: string): void {
@@ -93,20 +108,21 @@ export class SearchBarController {
     input.className = "ut-search-input";
     input.placeholder = loc.searchPlaceholder;
     input.setAttribute("aria-label", "表内查找关键词");
-    input.addEventListener("input", () => {
-      const count = this.opts.getRowCount?.() ?? 0;
-      if (count > 2000) {
-        this.clearDebounceTimer();
-        this.debounceTimer = window.setTimeout(() => {
-          this.debounceTimer = null;
-          if (this.destroyed || !this.openState) return;
-          this.triggerSearchNow(input.value);
-        }, 120);
-        return;
-      }
-      this.triggerSearchNow(input.value);
+    input.addEventListener("compositionstart", () => {
+      this.isComposing = true;
+      this.clearDebounceTimer();
+    });
+    input.addEventListener("compositionend", () => {
+      this.isComposing = false;
+      if (this.destroyed || !this.openState) return;
+      this.scheduleSearchInput(input.value);
+    });
+    input.addEventListener("input", (e) => {
+      if (this.isComposing || (e as InputEvent).isComposing) return;
+      this.scheduleSearchInput(input.value);
     });
     input.addEventListener("keydown", (e) => {
+      if (this.isComposing || e.isComposing) return;
       if (e.key === "Enter") {
         e.preventDefault();
         const res = e.shiftKey ? this.opts.onPrev() : this.opts.onNext();
@@ -288,8 +304,22 @@ export class SearchBarController {
     return this.openState;
   }
 
-  /** 同步最新命中计数到面板 */
-  syncResult(result: SearchResult): void {
+  /** 获取当前输入框中的查找关键词 */
+  getQuery(): string {
+    return this.queryInput?.value ?? "";
+  }
+
+  /** 获取当前是否开启区分大小写 */
+  isCaseSensitive(): boolean {
+    return this.caseSensitive;
+  }
+
+  /**
+   * 同步最新命中计数到面板
+   * @param result 搜索结果快照
+   * @param options 可选控制项（preserveInput 为 true 时保留输入框当前词不覆写）
+   */
+  syncResult(result: SearchResult, options?: { preserveInput?: boolean }): void {
     if (!this.counterEl) return;
     if (result.total === 0) {
       this.counterEl.textContent = "0 / 0";
@@ -297,7 +327,12 @@ export class SearchBarController {
       const suffix = result.truncated ? "+" : "";
       this.counterEl.textContent = `${result.activeIndex + 1} / ${result.total}${suffix}`;
     }
-    if (this.queryInput && this.queryInput.value !== result.query && document.activeElement !== this.queryInput) {
+    if (
+      !options?.preserveInput &&
+      this.queryInput &&
+      this.queryInput.value !== result.query &&
+      document.activeElement !== this.queryInput
+    ) {
       this.queryInput.value = result.query;
     }
     if (this.caseBtn) {
@@ -311,6 +346,7 @@ export class SearchBarController {
     this.destroyed = true;
     this.clearDebounceTimer();
     this.openState = false;
+    this.isComposing = false;
     this.stickyTop = 0;
     this.barEl?.remove();
     this.barEl = null;

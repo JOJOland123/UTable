@@ -107,46 +107,7 @@ export class GridSearchController<Row> {
       getConfig: () => opts.searchConfig,
       getLocale: opts.getLocale,
       getRowCount: opts.getRenderCount,
-      onSearch: (query, caseSensitive) => {
-        if (opts.getRenderCount() <= 5000) {
-          return this.find(query, { caseSensitive, jumpToFirst: true });
-        }
-        this.cancelAsync();
-        let jumpedFirst = false;
-        this.cancelActiveAsync = this.model.searchAsync(
-          {
-            query,
-            caseSensitive,
-            maxMatches: this.maxMatches,
-            getRowCount: opts.getRenderCount,
-            getItemAtRenderIndex: opts.getItemAtRenderIndex,
-            columns: opts.getDisplayColumns(),
-          },
-          {
-            onProgress: (res) => {
-              if (opts.isDestroyed()) return;
-              this.bar.syncResult(res);
-              if (!jumpedFirst && res.activeMatch) {
-                jumpedFirst = true;
-                opts.syncAllVisualHighlights();
-                this.scrollToMatch(res.activeMatch);
-                this.syncTextHighlights(res);
-              }
-            },
-            onComplete: (res) => {
-              this.cancelActiveAsync = null;
-              if (opts.isDestroyed()) return;
-              this.bar.syncResult(res);
-              opts.syncAllVisualHighlights();
-              if (!jumpedFirst && res.activeMatch) {
-                this.scrollToMatch(res.activeMatch);
-              }
-              this.syncTextHighlights(res);
-              opts.emitSearchChange(res);
-            },
-          },
-        );
-      },
+      onSearch: (query, caseSensitive) => this.runSearch(query, caseSensitive, true),
       onNext: () => this.findNext(),
       onPrev: () => this.findPrev(),
       onReplaceActive: (replacement) => {
@@ -236,14 +197,69 @@ export class GridSearchController<Row> {
     this.opts.emitSearchChange(res);
   }
 
-  /** 数据重置时清空搜索命中状态并同步工具条 */
+  /** 按数据规模自动选择同步或时间片异步搜索 */
+  private runSearch(
+    query: string,
+    caseSensitive: boolean,
+    jumpToFirst: boolean,
+  ): SearchResult | void {
+    const { opts } = this;
+    if (opts.getRenderCount() <= 5000) {
+      return this.find(query, { caseSensitive, jumpToFirst });
+    }
+    this.cancelAsync();
+    let jumpedFirst = !jumpToFirst;
+    this.cancelActiveAsync = this.model.searchAsync(
+      {
+        query,
+        caseSensitive,
+        maxMatches: this.maxMatches,
+        getRowCount: opts.getRenderCount,
+        getItemAtRenderIndex: opts.getItemAtRenderIndex,
+        columns: opts.getDisplayColumns(),
+      },
+      {
+        onProgress: (res) => {
+          if (opts.isDestroyed()) return;
+          this.bar.syncResult(res);
+          if (!jumpedFirst && res.activeMatch) {
+            jumpedFirst = true;
+            opts.syncAllVisualHighlights();
+            this.scrollToMatch(res.activeMatch);
+            this.syncTextHighlights(res);
+          }
+        },
+        onComplete: (res) => {
+          this.cancelActiveAsync = null;
+          if (opts.isDestroyed()) return;
+          this.bar.syncResult(res);
+          opts.syncAllVisualHighlights();
+          if (!jumpedFirst && res.activeMatch) {
+            this.scrollToMatch(res.activeMatch);
+          }
+          this.syncTextHighlights(res);
+          opts.emitSearchChange(res);
+        },
+      },
+    );
+  }
+
+  /** 数据重置时清空旧命中状态；若查找面板处于打开态则保留用户输入关键词 */
   clearOnDataReset(): void {
     if (!this.enabled) return;
     this.cancelAsync();
     const res = this.model.clear();
     this.textHighlighter?.clear();
-    this.bar.syncResult(res);
+    this.bar.syncResult(res, { preserveInput: this.bar.isOpen() });
     this.opts.emitSearchChange(res);
+  }
+
+  /** 数据重置渲染完成后，若查找面板仍打开且存在关键词则基于新数据静默重搜（不抢焦点、不跳滚） */
+  rerunIfOpen(): void {
+    if (!this.enabled || !this.bar.isOpen()) return;
+    const query = this.bar.getQuery();
+    if (!query.trim()) return;
+    this.runSearch(query, this.bar.isCaseSensitive(), false);
   }
 
   /**

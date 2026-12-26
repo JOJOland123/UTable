@@ -3630,4 +3630,56 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
       Object.defineProperty(globalThis, "Highlight", { configurable: true, value: origHlNoHl });
     }
   });
+
+  it("defers search during IME composition until compositionend and preserves open search query across setData reload", () => {
+    const container = createContainer();
+    let searchChangeCount = 0;
+    let lastTotal = 0;
+    const grid = createGrid<{ id: number; name: string }>(container, {
+      columns: [{ field: "name", title: "名称", width: 180 }],
+      data: [
+        { id: 1, name: "北京首都" },
+        { id: 2, name: "上海虹桥" },
+      ],
+      search: true,
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+    grid.on("search-change", (res) => {
+      searchChangeCount += 1;
+      lastTotal = res.total;
+    });
+
+    grid.openSearch();
+    const input = container.querySelector<HTMLInputElement>(".ut-search-input")!;
+    const counter = container.querySelector<HTMLElement>(".ut-search-count")!;
+
+    // 1. IME 组合输入期间不触发搜索，Enter 也不误跳
+    input.dispatchEvent(new Event("compositionstart"));
+    input.value = "beij";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    expect(searchChangeCount).toBe(0);
+    expect(counter.textContent).toBe("0 / 0");
+
+    // 选词上屏触发 compositionend 后立即执行搜索
+    input.value = "北京";
+    input.dispatchEvent(new Event("compositionend"));
+    expect(searchChangeCount).toBe(1);
+    expect(lastTotal).toBe(1);
+    expect(counter.textContent).toBe("1 / 1");
+
+    // 2. 失焦后模拟 loading + setData 刷新数据：保留输入框中的关键词并自动基于新数据重搜
+    input.blur();
+    grid.setLoading(true);
+    grid.setData([
+      { id: 10, name: "北京大兴" },
+      { id: 11, name: "北京首都" },
+      { id: 12, name: "广州白云" },
+    ]);
+    grid.setLoading(false);
+
+    expect(input.value).toBe("北京");
+    expect(counter.textContent).toBe("1 / 2");
+  });
 });
