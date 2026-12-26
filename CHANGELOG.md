@@ -2,6 +2,12 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.8.5 (2026-12-26)
+
+### 问题修复
+- **vue**: 默认在 reload() 刷新列表前清空多选与单选并保证事件一致（开启 reserveSelection 时保留）
+- **style**: 修复固定列选中行底边子像素浅蓝线并兼容锁高模式 overflow:clip 裁切
+
 ## v0.8.4 (2026-12-26)
 
 ### 问题修复
