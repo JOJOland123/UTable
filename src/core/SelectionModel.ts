@@ -19,6 +19,7 @@ export class SelectionModel<Row = Record<string, unknown>> {
   private lastRows: readonly Row[] = [];
   private lastGetRowKey: ((row: Row, index: number) => RowKey) | null = null;
   private knownRowKeySet: Set<RowKey> | null = null;
+  private lastRowIndexMap: Map<RowKey, number> | null = null;
 
   constructor(config?: SelectionConfig<Row>) {
     this.checkable = config?.checkable;
@@ -43,6 +44,7 @@ export class SelectionModel<Row = Record<string, unknown>> {
     this.lastRows = rows;
     this.lastGetRowKey = getRowKey;
     this.knownRowKeySet = null;
+    this.lastRowIndexMap = null;
     this.disabledKeys.clear();
 
     if (!this.checkable && !this.reserveSelection) {
@@ -180,6 +182,81 @@ export class SelectionModel<Row = Record<string, unknown>> {
   /** 获取当前可选行数量（总行数减去 checkable 禁用行数） */
   getSelectableCount(): number {
     return Math.max(0, this.totalCount - this.disabledKeys.size);
+  }
+
+  /** 按需惰性构建最近一次 syncRows 的主键 -> 索引映射（未调用单行增量同步时零开销） */
+  private ensureLastRowIndexMap(): Map<RowKey, number> | null {
+    if (!this.lastGetRowKey) return null;
+    if (!this.lastRowIndexMap) {
+      const map = new Map<RowKey, number>();
+      for (let i = 0; i < this.lastRows.length; i++) {
+        map.set(this.lastGetRowKey(this.lastRows[i]!, i), i);
+      }
+      this.lastRowIndexMap = map;
+    }
+    return this.lastRowIndexMap;
+  }
+
+  /** 按主键从最近一次同步的全量视图中 O(1) 获取行对象（用于局部回滚跨页/折叠子节点） */
+  getSyncedRowByKey(rowKey: RowKey): Row | undefined {
+    const idx = this.ensureLastRowIndexMap()?.get(rowKey);
+    return idx !== undefined ? this.lastRows[idx] : undefined;
+  }
+
+  /**
+   * 单行数据变更后 O(1) 增量重算该行的 checkable 禁用态（大表 updateRow/编辑零遍历）：
+   * - 仅处理存在于最近一次 syncRows 视图内的主键，自动忽略被筛选隐藏的行以防污染计数；
+   * - 使用与 syncRows 相同的视图下标传给 checkable(row, syncedIndex)。
+   * @param rowKey 目标行主键
+   * @param row 变更后的行对象
+   * @returns changed 表示禁用态或三态变化；selectionChanged 表示实际已选行集合发生变化
+   */
+  syncRowCheckable(
+    rowKey: RowKey,
+    row: Row,
+  ): { changed: boolean; selectionChanged: boolean } {
+    if (!this.checkable) return { changed: false, selectionChanged: false };
+    const syncedIndex = this.ensureLastRowIndexMap()?.get(rowKey);
+    if (syncedIndex === undefined) return { changed: false, selectionChanged: false };
+
+    const wasDisabled = this.disabledKeys.has(rowKey);
+    const nextDisabled = !this.checkable(row, syncedIndex);
+    if (wasDisabled === nextDisabled) return { changed: false, selectionChanged: false };
+
+    let selectionChanged = false;
+    if (nextDisabled) {
+      this.disabledKeys.add(rowKey);
+      const removedSelected = this.selectedKeys.delete(rowKey);
+      const wasExcluded = this.excludedKeys.delete(rowKey);
+      if (this.reserveSelection) {
+        const removedFromCurrent = this.currentRowKeySet?.delete(rowKey) ?? false;
+        if (removedSelected) {
+          selectionChanged = true;
+          if (removedFromCurrent && this.currentSelectedCount > 0) {
+            this.currentSelectedCount -= 1;
+          }
+        }
+      } else if (this.selectAllMode) {
+        if (!wasExcluded) selectionChanged = true;
+      } else if (removedSelected) {
+        selectionChanged = true;
+      }
+      if (this.selectAllMode && this.getSelectableCount() === 0) {
+        this.selectAllMode = false;
+        this.excludedKeys.clear();
+      }
+    } else {
+      this.disabledKeys.delete(rowKey);
+      if (this.reserveSelection) {
+        this.currentRowKeySet?.add(rowKey);
+        if (this.selectedKeys.has(rowKey)) {
+          this.currentSelectedCount += 1;
+        }
+      } else if (this.selectAllMode) {
+        this.excludedKeys.add(rowKey);
+      }
+    }
+    return { changed: true, selectionChanged };
   }
 
   private hasKnownRowKey(rowKey: RowKey): boolean {
@@ -374,6 +451,7 @@ export class SelectionModel<Row = Record<string, unknown>> {
       const wasExcluded = this.excludedKeys.delete(key);
       const hadKnownSet = this.knownRowKeySet !== null;
       const wasKnown = hadKnownSet ? this.knownRowKeySet!.delete(key) : true;
+      this.lastRowIndexMap?.delete(key);
       if (this.currentRowKeySet?.delete(key) && wasSelected) {
         this.currentSelectedCount = Math.max(0, this.currentSelectedCount - 1);
       }

@@ -394,6 +394,22 @@ export function createGrid<Row = Record<string, unknown>>(
     onEmitPageChange: (payload) => emit("page-change", payload),
   });
 
+  /** 派发行变更事件并在配置了 selection.checkable 时 O(1) 增量同步单行禁用态 */
+  const notifyRowChange = (payload: Parameters<GridEventMap<Row>["row-change"]>[0]): void => {
+    let selectionChanged = false;
+    if (options.selection?.checkable) {
+      const synced = selectionModel.syncRowCheckable(payload.rowKey, payload.row);
+      if (synced.changed) {
+        selectionVersion += 1;
+      }
+      selectionChanged = synced.selectionChanged;
+    }
+    emit("row-change", payload);
+    if (selectionChanged) {
+      emitCheckboxChange();
+    }
+  };
+
   const syncPaginationSlice = (): void => {
     renderedRows = paginationController.sliceDisplayRows(displayRows);
   };
@@ -419,7 +435,7 @@ export function createGrid<Row = Record<string, unknown>>(
           singleRenderIndex !== undefined ? singleRenderIndex : rowIndexMap.get(rowKey);
         invalidateMeasuredRow(renderIdx, rowKey);
         rowPool.markRowDirty(rowKey);
-        emit("row-change", {
+        notifyRowChange({
           row: bucket.row,
           rowKey,
           rowIndex: bucket.dataIndex,
@@ -520,14 +536,10 @@ export function createGrid<Row = Record<string, unknown>>(
     markRowDirty: (rowKey) => rowPool.markRowDirty(rowKey),
     revalidateRowIfNeeded: (row, dataIndex, rowKey) =>
       validationController.revalidateRowIfNeeded(row, dataIndex, rowKey),
-    emitRowChange: (payload) => emit("row-change", payload),
+    emitRowChange: notifyRowChange,
     onDataMutated: () => {
       dataVersion += 1;
       forceRender = true;
-      if (options.selection?.checkable) {
-        selectionModel.syncRows(renderedRows, getRowKey);
-        selectionVersion += 1;
-      }
     },
     scheduleRender: () => scheduleRender(),
     renderSync: () => renderSync(),
@@ -567,9 +579,34 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     onRowsReverted: (revertedKeys) => {
       historyController.clearRows(revertedKeys);
+      if (options.selection?.checkable) {
+        let changed = false;
+        let selectionChanged = false;
+        for (let i = 0; i < revertedKeys.length; i++) {
+          const key = revertedKeys[i]!;
+          const rIdx = rowIndexMap.get(key);
+          const item = rIdx !== undefined ? getDataAtRenderIndex(rIdx) : null;
+          const row = item ? item.row : selectionModel.getSyncedRowByKey(key);
+          if (row) {
+            const res = selectionModel.syncRowCheckable(key, row);
+            if (res.changed) changed = true;
+            if (res.selectionChanged) selectionChanged = true;
+          }
+        }
+        if (changed) selectionVersion += 1;
+        if (selectionChanged) emitCheckboxChange();
+      }
     },
     onFullRevert: () => {
       historyController.clear({ emit: historyController.enabled });
+      if (options.selection?.checkable) {
+        const prevSelectedCount = selectionModel.getState().selectedCount;
+        selectionModel.syncRows(treeModel.isActive() ? lastTreeAllNodes : displayRows, getRowKey);
+        selectionVersion += 1;
+        if (selectionModel.getState().selectedCount !== prevSelectedCount) {
+          emitCheckboxChange();
+        }
+      }
       rowPool.markAllDirty();
     },
   });
@@ -591,7 +628,7 @@ export function createGrid<Row = Record<string, unknown>>(
     syncAllVisualHighlights: () => syncAllVisualHighlights(),
     triggerFlashCells: (targets) => cellFlashController.triggerFlashCells(targets),
     refreshStatusBar: () => refreshStatusBar(),
-    emitRowChange: (payload) => emit("row-change", payload),
+    emitRowChange: notifyRowChange,
     emitHistoryChange: (snapshot) => emit("history-change", snapshot),
   });
   const cellTooltipController = new CellTooltipController<Row>({
@@ -1263,7 +1300,7 @@ export function createGrid<Row = Record<string, unknown>>(
       rowPool.markRowDirty(rowKey);
       dataVersion += 1;
       forceRender = true;
-      emit("row-change", {
+      notifyRowChange({
         row: nextRow,
         rowKey,
         rowIndex: dataIndex,
@@ -1301,7 +1338,7 @@ export function createGrid<Row = Record<string, unknown>>(
       rowPool.markRowDirty(rowKey);
       dataVersion += 1;
       forceRender = true;
-      emit("row-change", {
+      notifyRowChange({
         row: nextRow,
         rowKey,
         rowIndex: dataIndex,
@@ -2258,7 +2295,7 @@ export function createGrid<Row = Record<string, unknown>>(
     refreshStatusBar,
     emitCopy: (payload) => emit("copy", payload),
     emitPaste: (payload) => emit("paste", payload),
-    emitRowChange: (payload) => emit("row-change", payload),
+    emitRowChange: notifyRowChange,
     isDestroyed: () => destroyed,
   });
 

@@ -188,4 +188,73 @@ describe("SelectionModel", () => {
       headerState: "none",
     });
   });
+
+  it("syncRowCheckable updates single row in O(1), ignores out-of-view keys, keeps selectAll exclusions, and handles reserveSelection", () => {
+    interface CheckableRow {
+      id: number;
+      locked?: boolean;
+    }
+    const rows: CheckableRow[] = [
+      { id: 1, locked: false },
+      { id: 2, locked: false },
+    ];
+    const model = new SelectionModel<CheckableRow>({
+      checkable: (row) => !row.locked,
+    });
+    model.syncRows(rows, (r) => r.id);
+
+    // 1. 更新不在当前视图内的隐藏行键：必须忽略，不得污染 selectableCount
+    expect(model.syncRowCheckable(999, { id: 999, locked: true })).toEqual({
+      changed: false,
+      selectionChanged: false,
+    });
+    expect(model.getSelectableCount()).toBe(2);
+
+    // 2. 全选态下禁用已选行 -> selectionChanged=true；再恢复可选 -> 不自动勾选，进入 indeterminate
+    model.toggleAll(true);
+    expect(model.syncRowCheckable(1, { id: 1, locked: true })).toEqual({
+      changed: true,
+      selectionChanged: true,
+    });
+    expect(model.getSelectableCount()).toBe(1);
+    expect(model.getState()).toMatchObject({ selectedCount: 1, headerState: "all" });
+
+    expect(model.syncRowCheckable(1, { id: 1, locked: false })).toEqual({
+      changed: true,
+      selectionChanged: false,
+    });
+    expect(model.isSelected(1)).toBe(false);
+    expect(model.getState()).toMatchObject({ selectedCount: 1, headerState: "indeterminate" });
+
+    // 3. reserveSelection 跨页场景：禁用第 2 页已选行不影响第 1 页已选，忽略非当前页键
+    const page1: CheckableRow[] = [{ id: 1 }, { id: 2 }];
+    const page2: CheckableRow[] = [
+      { id: 3, locked: false },
+      { id: 4, locked: false },
+    ];
+    const rModel = new SelectionModel<CheckableRow>({
+      reserveSelection: true,
+      checkable: (row) => !row.locked,
+    });
+    rModel.syncRows(page1, (r) => r.id);
+    rModel.toggleAll(true);
+    rModel.reconcileOnDataReplace(page1, page2, (r) => r.id);
+    rModel.syncRows(page2, (r) => r.id);
+    rModel.toggleRow(3, true);
+    expect(rModel.getState()).toMatchObject({ selectedCount: 3, headerState: "indeterminate" });
+
+    // 忽略第 1 页（非当前页）的 id=1
+    expect(rModel.syncRowCheckable(1, { id: 1, locked: true })).toEqual({
+      changed: false,
+      selectionChanged: false,
+    });
+    expect(rModel.getState().selectedCount).toBe(3);
+
+    // 禁用第 2 页的 id=3：第 1 页 [1, 2] 保留，当前页 headerState 降为 none
+    expect(rModel.syncRowCheckable(3, { id: 3, locked: true })).toEqual({
+      changed: true,
+      selectionChanged: true,
+    });
+    expect(rModel.getState()).toMatchObject({ selectedCount: 2, headerState: "none" });
+  });
 });
