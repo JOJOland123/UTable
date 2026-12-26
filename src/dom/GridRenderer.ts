@@ -524,6 +524,10 @@ export function createGrid<Row = Record<string, unknown>>(
     onDataMutated: () => {
       dataVersion += 1;
       forceRender = true;
+      if (options.selection?.checkable) {
+        selectionModel.syncRows(renderedRows, getRowKey);
+        selectionVersion += 1;
+      }
     },
     scheduleRender: () => scheduleRender(),
     renderSync: () => renderSync(),
@@ -1791,6 +1795,7 @@ export function createGrid<Row = Record<string, unknown>>(
           ? filterModel.getActiveColIdSet()
           : undefined,
         selectionHeaderState: selectionModel.getState().headerState,
+        selectionHeaderDisabled: selectionModel.getSelectableCount() === 0,
         maxHeaderDepth,
         leftGroups:
           maxHeaderDepth > 1 ? columnModel.getHeaderGroups("left") : undefined,

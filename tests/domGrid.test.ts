@@ -3699,4 +3699,76 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     expect(counter.textContent).toBe("1 / 1");
     expect(lastTotal).toBe(1);
   });
+
+  it("disables header select-all checkbox when data is empty or all rows are uncheckable, and re-enables once selectable rows arrive", async () => {
+    const container = createContainer();
+    const grid = createGrid<{ id: number; name: string; disabled?: boolean }>(container, {
+      columns: [
+        { type: "checkbox", title: "" },
+        { field: "name", title: "名称", width: 160 },
+      ],
+      data: [],
+      selection: { checkable: (row) => !row.disabled },
+      getRowKey: (r) => r.id,
+    });
+    activeGrids.push(grid);
+
+    const headerCheckbox = container.querySelector<HTMLInputElement>(
+      ".ut-header .ut-checkbox-input",
+    )!;
+    const headerHit = container.querySelector<HTMLElement>(".ut-header .ut-selector-hit")!;
+
+    // 1. 空数据：表头全选框禁用且不可勾选
+    expect(headerCheckbox.disabled).toBe(true);
+    expect(headerHit.classList.contains("is-disabled")).toBe(true);
+    expect(headerCheckbox.checked).toBe(false);
+
+    // 2. 有数据但全部行被 checkable 禁用：依然保持禁用态
+    grid.setData([{ id: 1, name: "禁用行", disabled: true }]);
+    expect(headerCheckbox.disabled).toBe(true);
+    expect(headerHit.classList.contains("is-disabled")).toBe(true);
+    expect(headerCheckbox.checked).toBe(false);
+
+    // 3. 注入可选行后自动恢复可点击全选
+    grid.setData([
+      { id: 1, name: "可选行A" },
+      { id: 2, name: "可选行B" },
+    ]);
+    expect(headerCheckbox.disabled).toBe(false);
+    expect(headerHit.classList.contains("is-disabled")).toBe(false);
+
+    grid.toggleAllSelection(true);
+    expect(headerCheckbox.checked).toBe(true);
+    expect(grid.getSelectedRows().length).toBe(2);
+
+    // 4. 半选态 -> updateRow 禁用唯一剩余可选行 / 筛选为空 / applyTransaction 删光行均自动禁用并清掉 checked & indeterminate
+    grid.toggleRowSelection(2, false);
+    expect(headerCheckbox.indeterminate).toBe(true);
+    grid.updateRow(1, { disabled: true });
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(headerCheckbox.disabled).toBe(false);
+    grid.updateRow(2, { disabled: true });
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(headerCheckbox.disabled).toBe(true);
+    expect(headerCheckbox.checked).toBe(false);
+    expect(headerCheckbox.indeterminate).toBe(false);
+
+    // 恢复可选后筛选为空 -> 禁用；清空筛选 -> 恢复
+    grid.updateRow(1, { disabled: false });
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(headerCheckbox.disabled).toBe(false);
+    grid.setFilter("name", { type: "text", text: "不存在" });
+    expect(headerCheckbox.disabled).toBe(true);
+    grid.clearFilters();
+    expect(headerCheckbox.disabled).toBe(false);
+
+    // applyTransaction 删光可选行 -> 禁用
+    grid.applyTransaction({ remove: [1] });
+    expect(headerCheckbox.disabled).toBe(true);
+
+    // 5. 清空数据后自动恢复禁用与未勾选
+    grid.setData([]);
+    expect(headerCheckbox.disabled).toBe(true);
+    expect(headerCheckbox.checked).toBe(false);
+  });
 });

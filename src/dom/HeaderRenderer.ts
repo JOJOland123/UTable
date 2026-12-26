@@ -291,6 +291,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     sortOrder: "asc" | "desc" | null,
     isFiltered: boolean,
     selectionHeaderState: "none" | "indeterminate" | "all",
+    selectionHeaderDisabled: boolean,
     isLastLeftFixed: boolean,
     isFirstRightFixed: boolean,
     isBeforeFixedRight = false,
@@ -407,6 +408,11 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         input.className = "ut-checkbox-input";
         input.setAttribute("aria-label", col.def.title || "全选");
         input.addEventListener("change", () => {
+          if (input.disabled) {
+            input.checked = false;
+            input.indeterminate = false;
+            return;
+          }
           this.onToggleAllSelection?.();
         });
         hitLabel.appendChild(input);
@@ -415,8 +421,11 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         el.insertBefore(hitLabel, slot.titleEl);
       }
       slot.checkboxHitEl.style.display = "flex";
-      slot.checkboxEl.checked = selectionHeaderState === "all";
-      slot.checkboxEl.indeterminate = selectionHeaderState === "indeterminate";
+      slot.checkboxHitEl.classList.toggle("is-disabled", selectionHeaderDisabled);
+      slot.checkboxEl.disabled = selectionHeaderDisabled;
+      slot.checkboxEl.checked = !selectionHeaderDisabled && selectionHeaderState === "all";
+      slot.checkboxEl.indeterminate =
+        !selectionHeaderDisabled && selectionHeaderState === "indeterminate";
     } else if (col.def.headerRenderer) {
       if (slot.checkboxHitEl) slot.checkboxHitEl.style.display = "none";
       if (slot.editIconEl) slot.editIconEl.style.display = "none";
@@ -676,6 +685,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     sorts: readonly SortItem[];
     activeFilterColIds?: ReadonlySet<string>;
     selectionHeaderState: "none" | "indeterminate" | "all";
+    selectionHeaderDisabled?: boolean;
     maxHeaderDepth?: number;
     leftGroups?: readonly HeaderGroupCell<Row>[];
     centerGroups?: readonly HeaderGroupCell<Row>[];
@@ -693,6 +703,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       sorts,
       activeFilterColIds,
       selectionHeaderState,
+      selectionHeaderDisabled = false,
       maxHeaderDepth = 1,
       leftGroups = [],
       centerGroups = [],
@@ -768,6 +779,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         sortMap.get(col.colId) ?? null,
         Boolean(activeFilterColIds?.has(col.colId)),
         selectionHeaderState,
+        selectionHeaderDisabled,
         i === leftCols.length - 1,
         false,
         false,
@@ -825,6 +837,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         sortMap.get(col.colId) ?? null,
         Boolean(activeFilterColIds?.has(col.colId)),
         selectionHeaderState,
+        selectionHeaderDisabled,
         false,
         false,
         rightCols.length > 0 && startCol + i === centerCols.length - 1,
@@ -954,6 +967,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         sortMap.get(col.colId) ?? null,
         Boolean(activeFilterColIds?.has(col.colId)),
         selectionHeaderState,
+        selectionHeaderDisabled,
         false,
         i === 0,
         false,

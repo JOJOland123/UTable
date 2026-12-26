@@ -177,7 +177,8 @@ export class SelectionModel<Row = Record<string, unknown>> {
     return this.selectAllMode ? !this.excludedKeys.has(rowKey) : this.selectedKeys.has(rowKey);
   }
 
-  private getSelectableCount(): number {
+  /** 获取当前可选行数量（总行数减去 checkable 禁用行数） */
+  getSelectableCount(): number {
     return Math.max(0, this.totalCount - this.disabledKeys.size);
   }
 
