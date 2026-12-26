@@ -2,6 +2,11 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.8.4 (2026-12-26)
+
+### 问题修复
+- **dom**: 修复 showOverflow:false 下选择列误换行问题并完善选择列插槽对齐与复用清理
+
 ## v0.8.3 (2026-12-26)
 
 ### 新特性
