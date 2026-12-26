@@ -18,6 +18,7 @@
   min-height: var(--ut-row-min-height);
   background-color: var(--ut-bg);
   border-bottom: 1px solid var(--ut-row-border-color);
+  overflow-clip-margin: 1px;
   contain: style;
 }
 
@@ -619,6 +620,24 @@
 .ut-row-fixed-left,
 .ut-row-fixed-right {
   z-index: var(--ut-z-sticky-col);
+  border-bottom: 1px solid var(--ut-row-border-color);
+  margin-bottom: -1px;
+}
+
+.ut-root.ut-border-vertical .ut-row-fixed-left,
+.ut-root.ut-border-vertical .ut-row-fixed-right,
+.ut-root.ut-border-outer .ut-row-fixed-left,
+.ut-root.ut-border-outer .ut-row-fixed-right,
+.ut-root.ut-border-none .ut-row-fixed-left,
+.ut-root.ut-border-none .ut-row-fixed-right,
+.ut-pinned-top > .ut-row:last-child > .ut-row-fixed-left,
+.ut-pinned-top > .ut-row:last-child > .ut-row-fixed-right,
+.ut-pinned-bottom > .ut-row:last-child > .ut-row-fixed-left,
+.ut-pinned-bottom > .ut-row:last-child > .ut-row-fixed-right,
+.ut-row--summary > .ut-row-fixed-left,
+.ut-row--summary > .ut-row-fixed-right {
+  border-bottom: none;
+  margin-bottom: 0;
 }
 
 .ut-header-fixed-left,
