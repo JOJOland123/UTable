@@ -397,26 +397,29 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     ]);
     expect(tableApi.getSelectedRowKeys()).toEqual([1, 2]);
 
-    // reload 返回 [2(更新字段), 3]：不触发 checkbox-change，但 id=2 保留且 selectedRows 镜像更新为新数据，已消失的 id=1 自动踢除
-    await tableApi.reload();
+    // setData 返回 [2(更新字段), 3]：静默交集保留，不额外触发 checkbox-change，id=2 保留且 selectedRows 镜像更新为新数据，已消失的 id=1 自动踢除
+    tableApi.setData([
+      { id: 2, name: "李娜-更新后", role: "资深前端" },
+      { id: 3, name: "王强", role: "后端" },
+    ]);
     expect(payloads.length).toBe(2);
     expect(tableApi.getSelectedRowKeys()).toEqual([2]);
     expect(tableApi.selectedRows.value[0]?.name).toBe("李娜-更新后");
     expect(tableApi.getSelectedRows()[0]?.name).toBe("李娜-更新后");
 
-    // 之前全选后切换全新数据（id=10）：不应把新数据自动选中
+    // 之前全选后执行 reload()（默认未开启 reserveSelection）：无论新旧主键是否重叠，均清空选中并稳定派发一次 checkbox-change
     tableApi.toggleAllSelection(true);
     expect(payloads.length).toBe(3);
     expect(payloads[2]).toEqual({ checked: true, rowKey: undefined, name: undefined, isAll: true });
     page = 2;
     await tableApi.reload();
-    expect(payloads.length).toBe(3);
+    expect(payloads.length).toBe(4);
     expect(tableApi.getSelectedRowKeys()).toEqual([]);
     expect(tableApi.selectedRows.value).toEqual([]);
 
-    // tableApi.setData 同样静默同步 selectedRows/selectedKeys 且不额外抛 checkbox-change
+    // tableApi.setData 在无选中时同样静默同步且不额外抛 checkbox-change
     tableApi.setData([{ id: 10, name: "新成员-二改", role: "研发" }]);
-    expect(payloads.length).toBe(3);
+    expect(payloads.length).toBe(4);
     expect(tableApi.getSelectedRowKeys()).toEqual([]);
 
     // 单选响应式镜像 radioRowKey / radioRow 与 clearRadio
@@ -1300,5 +1303,90 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     const kept = await apiVoid.reload();
     expect(voidSideEffect).toBe(1);
     expect(kept).toEqual([{ id: 1, name: "A", role: "R1" }]);
+  });
+
+  it("clears checkbox and radio selection on reload() by default, while preserving selection when reserveSelection is true", async () => {
+    const mockRows: EmployeeRow[] = [
+      { id: 1, name: "张伟", role: "架构师" },
+      { id: 2, name: "李娜", role: "前端" },
+    ];
+    let shouldFail = false;
+
+    // 1. 默认（reserveSelection 未开启）：reload() 返回相同 rowKey 时清空多选/单选并稳定触发事件；请求失败时保留现场
+    const checkboxEvents: number[] = [];
+    const radioEvents: Array<unknown> = [];
+    const [TableDefault, apiDefault] = useTable<EmployeeRow>({
+      rowKey: "id",
+      showCheckbox: true,
+      showRadio: true,
+      columns: [{ field: "name", title: "姓名", width: 120 }],
+      immediate: false,
+      api: async () => {
+        if (shouldFail) throw new Error("network error");
+        return mockRows.map((r) => ({ ...r }));
+      },
+    });
+    mountVue(() =>
+      createApp({
+        render: () =>
+          h(TableDefault, {
+            onCheckboxChange: (p) => checkboxEvents.push(p.state.selectedCount),
+            onRadioChange: (p) => radioEvents.push(p.rowKey),
+          }),
+      }),
+    );
+    await nextTick();
+
+    await apiDefault.reload();
+    apiDefault.setSelectedRowKeys([1], true);
+    apiDefault.setRadioRowKey(2);
+    expect(apiDefault.selectedKeys.value).toEqual([1]);
+    expect(apiDefault.radioRowKey.value).toBe(2);
+
+    // 请求失败不清空已有选中
+    shouldFail = true;
+    await expect(apiDefault.reload()).rejects.toThrow("network error");
+    expect(apiDefault.selectedKeys.value).toEqual([1]);
+    expect(apiDefault.radioRowKey.value).toBe(2);
+
+    // 恢复成功后 reload() 返回相同 rowKey：清空多选与单选并派发清空事件
+    shouldFail = false;
+    await apiDefault.reload();
+    expect(apiDefault.selectedKeys.value).toEqual([]);
+    expect(apiDefault.selectedRows.value).toEqual([]);
+    expect(apiDefault.radioRowKey.value).toBeNull();
+    expect(apiDefault.radioRow.value).toBeNull();
+    expect(checkboxEvents[checkboxEvents.length - 1]).toBe(0);
+    expect(radioEvents[radioEvents.length - 1]).toBeNull();
+
+    // 2. 模板透传 :selection="{ reserveSelection: true }"：reload() 保留多选与单选并更新行对象
+    let version = 1;
+    const [TableReserve, apiReserve] = useTable<EmployeeRow>({
+      rowKey: "id",
+      showCheckbox: true,
+      showRadio: true,
+      columns: [{ field: "name", title: "姓名", width: 120 }],
+      immediate: false,
+      api: async () => mockRows.map((r) => ({ ...r, name: `${r.name}-v${version}` })),
+    });
+    mountVue(() =>
+      createApp({
+        render: () => h(TableReserve, { selection: { reserveSelection: true } }),
+      }),
+    );
+    await nextTick();
+
+    await apiReserve.reload();
+    apiReserve.setSelectedRowKeys([1], true);
+    apiReserve.setRadioRowKey(2);
+    expect(apiReserve.selectedKeys.value).toEqual([1]);
+    expect(apiReserve.radioRowKey.value).toBe(2);
+
+    version = 2;
+    await apiReserve.reload();
+    expect(apiReserve.selectedKeys.value).toEqual([1]);
+    expect(apiReserve.selectedRows.value[0]?.name).toBe("张伟-v2");
+    expect(apiReserve.radioRowKey.value).toBe(2);
+    expect(apiReserve.radioRow.value?.name).toBe("李娜-v2");
   });
 });

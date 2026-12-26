@@ -254,7 +254,7 @@ export interface UTableApiCallbacks<Row = Record<string, unknown>> {
   setColumns: (cols: VueColumnDef<Row>[]) => void;
   getFetchOptions?: () => Pick<
     UTableProps<Row>,
-    "api" | "searchInfo" | "beforeFetch" | "afterFetch" | "fetchField" | "totalField"
+    "api" | "searchInfo" | "beforeFetch" | "afterFetch" | "fetchField" | "totalField" | "selection"
   >;
   syncLoading?: (internalLoading: boolean) => void;
   onFetchEnd?: (payload: UTableFetchEndPayload<Row>) => void;

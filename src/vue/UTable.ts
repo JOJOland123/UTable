@@ -753,6 +753,7 @@ export const UTable = defineComponent({
             afterFetch: props.afterFetch ?? s.afterFetch,
             fetchField: props.fetchField ?? s.fetchField,
             totalField: props.totalField ?? s.totalField,
+            selection: (attrs.selection as typeof s.selection) ?? s.selection,
           };
         },
         syncLoading(internalLoading) {

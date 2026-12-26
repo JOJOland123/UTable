@@ -1009,9 +1009,9 @@ export interface SelectionConfig<Row = Record<string, unknown>> {
   /** 点击数据行时是否联动切换勾选状态（默认 false） */
   selectOnRowClick?: boolean;
   /**
-   * 跨页/刷新保留选中项（类似 reserve-selection，默认 false）：
-   * - false（默认）：setData/reload 时保留仍存在主键的勾选，清理已消失主键并重置全选态；
-   * - true：翻页刷新后继续保留所有跨页已选主键，表头全选三态仅按当前页行数计算。
+   * 跨页/刷新保留选中项（类似 reserve-selection，初始化静态配置，默认 false）：
+   * - false（默认）：Vue `reload()` 远程刷新时清空多选与单选；直接调用 `setData()` 时按主键保留仍存在行的交集并重置全选态；
+   * - true：翻页与 `reload()` 刷新后继续保留所有跨页已选主键与单选主键，表头全选三态仅按当前页行数计算。
    */
   reserveSelection?: boolean;
   /** 初始默认选中的多选行主键列表 */

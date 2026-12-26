@@ -316,6 +316,11 @@ export class UTableApi<Row = Record<string, unknown>> {
       }
       this.pendingSyncedDataRef = rows;
       this.setState({ data: rows });
+      // 在 setData 前清空选中，确保无论新数据是否包含旧主键都一致派发清空事件，且让 setData 内交集协调 O(1) 短路
+      if (!fetchCfg.selection?.reserveSelection) {
+        this.grid?.clearSelection?.();
+        this.grid?.clearRadio?.();
+      }
       this.grid?.setData(rows);
       this.syncSelectionFromGrid();
       this.syncPaginationFromGrid();
