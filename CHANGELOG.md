@@ -2,6 +2,15 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.8.3 (2026-12-26)
+
+### 新特性
+- perf(selection): 将行变更 checkable 禁用态同步优化为 O(1) 单行增量更新并完善分页/筛选边界
+
+### 问题修复
+- **selection**: 无可选行或空数据时禁用表头全选框并同步行变更 checkable 状态
+- **search**: 修复中文 IME 组合输入边界、刷新保留重搜防抖动及 loading/全屏按钮层级冲突
+
 ## v0.8.2 (2026-12-25)
 
 ### 新特性
