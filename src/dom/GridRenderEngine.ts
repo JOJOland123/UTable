@@ -732,6 +732,7 @@ export class GridRenderEngine<Row> {
       rowStyle: ctx.options.rowStyle,
       ariaRowOffset: ctx.showHeaderEnabled ? ctx.columnModel.maxHeaderDepth : 0,
       hasSelectionCol: ctx.getSelectionColumnKind() !== null,
+      shouldAbort: () => this.rerunRequested,
     });
     if (ctx.destroyed || this.rerunRequested) return;
 

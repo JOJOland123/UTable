@@ -122,7 +122,7 @@ export class RowPool<Row = Record<string, unknown>> {
   private readonly freeSlots: PooledRow<Row>[] = [];
   private readonly elToSlot = new WeakMap<HTMLElement, PooledRow<Row>>();
 
-  private readonly dirtyKeys = new Set<RowKey>();
+  private dirtyKeys = new Set<RowKey>();
   private allDirty = true;
   private lastStartCol = 0;
   private lastEndCol = -1;
@@ -399,11 +399,35 @@ export class RowPool<Row = Record<string, unknown>> {
   }
 
   private unmountFullWidth(slot: PooledRow<Row>): void {
-    if (slot.mountedFullWidthAdapter && slot.fullWidthEl) {
-      slot.mountedFullWidthAdapter.unmount?.(slot.fullWidthEl);
-      slot.mountedFullWidthAdapter = null;
-      slot.mountedFullWidthKey = null;
-      slot.fullWidthEl.textContent = "";
+    const adapter = slot.mountedFullWidthAdapter;
+    const host = slot.fullWidthEl;
+    if (!adapter || !host) return;
+    slot.mountedFullWidthAdapter = null;
+    slot.mountedFullWidthKey = null;
+    try {
+      adapter.unmount?.(host);
+    } finally {
+      host.textContent = "";
+    }
+  }
+
+  /** 中途因重入中止本帧渲染时，归还尚未消费完的脏标记并回收离开槽位（避免每帧在 renderRange 内创建闭包） */
+  private restoreDirtyAndLeavingOnAbort(
+    wasAllDirty: boolean,
+    frameDirtyKeys: Set<RowKey> | null,
+    leavingSlots: readonly PooledRow<Row>[],
+    bridge: CellRenderBridge<Row>,
+  ): void {
+    if (wasAllDirty) this.allDirty = true;
+    if (frameDirtyKeys) {
+      for (const k of frameDirtyKeys) this.dirtyKeys.add(k);
+    }
+    for (let j = 0; j < leavingSlots.length; j++) {
+      const s = leavingSlots[j]!;
+      s.cells.updateRangeClasses(-1, bridge);
+      s.el.style.display = "none";
+      s.visible = false;
+      this.freeSlots.push(s);
     }
   }
 
@@ -442,7 +466,10 @@ export class RowPool<Row = Record<string, unknown>> {
     rowStyle?: (row: Row, index: number) => Partial<CSSStyleDeclaration> | Record<string, string>;
     ariaRowOffset?: number;
     hasSelectionCol?: boolean;
+    /** 渲染中途发生同步重入时提前中止，将未消费脏标记留给下一轮补跑 */
+    shouldAbort?: () => boolean;
   }): void {
+    if (this.destroyed) return;
     const {
       rows,
       entries,
@@ -475,7 +502,17 @@ export class RowPool<Row = Record<string, unknown>> {
       rowStyle,
       ariaRowOffset = 1,
       hasSelectionCol = false,
+      shouldAbort,
     } = params;
+
+    // 入口快照并立即清空待消费脏标：本帧渲染期间回调新写入的脏标落入新集合，绝不被本帧末尾误清
+    const wasAllDirty = this.allDirty;
+    this.allDirty = false;
+    let frameDirtyKeys: Set<RowKey> | null = null;
+    if (this.dirtyKeys.size > 0) {
+      frameDirtyKeys = this.dirtyKeys;
+      this.dirtyKeys = new Set<RowKey>();
+    }
 
     const neededCount = endRow >= startRow ? endRow - startRow + 1 : 0;
     const neededKeys = new Set<RowKey>();
@@ -501,13 +538,19 @@ export class RowPool<Row = Record<string, unknown>> {
       if (!neededKeys.has(key)) {
         this.activeByKey.delete(key);
         slot.cells.releaseNonReusableMounts();
+        if (this.destroyed) return;
         if (slot.mountedFullWidthAdapter && !slot.mountedFullWidthAdapter.reuseOnRecycle) {
           this.unmountFullWidth(slot);
+          if (this.destroyed) return;
         }
         slot.boundRowIndex = -1;
         slot.boundRowKey = null;
         slot.generation += 1;
         leavingSlots.push(slot);
+        if (shouldAbort?.()) {
+          this.restoreDirtyAndLeavingOnAbort(wasAllDirty, frameDirtyKeys, leavingSlots, bridge);
+          return;
+        }
       }
     }
 
@@ -515,9 +558,6 @@ export class RowPool<Row = Record<string, unknown>> {
       startCol !== this.lastStartCol ||
       endCol !== this.lastEndCol ||
       colLayoutVersion !== this.lastColLayoutVersion;
-    this.lastStartCol = startCol;
-    this.lastEndCol = endCol;
-    this.lastColLayoutVersion = colLayoutVersion;
 
     const widthPx = `${totalWidth}px`;
 
@@ -739,7 +779,10 @@ export class RowPool<Row = Record<string, unknown>> {
         slot.fullWidthEl.style.display = "";
 
         const fwRenderer = entry.config.renderer;
-        const rowIsDirty = this.allDirty || this.dirtyKeys.has(rowKey) || this.dirtyKeys.has(entry.rowKey);
+        const rowIsDirty =
+          wasAllDirty ||
+          (frameDirtyKeys !== null &&
+            (frameDirtyKeys.has(rowKey) || frameDirtyKeys.has(entry.rowKey)));
         if (fwRenderer) {
           if (isNewSlot || rowIsDirty || slot.mountedFullWidthAdapter !== fwRenderer) {
             const mountKey = String(rowKey);
@@ -758,20 +801,27 @@ export class RowPool<Row = Record<string, unknown>> {
               fwRenderer.update?.(slot.fullWidthEl, fwParams);
             } else {
               this.unmountFullWidth(slot);
+              if (this.destroyed) return;
               slot.mountedFullWidthKey = mountKey;
               slot.mountedFullWidthAdapter = fwRenderer;
               fwRenderer.mount(slot.fullWidthEl, fwParams);
             }
             if (this.destroyed) return;
+            if (shouldAbort?.()) {
+              this.restoreDirtyAndLeavingOnAbort(wasAllDirty, frameDirtyKeys, leavingSlots, bridge);
+              return;
+            }
           }
         } else {
           this.unmountFullWidth(slot);
+          if (this.destroyed) return;
         }
         continue;
       }
 
       if (slot.isFullWidthMode) {
         this.unmountFullWidth(slot);
+        if (this.destroyed) return;
         if (slot.fullWidthEl) slot.fullWidthEl.style.display = "none";
         slot.cells.setContainersVisible(true);
         slot.isFullWidthMode = false;
@@ -831,7 +881,7 @@ export class RowPool<Row = Record<string, unknown>> {
         slot.lastResizerVisible = false;
       }
 
-      const rowIsDirty = this.allDirty || this.dirtyKeys.has(rowKey);
+      const rowIsDirty = wasAllDirty || (frameDirtyKeys !== null && frameDirtyKeys.has(rowKey));
       if (isNewSlot || rowIsDirty) {
         slot.lastShapeKind = shapeKind;
       }
@@ -852,6 +902,10 @@ export class RowPool<Row = Record<string, unknown>> {
           dataIndex,
         );
         if (this.destroyed) return;
+        if (shouldAbort?.()) {
+          this.restoreDirtyAndLeavingOnAbort(wasAllDirty, frameDirtyKeys, leavingSlots, bridge);
+          return;
+        }
       } else if (rangeChanged || rowIndexChanged) {
         slot.cells.updateRangeClasses(rowIndex, bridge);
       }
@@ -880,8 +934,9 @@ export class RowPool<Row = Record<string, unknown>> {
       this.disposeSlot(excess);
     }
 
-    this.allDirty = false;
-    this.dirtyKeys.clear();
+    this.lastStartCol = startCol;
+    this.lastEndCol = endCol;
+    this.lastColLayoutVersion = colLayoutVersion;
   }
 
   /** 获取当前活跃行指定列已渲染的单元格元素（视口外返回 null） */

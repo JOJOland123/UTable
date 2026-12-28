@@ -106,11 +106,14 @@ export class PluginRuntime<Row> {
     });
 
     const compositeCleanup = (): void => {
-      userCleanup?.();
-      for (let i = ownedCleanups.length - 1; i >= 0; i--) {
-        ownedCleanups[i]!();
+      try {
+        userCleanup?.();
+      } finally {
+        for (let i = ownedCleanups.length - 1; i >= 0; i--) {
+          ownedCleanups[i]!();
+        }
+        ownedCleanups.length = 0;
       }
-      ownedCleanups.length = 0;
     };
     this.plugins.set(plugin.name, compositeCleanup);
     return true;

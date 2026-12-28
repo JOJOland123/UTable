@@ -215,7 +215,11 @@ export class GridValidationController<Row> {
   revalidateRowIfNeeded(row: Row, dataIndex: number, rowKey: RowKey): void {
     if (!this.model.hasRowErrors(rowKey) || !this.model.hasValidator()) return;
     void this.model.validateSingleRow(row, dataIndex, rowKey).then((changed) => {
-      if (this.opts.isDestroyed() || !changed) return;
+      if (this.opts.isDestroyed()) {
+        this.model.clear();
+        return;
+      }
+      if (!changed) return;
       this.opts.markRowDirty(rowKey);
       this.opts.scheduleRender();
       this.emitValidationChange();

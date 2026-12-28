@@ -254,11 +254,15 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
   }
 
   private unmountSlot(slot: PooledHeaderCell<Row>): void {
-    if (slot.mountedAdapter && slot.customHost) {
-      slot.mountedAdapter.unmount?.(slot.customHost);
-      slot.mountedAdapter = null;
-      slot.mountedKey = null;
-      slot.customHost.textContent = "";
+    const adapter = slot.mountedAdapter;
+    const host = slot.customHost;
+    if (!adapter || !host) return;
+    slot.mountedAdapter = null;
+    slot.mountedKey = null;
+    try {
+      adapter.unmount?.(host);
+    } finally {
+      host.textContent = "";
     }
   }
 
@@ -280,6 +284,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         slot.visible = true;
       } else if (!show && slot.visible) {
         this.unmountSlot(slot);
+        if (this.destroyed) return;
         slot.el.style.display = "none";
         slot.visible = false;
       }
@@ -446,6 +451,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         col.def.headerRenderer.update?.(slot.customHost, params);
       } else {
         this.unmountSlot(slot);
+        if (this.destroyed) return;
         slot.mountedKey = col.colId;
         slot.mountedAdapter = col.def.headerRenderer;
         col.def.headerRenderer.mount(slot.customHost, params);
@@ -772,6 +778,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       }
     }
     this.syncFixedSlots(this.leftSlots, leftCols.length, this.leftFixedEl);
+    if (this.destroyed) return;
     for (let i = 0; i < leftCols.length; i++) {
       const col = leftCols[i]!;
       const slot = this.leftSlots[i]!;
@@ -809,6 +816,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         this.centerByColId.delete(colId);
         if (!slot.mountedAdapter?.reuseOnRecycle) {
           this.unmountSlot(slot);
+          if (this.destroyed) return;
         }
         slot.el.style.display = "none";
         slot.visible = false;
@@ -962,6 +970,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       }
     }
     this.syncFixedSlots(this.rightSlots, rightCols.length, this.rightFixedEl);
+    if (this.destroyed) return;
     for (let i = 0; i < rightCols.length; i++) {
       const col = rightCols[i]!;
       const slot = this.rightSlots[i]!;

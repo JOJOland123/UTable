@@ -332,6 +332,22 @@ describe("UTable real-browser layout, virtualization & interaction (Chromium)", 
     await nextFrames(2);
     expect(grid.getDisplayData().length).toBe(20);
     grid.clearFilters();
+    await nextFrames(2);
+
+    const scoreSortBtn = host.querySelector<HTMLElement>(
+      ".ut-header-cell[data-col-id='score'] [data-ut-sort]",
+    )!;
+    expect(scoreSortBtn).not.toBeNull();
+    scoreSortBtn.click();
+    await nextFrames(2);
+    expect(grid.getSorts()).toEqual([{ colId: "score", order: "asc" }]);
+    const sortedAsc = grid.getDisplayData();
+    expect(sortedAsc[0]!.score).toBeLessThanOrEqual(sortedAsc[sortedAsc.length - 1]!.score);
+    // 连续点击两次恢复默认顺序（asc -> desc -> none）
+    scoreSortBtn.click();
+    scoreSortBtn.click();
+    await nextFrames(2);
+    expect(grid.getSorts()).toEqual([]);
 
     grid.setGrouping({ fields: ["dept"], stickyGroupHeader: true, defaultExpandAll: true });
     await nextFrames(3);
@@ -340,12 +356,25 @@ describe("UTable real-browser layout, virtualization & interaction (Chromium)", 
     await nextFrames(2);
     expect(host.querySelector<HTMLElement>(".ut-sticky-group-bar")!.style.display).not.toBe("none");
     grid.setGrouping(null);
+    await nextFrames(2);
 
-    // Validation + Search
+    // Validation + Search + Replace + Undo/Redo
     const errors = await grid.validate();
     expect(errors).not.toBeNull();
+    expect(errors!.get(1)).toEqual({ score: "评分过低" });
+    await nextFrames(2);
+    expect(
+      host.querySelector(".ut-row[data-row-index='0'] .ut-cell[data-col-id='score'].is-invalid"),
+    ).not.toBeNull();
+
     const searchRes = grid.find("EMP-0005");
     expect(searchRes.total).toBe(1);
+    expect(grid.replaceActive("EMP-EDITED")).toBe(true);
+    expect(grid.getDisplayData().find((r) => r.id === 5)?.code).toBe("EMP-EDITED");
+    expect(grid.undo()).toBe(true);
+    expect(grid.getDisplayData().find((r) => r.id === 5)?.code).toBe("EMP-0005");
+    expect(grid.redo()).toBe(true);
+    expect(grid.getDisplayData().find((r) => r.id === 5)?.code).toBe("EMP-EDITED");
     grid.closeSearch();
 
     // Maximize toggle + Destroy cleans root DOM

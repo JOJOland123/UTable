@@ -351,12 +351,15 @@ export class CellPool<Row = Record<string, unknown>> {
   }
 
   private unmountSlot(slot: PooledCellSlot<Row>): void {
-    if (slot.mountedAdapter) {
-      const host = slot.mountedContainer ?? slot.el;
-      slot.mountedAdapter.unmount?.(host);
-      slot.mountedAdapter = null;
-      slot.mountedKey = null;
-      slot.mountedContainer = null;
+    const adapter = slot.mountedAdapter;
+    if (!adapter) return;
+    const host = slot.mountedContainer ?? slot.el;
+    slot.mountedAdapter = null;
+    slot.mountedKey = null;
+    slot.mountedContainer = null;
+    try {
+      adapter.unmount?.(host);
+    } finally {
       host.textContent = "";
       if (host === slot.el || host === slot.contentHost) {
         slot.textEl = null;
@@ -384,6 +387,7 @@ export class CellPool<Row = Record<string, unknown>> {
         slot.visible = true;
       } else if (!shouldShow && slot.visible) {
         this.unmountSlot(slot);
+        if (this.destroyed) return;
         slot.el.style.display = "none";
         slot.visible = false;
         slot.lastRowKey = null;
@@ -736,6 +740,7 @@ export class CellPool<Row = Record<string, unknown>> {
             expandRenderer.update?.(slot.selectorSlotHost, params);
           } else {
             this.unmountSlot(slot);
+            if (this.destroyed) return;
             slot.selectorSlotHost.textContent = "";
             slot.mountedKey = nextKey;
             slot.mountedAdapter = expandRenderer;
@@ -833,6 +838,7 @@ export class CellPool<Row = Record<string, unknown>> {
           renderer.update?.(slot.selectorSlotHost, params);
         } else {
           this.unmountSlot(slot);
+          if (this.destroyed) return;
           slot.selectorSlotHost.textContent = "";
           slot.mountedKey = nextKey;
           slot.mountedAdapter = renderer;
@@ -1009,6 +1015,7 @@ export class CellPool<Row = Record<string, unknown>> {
         renderer.update?.(renderTarget, params);
       } else {
         this.unmountSlot(slot);
+        if (this.destroyed) return;
         renderTarget.textContent = "";
         slot.textEl = null;
         slot.textNode = null;
@@ -1135,6 +1142,7 @@ export class CellPool<Row = Record<string, unknown>> {
       this.lastLeftFixedVisible = hasLeft;
     }
     this.syncFixedSlots(this.leftSlots, leftCols.length, this.leftFixedEl);
+    if (this.destroyed) return;
     for (let i = 0; i < leftCols.length; i++) {
       this.bindSlot(
         this.leftSlots[i]!,
@@ -1199,6 +1207,7 @@ export class CellPool<Row = Record<string, unknown>> {
           this.centerByColId.delete(colId);
           if (!slot.mountedAdapter?.reuseOnRecycle) {
             this.unmountSlot(slot);
+            if (this.destroyed) return;
           }
           slot.el.style.display = "none";
           slot.visible = false;
@@ -1272,6 +1281,7 @@ export class CellPool<Row = Record<string, unknown>> {
       this.lastRightFixedVisible = hasRight;
     }
     this.syncFixedSlots(this.rightSlots, rightCols.length, this.rightFixedEl);
+    if (this.destroyed) return;
     for (let i = 0; i < rightCols.length; i++) {
       this.bindSlot(
         this.rightSlots[i]!,
@@ -1297,6 +1307,7 @@ export class CellPool<Row = Record<string, unknown>> {
       const s = this.leftSlots[i]!;
       if (s.mountedAdapter && !s.mountedAdapter.reuseOnRecycle) {
         this.unmountSlot(s);
+        if (this.destroyed) return;
       }
       s.lastRowKey = null;
     }
@@ -1304,6 +1315,7 @@ export class CellPool<Row = Record<string, unknown>> {
       const s = this.allCenterSlots[i]!;
       if (s.mountedAdapter && !s.mountedAdapter.reuseOnRecycle) {
         this.unmountSlot(s);
+        if (this.destroyed) return;
       }
       s.lastRowKey = null;
     }
@@ -1311,6 +1323,7 @@ export class CellPool<Row = Record<string, unknown>> {
       const s = this.rightSlots[i]!;
       if (s.mountedAdapter && !s.mountedAdapter.reuseOnRecycle) {
         this.unmountSlot(s);
+        if (this.destroyed) return;
       }
       s.lastRowKey = null;
     }

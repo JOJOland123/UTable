@@ -962,7 +962,7 @@ export const UTable = defineComponent({
             if (slots.pagination && !paginationSlotHost.value) {
               paginationSlotHost.value =
                 (
-                  grid as { getPaginationSlotHost?: () => HTMLDivElement }
+                  grid as { getPaginationSlotHost?: () => HTMLDivElement | null }
                 ).getPaginationSlotHost?.() ?? null;
             }
             grid.setPagination(

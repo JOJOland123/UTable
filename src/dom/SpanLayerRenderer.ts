@@ -128,11 +128,15 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
   }
 
   private unmountSlot(slot: SpanSlot<Row>): void {
-    if (slot.mountedAdapter) {
-      slot.mountedAdapter.unmount?.(slot.mountedContainer ?? slot.el);
-      slot.mountedAdapter = null;
-      slot.mountedContainer = null;
-      slot.mountedKey = null;
+    const adapter = slot.mountedAdapter;
+    if (!adapter) return;
+    const host = slot.mountedContainer ?? slot.el;
+    slot.mountedAdapter = null;
+    slot.mountedContainer = null;
+    slot.mountedKey = null;
+    try {
+      adapter.unmount?.(host);
+    } finally {
       slot.el.textContent = "";
       slot.textEl = null;
       slot.textNode = null;
@@ -148,6 +152,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       const s = slots[i]!;
       if (s.visible) {
         this.unmountSlot(s);
+        if (this.destroyed) return;
         s.el.style.display = "none";
         s.visible = false;
         s.boundRowStart = -1;
@@ -526,6 +531,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
           let host = slot.el.firstElementChild as HTMLElement | null;
           if (!host || !host.classList.contains("ut-cell-content")) {
             this.unmountSlot(slot);
+            if (this.destroyed) return;
             host = document.createElement("div");
             host.className = "ut-cell-content";
             slot.el.appendChild(host);
@@ -556,6 +562,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
           if (this.destroyed) return;
         } else {
           this.unmountSlot(slot);
+          if (this.destroyed) return;
           if (useContentHost && mountTarget.parentElement !== slot.el) {
             slot.el.appendChild(mountTarget);
           }
@@ -567,6 +574,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
         }
       } else {
         this.unmountSlot(slot);
+        if (this.destroyed) return;
         const text = col.def.formatter
           ? col.def.formatter({ value: rawVal, row, rowIndex: dataIndex })
           : rawVal === null || rawVal === undefined

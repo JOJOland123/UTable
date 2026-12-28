@@ -25,13 +25,13 @@ test.describe("UTable Playground E2E layout & interaction regression", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("3-zone merged spans page: 0px alignment & click highlight", async ({ page }) => {
+  test("3-zone merged spans page: 0px alignment & click interaction", async ({ page }) => {
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(String(err)));
 
     await page.goto("/?page=span-merge");
     await page.waitForSelector(".ut-span-cell");
-    await page.waitForTimeout(200);
+    await page.waitForSelector(".ut-body .ut-row[data-row-index='0']");
 
     const spanCheck = await page.evaluate(() => {
       const rect = (el: Element | null) => {
@@ -62,19 +62,24 @@ test.describe("UTable Playground E2E layout & interaction regression", () => {
     expect(spanCheck).not.toBeNull();
     expect(spanCheck!.spanCount).toBeGreaterThan(0);
     expect(spanCheck!.hasAriaColIndex).toBe(true);
-    if (spanCheck!.fixedL && spanCheck!.zoneL && spanCheck!.fixedL.w > 0 && spanCheck!.zoneL.w > 0) {
-      expect(Math.abs(spanCheck!.fixedL.right - spanCheck!.zoneL.right)).toBeLessThanOrEqual(1);
-    }
-    if (spanCheck!.fixedR && spanCheck!.zoneR && spanCheck!.fixedR.w > 0 && spanCheck!.zoneR.w > 0) {
-      expect(Math.abs(spanCheck!.fixedR.x - spanCheck!.zoneR.x)).toBeLessThanOrEqual(1);
+    expect(spanCheck!.fixedL).not.toBeNull();
+    expect(spanCheck!.zoneL).not.toBeNull();
+    expect(spanCheck!.fixedL!.w).toBeGreaterThan(0);
+    expect(spanCheck!.zoneL!.w).toBeGreaterThan(0);
+    expect(Math.abs(spanCheck!.fixedL!.right - spanCheck!.zoneL!.right)).toBeLessThanOrEqual(1);
+    if (spanCheck!.fixedR && spanCheck!.fixedR.w > 0) {
+      expect(spanCheck!.zoneR).not.toBeNull();
+      expect(spanCheck!.zoneR!.w).toBeGreaterThan(0);
+      expect(Math.abs(spanCheck!.fixedR.x - spanCheck!.zoneR!.x)).toBeLessThanOrEqual(1);
     }
 
     const firstCenterSpan = page.locator(".ut-root .ut-span-zone--center .ut-span-cell").first();
     const box = await firstCenterSpan.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.width).toBeGreaterThan(40);
-    expect(box!.height).toBeGreaterThan(40);
+    expect(box!.height).toBeGreaterThan(100);
     await firstCenterSpan.click();
+    await expect(firstCenterSpan).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
 
@@ -84,8 +89,7 @@ test.describe("UTable Playground E2E layout & interaction regression", () => {
 
     await page.goto("/?page=multi-header");
     await page.waitForSelector(".ut-header-cell");
-    await page.waitForSelector(".ut-body .ut-row");
-    await page.waitForTimeout(200);
+    await page.waitForSelector(".ut-body .ut-row[data-row-index='0']");
 
     const headerDiffs = await page.evaluate(() => {
       const r0 = [...document.querySelectorAll<HTMLElement>(".ut-body .ut-row")].find(
@@ -122,7 +126,6 @@ test.describe("UTable Playground E2E layout & interaction regression", () => {
     await page.goto("/?page=pinned-summary");
     await page.waitForSelector(".ut-pinned-top .ut-row");
     await page.waitForSelector(".ut-pinned-bottom .ut-row");
-    await page.waitForTimeout(200);
 
     const pinnedBorders = await page.evaluate(() => {
       const topLast = document.querySelector(".ut-pinned-top > .ut-row:last-child");

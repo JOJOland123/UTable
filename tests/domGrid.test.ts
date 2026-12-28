@@ -3827,4 +3827,168 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
     )!;
     expect(nameCell.classList.contains("ut-cell--wrap")).toBe(true);
   });
+
+  it("preserves RowPool dirty markers written during reentrant cellRenderer.mount so pass 2 renders latest data", () => {
+    const container = createContainer();
+    let triggered = false;
+    const grid = createGrid<{ id: number; name: string }>(container, {
+      columns: [
+        {
+          field: "name",
+          title: "名称",
+          width: 180,
+          cellRenderer: {
+            mount(el, { row, grid: g }) {
+              el.textContent = row.name;
+              if (!triggered && row.id === 1) {
+                triggered = true;
+                // 在 rowPool.renderRange 渲染中途同步重入更新同主键数据
+                g.setData([
+                  { id: 1, name: "重入后新值-1" },
+                  { id: 2, name: "重入后新值-2" },
+                ]);
+              }
+            },
+            update(el, { row }) {
+              el.textContent = row.name;
+            },
+          },
+        },
+      ],
+      data: [
+        { id: 1, name: "初始值-1" },
+        { id: 2, name: "初始值-2" },
+      ],
+      rowKey: "id",
+      rowHeight: 40,
+    });
+    activeGrids.push(grid);
+
+    const row0Cell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='0'] .ut-cell[data-col-id='name']",
+    )!;
+    const row1Cell = container.querySelector<HTMLElement>(
+      ".ut-row[data-row-index='1'] .ut-cell[data-col-id='name']",
+    )!;
+    expect(row0Cell.textContent).toBe("重入后新值-1");
+    expect(row1Cell.textContent).toBe("重入后新值-2");
+  });
+
+  it("guards destroy() triggered inside cellRenderer/headerRenderer unmount without crashing or mounting after destroy", async () => {
+    const container = createContainer();
+    let mountedAfterDestroy = 0;
+    let gridRef: GridInstance<{ id: number; a: string; b: string }> | null = null;
+    let destroyedOnUnmount = false;
+
+    const grid = createGrid<{ id: number; a: string; b: string }>(container, {
+      columns: [
+        {
+          field: "a",
+          title: "A",
+          width: 120,
+          fixed: "left",
+          cellRenderer: {
+            mount(el, { row }) {
+              if (destroyedOnUnmount) mountedAfterDestroy += 1;
+              el.textContent = row.a;
+            },
+          },
+        },
+        {
+          field: "b",
+          title: "B",
+          width: 120,
+          fixed: "left",
+          cellRenderer: {
+            mount(el, { row }) {
+              el.textContent = row.b;
+            },
+            unmount() {
+              if (!destroyedOnUnmount) {
+                destroyedOnUnmount = true;
+                gridRef?.destroy();
+              }
+            },
+          },
+        },
+      ],
+      data: [{ id: 1, a: "A1", b: "B1" }],
+      rowKey: "id",
+      rowHeight: 40,
+    });
+    gridRef = grid;
+    activeGrids.push(grid);
+
+    // 左固定列由 2 列缩为 1 列触发 setColumns -> rAF -> syncFixedSlots -> unmountSlot -> grid.destroy()
+    grid.setColumns([{ field: "a", title: "A", width: 120, fixed: "left" }]);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(destroyedOnUnmount).toBe(true);
+    expect(mountedAfterDestroy).toBe(0);
+    expect(container.querySelector(".ut-root")).toBeNull();
+  });
+
+  it("runs plugin ownedCleanups even when plugin userCleanup throws during destroy()", () => {
+    const container = createContainer();
+    const layerEl = document.createElement("div");
+    layerEl.className = "ut-test-plugin-layer";
+
+    const grid = createGrid<{ id: number; name: string }>(container, {
+      columns: [{ field: "name", title: "名称", width: 160 }],
+      data: [{ id: 1, name: "Row1" }],
+      rowKey: "id",
+      rowHeight: 40,
+    });
+    activeGrids.push(grid);
+
+    grid.use({
+      name: "throwing-cleanup-plugin",
+      install(api) {
+        api.registerLayer("header-after", layerEl);
+        return () => {
+          throw new Error("plugin cleanup boom");
+        };
+      },
+    });
+    expect(layerEl.isConnected).toBe(true);
+
+    expect(() => grid.destroy()).toThrow("plugin cleanup boom");
+    expect(layerEl.isConnected).toBe(false);
+    expect(container.querySelector(".ut-root")).toBeNull();
+  });
+
+  it("clears validation model when destroy() occurs during async revalidateRowIfNeeded()", async () => {
+    const container = createContainer();
+    const deferred: { resolve: ((val: Record<string, string> | null) => void) | null } = {
+      resolve: null,
+    };
+    let callCount = 0;
+
+    const grid = createGrid<{ id: number; score: number }>(container, {
+      columns: [{ field: "score", title: "评分", width: 120 }],
+      data: [{ id: 1, score: 50 }],
+      rowKey: "id",
+      rowHeight: 40,
+      rowSchema: (row) => {
+        callCount += 1;
+        if (callCount === 1) {
+          return row.score < 60 ? { score: "不合格" } : null;
+        }
+        return new Promise((resolve) => {
+          deferred.resolve = resolve;
+        });
+      },
+    });
+    activeGrids.push(grid);
+
+    const firstErrors = await grid.validate();
+    expect(firstErrors?.get(1)).toEqual({ score: "不合格" });
+
+    // 触发异步复检，但在 Promise resolve 前销毁表格
+    grid.updateRow(1, { score: 55 });
+    grid.destroy();
+    deferred.resolve?.({ score: "销毁后延迟返回错误" });
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(grid.getValidationErrors().size).toBe(0);
+  });
 });

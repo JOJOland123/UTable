@@ -41,6 +41,7 @@ import { CellTooltipController } from "./CellTooltipController";
 import { ErrorTooltipController } from "./ErrorTooltipController";
 import { FrameScheduler } from "./FrameScheduler";
 import { GridAppearanceController } from "./GridAppearanceController";
+import { deleteRowMeasuredHeights } from "./GridBodyPipeline";
 import { GridContext } from "./GridContext";
 import { GridDataCoordinator } from "./GridDataCoordinator";
 import { GridDataStore } from "./GridDataStore";
@@ -338,8 +339,8 @@ export function createGrid<Row = Record<string, unknown>>(
       for (let i = 0; i < removedKeys.length; i++) {
         const key = removedKeys[i]!;
         ctx.expandedRowKeys.delete(key);
-        ctx.measuredHeightByKey.delete(key);
         ctx.manualRowHeightKeys.delete(key);
+        deleteRowMeasuredHeights(ctx.measuredHeightByKey, key);
       }
       const pruned = selectionModel.pruneKeys(removedKeys);
       if (pruned.selectionChanged) ctx.pendingSelectionNotifyAfterTx = true;

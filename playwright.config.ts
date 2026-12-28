@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { defineConfig, chromium } from "@playwright/test";
 
-function resolveChromiumExecutable(): string | undefined {
+function findChromiumExecutable(): string | undefined {
   if (process.env.PLAYWRIGHT_CHROME_PATH) {
     return process.env.PLAYWRIGHT_CHROME_PATH;
   }
@@ -13,16 +13,26 @@ function resolveChromiumExecutable(): string | undefined {
   } catch {
     // ignore and fall back to system browser
   }
-  const candidates = [
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-  ];
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+          "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+          "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+        ]
+      : process.platform === "darwin"
+        ? [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+          ]
+        : ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
   return candidates.find((p) => existsSync(p));
 }
 
-const executablePath = resolveChromiumExecutable();
-const PORT = 5173;
+const executablePath = findChromiumExecutable();
+const PORT = Number(process.env.PLAYWRIGHT_PORT) || 4179;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({

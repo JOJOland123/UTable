@@ -11,6 +11,41 @@ import type { PluginRuntime } from "./PluginRuntime";
 import type { RenderEntry } from "./RowPool";
 import { computeRowHeight } from "./gridHelpers";
 
+/** 派生附属行渲染键前缀（前置附属行 / 展开详情行 / 后置附属行） */
+const DERIVED_ROW_KEY_PREFIX = {
+  before: "__ut_row_before_",
+  expand: "__ut_row_expand_",
+  after: "__ut_row_after_",
+} as const;
+
+type DerivedRowKind = keyof typeof DERIVED_ROW_KEY_PREFIX;
+
+/**
+ * 为展开行或前后附属行生成唯一渲染键（附带类型标签，避免数字主键与同值字符串主键冲突）。
+ * @param kind 派生行类型
+ * @param rowKey 宿主数据行主键
+ */
+function buildDerivedRowRenderKey(kind: DerivedRowKind, rowKey: RowKey): string {
+  const tag = isNumber(rowKey) ? "n:" : "s:";
+  return `${DERIVED_ROW_KEY_PREFIX[kind]}${tag}${String(rowKey)}`;
+}
+
+/**
+ * 清理指定数据行及其关联展开行/前后附属行的实测行高缓存。
+ * @param measuredHeightByKey 实测行高缓存表
+ * @param rowKey 待清理的宿主数据行主键
+ */
+export function deleteRowMeasuredHeights(
+  measuredHeightByKey: Map<RowKey, number>,
+  rowKey: RowKey,
+): void {
+  if (measuredHeightByKey.size === 0) return;
+  measuredHeightByKey.delete(rowKey);
+  measuredHeightByKey.delete(buildDerivedRowRenderKey("before", rowKey));
+  measuredHeightByKey.delete(buildDerivedRowRenderKey("expand", rowKey));
+  measuredHeightByKey.delete(buildDerivedRowRenderKey("after", rowKey));
+}
+
 export interface BodyPipelineInput<Row> {
   displayRows: Row[];
   preserveDefaultHeight: boolean;
@@ -204,7 +239,7 @@ export function buildGridBodyPipeline<Row>(input: BodyPipelineInput<Row>): Rende
         kind: "full-width",
         row,
         rowKey,
-        renderKey: `__ut_fw_b_${String(rowKey)}`,
+        renderKey: buildDerivedRowRenderKey("before", rowKey),
         dataIndex: i,
         config: beforeCfg,
       });
@@ -219,7 +254,7 @@ export function buildGridBodyPipeline<Row>(input: BodyPipelineInput<Row>): Rende
         kind: "expand",
         row,
         rowKey,
-        renderKey: `__ut_exp_${String(rowKey)}`,
+        renderKey: buildDerivedRowRenderKey("expand", rowKey),
         dataIndex: i,
         config: {
           height: expHeightMode,
@@ -236,7 +271,7 @@ export function buildGridBodyPipeline<Row>(input: BodyPipelineInput<Row>): Rende
         kind: "full-width",
         row,
         rowKey,
-        renderKey: `__ut_fw_a_${String(rowKey)}`,
+        renderKey: buildDerivedRowRenderKey("after", rowKey),
         dataIndex: i,
         config: afterCfg,
       });
