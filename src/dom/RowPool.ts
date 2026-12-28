@@ -132,6 +132,7 @@ export class RowPool<Row = Record<string, unknown>> {
 
   private resizeObserver: ResizeObserver | null = null;
   private dynamicHeightEnabled = false;
+  private destroyed = false;
 
   constructor(options: RowPoolOptions<Row>) {
     this.bodyEl = options.bodyEl;
@@ -141,6 +142,7 @@ export class RowPool<Row = Record<string, unknown>> {
 
   private ensureResizeObserver(): void {
     if (
+      this.destroyed ||
       this.resizeObserver ||
       !this.onRowBatchResize ||
       typeof ResizeObserver === "undefined"
@@ -148,7 +150,7 @@ export class RowPool<Row = Record<string, unknown>> {
       return;
     }
     this.resizeObserver = new ResizeObserver((entries) => {
-      if (!this.dynamicHeightEnabled || !this.onRowBatchResize) return;
+      if (this.destroyed || !this.dynamicHeightEnabled || !this.onRowBatchResize) return;
       const batch: Array<{
         rowIndex: number;
         generation: number;
@@ -183,6 +185,7 @@ export class RowPool<Row = Record<string, unknown>> {
 
   /** 控制是否启用动态行高观测；固定行高模式下彻底断开 ResizeObserver 零观测开销 */
   setDynamicHeightEnabled(enabled: boolean): void {
+    if (this.destroyed) return;
     if (this.dynamicHeightEnabled === enabled) return;
     this.dynamicHeightEnabled = enabled;
     if (enabled) {
@@ -759,6 +762,7 @@ export class RowPool<Row = Record<string, unknown>> {
               slot.mountedFullWidthAdapter = fwRenderer;
               fwRenderer.mount(slot.fullWidthEl, fwParams);
             }
+            if (this.destroyed) return;
           }
         } else {
           this.unmountFullWidth(slot);
@@ -847,6 +851,7 @@ export class RowPool<Row = Record<string, unknown>> {
           rowIsDirty,
           dataIndex,
         );
+        if (this.destroyed) return;
       } else if (rangeChanged || rowIndexChanged) {
         slot.cells.updateRangeClasses(rowIndex, bridge);
       }
@@ -895,17 +900,36 @@ export class RowPool<Row = Record<string, unknown>> {
 
   /** 彻底销毁行池与唯一 ResizeObserver */
   destroy(): void {
+    this.destroyed = true;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.activeByKey.clear();
     this.freeSlots.length = 0;
     this.dirtyKeys.clear();
     this.peakVisibleRows = 0;
+    let firstError: unknown;
+    let hasError = false;
     for (let i = 0; i < this.allSlots.length; i++) {
-      this.unmountFullWidth(this.allSlots[i]!);
-      this.allSlots[i]!.cells.destroy();
-      this.allSlots[i]!.el.remove();
+      const slot = this.allSlots[i]!;
+      try {
+        this.unmountFullWidth(slot);
+      } catch (err) {
+        if (!hasError) {
+          hasError = true;
+          firstError = err;
+        }
+      }
+      try {
+        slot.cells.destroy();
+      } catch (err) {
+        if (!hasError) {
+          hasError = true;
+          firstError = err;
+        }
+      }
+      slot.el.remove();
     }
     this.allSlots.length = 0;
+    if (hasError) throw firstError;
   }
 }

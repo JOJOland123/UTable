@@ -21,12 +21,14 @@ src/
 │   └── HistoryModel.ts       # 撤销/重做栈与脏单元格记录
 │
 ├── dom/         # 原生 DOM 渲染与交互层
-│   ├── GridRenderer.ts       # 主装配与对外 GridInstance 门面
-│   ├── GridBodyPipeline.ts   # 数据管线（筛选 → 排序 → 分页 → 树/分组/展开/附属行拍平）
+│   ├── GridRenderer.ts       # 薄装配入口与对外 GridInstance 门面
+│   ├── GridContext.ts        # 共享运行时状态容器与事件总线
+│   ├── GridRenderEngine.ts   # 主渲染周期（renderSync）、视口测量与动态行高锚点补偿
+│   ├── GridDataCoordinator.ts / GridBodyPipeline.ts  # 排序/筛选/树/分组/展开/分页数据管线
+│   ├── GridScrollCoordinator.ts / ScrollController.ts / OverlayScrollbar.ts  # 双向滚动、吸顶与悬浮滚动条
+│   ├── GridInteractionBinder.ts / GridAppearanceController.ts  # 事件委托、交互装配与外观/主题/Locale
 │   ├── RowPool.ts / CellPool.ts  # 行与单元格 DOM 复用池
 │   ├── HeaderRenderer.ts     # 多级表头、排序/筛选入口、列宽拖拽
-│   ├── ScrollController.ts   # 内部滚动、整页吸顶表头、吸底分页与横向滚动条
-│   ├── OverlayScrollbar.ts   # 自绘零占位悬浮滚动条
 │   ├── PaginationBar.ts      # 内置分页条与弹层页码选择
 │   ├── popupLayer.ts         # 浮层统一挂载与弹框 z-index / Top Layer 自适应
 │   └── *Controller.ts        # 框选、键盘、拖拽、筛选面板、Tooltip、右键菜单、原地放大、查找条

@@ -55,6 +55,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
 
   private coveredKeys = new Set<string>();
   private mounted = false;
+  private destroyed = false;
 
   constructor(bodyEl: HTMLElement) {
     this.bodyEl = bodyEl;
@@ -342,6 +343,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
     getColumnOffset: (colId: string) => number | null;
     bridge: CellRenderBridge<Row>;
   }): void {
+    if (this.destroyed) return;
     const {
       spanMethod,
       rows,
@@ -551,6 +553,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
         if (canReuse) {
           slot.mountedKey = nextKey;
           renderer.update?.(mountTarget, cellParams);
+          if (this.destroyed) return;
         } else {
           this.unmountSlot(slot);
           if (useContentHost && mountTarget.parentElement !== slot.el) {
@@ -560,6 +563,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
           slot.mountedAdapter = renderer;
           slot.mountedContainer = mountTarget;
           renderer.mount(mountTarget, cellParams);
+          if (this.destroyed) return;
         }
       } else {
         this.unmountSlot(slot);
@@ -610,7 +614,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       minZoneColIdx: number,
       maxZoneColIdx: number,
     ): void => {
-      if (zoneCols.length === 0 || maxZoneColIdx < minZoneColIdx) return;
+      if (this.destroyed || zoneCols.length === 0 || maxZoneColIdx < minZoneColIdx) return;
 
       let firstDataRow = -1;
       let coveredOnFirstRow: Set<number> | null = null;
@@ -678,6 +682,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
             spanEndRow,
             clampedColEnd,
           );
+          if (this.destroyed) return;
         }
       }
 
@@ -730,13 +735,16 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
               spanEndRow,
               clampedColEnd,
             );
+            if (this.destroyed) return;
           }
         }
       }
     };
 
     processZone(leftCols, "left", 0, 0, leftCols.length - 1);
+    if (this.destroyed) return;
     processZone(centerCols, "center", leftCols.length, startCol, endCol);
+    if (this.destroyed) return;
     processZone(
       rightCols,
       "right",
@@ -744,6 +752,7 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
       0,
       rightCols.length - 1,
     );
+    if (this.destroyed) return;
 
     this.syncZone(this.leftSlots, leftUsed, this.leftZoneEl);
     this.syncZone(this.centerSlots, centerUsed, this.centerZoneEl);
@@ -752,11 +761,30 @@ export class SpanLayerRenderer<Row = Record<string, unknown>> {
 
   /** 销毁合并层及全部已挂载节点 */
   destroy(): void {
-    for (let i = 0; i < this.leftSlots.length; i++) this.unmountSlot(this.leftSlots[i]!);
-    for (let i = 0; i < this.centerSlots.length; i++) this.unmountSlot(this.centerSlots[i]!);
-    for (let i = 0; i < this.rightSlots.length; i++) this.unmountSlot(this.rightSlots[i]!);
+    this.destroyed = true;
+    let firstError: unknown;
+    let hasError = false;
+    const unmountList = (slots: readonly SpanSlot<Row>[]): void => {
+      for (let i = 0; i < slots.length; i++) {
+        try {
+          this.unmountSlot(slots[i]!);
+        } catch (err) {
+          if (!hasError) {
+            hasError = true;
+            firstError = err;
+          }
+        }
+      }
+    };
+    unmountList(this.leftSlots);
+    unmountList(this.centerSlots);
+    unmountList(this.rightSlots);
+    this.leftSlots.length = 0;
+    this.centerSlots.length = 0;
+    this.rightSlots.length = 0;
     this.coveredKeys.clear();
     this.layerEl.remove();
     this.mounted = false;
+    if (hasError) throw firstError;
   }
 }

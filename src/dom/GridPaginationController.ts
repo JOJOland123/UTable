@@ -381,7 +381,7 @@ export class GridPaginationController<Row> {
   }
 
   /** 获取自定义分页插槽挂载容器 */
-  getCustomSlotHost(): HTMLDivElement {
+  getCustomSlotHost(): HTMLDivElement | null {
     return this.bar.getCustomSlotHost();
   }
 

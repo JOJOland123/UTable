@@ -14,5 +14,14 @@
     "esModuleInterop": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "playground", "vite.config.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "tests",
+    "e2e",
+    "playground",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "vitest.browser.config.ts",
+    "playwright.config.ts"
+  ]
 }

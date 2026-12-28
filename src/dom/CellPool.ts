@@ -158,6 +158,7 @@ export class CellPool<Row = Record<string, unknown>> {
   private readonly rightSpacer: HTMLDivElement;
   private readonly rightFixedEl: HTMLDivElement;
   private readonly leftSlots: PooledCellSlot<Row>[] = [];
+  private destroyed = false;
   private readonly centerByColId = new Map<string, PooledCellSlot<Row>>();
   private readonly freeCenterSlots: PooledCellSlot<Row>[] = [];
   private readonly allCenterSlots: PooledCellSlot<Row>[] = [];
@@ -1127,6 +1128,7 @@ export class CellPool<Row = Record<string, unknown>> {
     forceUpdate: boolean,
     dataIndex = rowIndex,
   ): void {
+    if (this.destroyed) return;
     const hasLeft = leftCols.length > 0;
     if (this.lastLeftFixedVisible !== hasLeft) {
       this.leftFixedEl.style.display = hasLeft ? "" : "none";
@@ -1148,6 +1150,7 @@ export class CellPool<Row = Record<string, unknown>> {
         false,
         i + 1,
       );
+      if (this.destroyed) return;
     }
 
     if (this.lastLeftSpacerWidth !== leftSpacerWidth) {
@@ -1182,6 +1185,7 @@ export class CellPool<Row = Record<string, unknown>> {
           hasRight && startCol + i === centerCols.length - 1,
           leftCols.length + startCol + i + 1,
         );
+        if (this.destroyed) return;
       }
     } else {
       const needed = this.neededColIds;
@@ -1237,11 +1241,14 @@ export class CellPool<Row = Record<string, unknown>> {
           hasRight && startCol + i === centerCols.length - 1,
           leftCols.length + startCol + i + 1,
         );
+        if (this.destroyed) return;
       }
 
+      if (this.destroyed) return;
       let anchor: Node = this.rightSpacer;
       for (let i = centerCount - 1; i >= 0; i--) {
-        const slot = this.orderedCenterSlots[i]!;
+        const slot = this.orderedCenterSlots[i];
+        if (!slot) continue;
         if (nextVisibleSibling(slot.el) !== anchor) {
           this.rowEl.insertBefore(slot.el, anchor);
         }
@@ -1280,6 +1287,7 @@ export class CellPool<Row = Record<string, unknown>> {
         false,
         leftCols.length + centerCols.length + i + 1,
       );
+      if (this.destroyed) return;
     }
   }
 
@@ -1310,21 +1318,26 @@ export class CellPool<Row = Record<string, unknown>> {
 
   /** 彻底卸载全量自定义渲染器（用于销毁清理） */
   releaseCustomMounts(): void {
-    for (let i = 0; i < this.leftSlots.length; i++) {
-      const s = this.leftSlots[i]!;
-      this.unmountSlot(s);
-      s.lastRowKey = null;
-    }
-    for (let i = 0; i < this.allCenterSlots.length; i++) {
-      const s = this.allCenterSlots[i]!;
-      this.unmountSlot(s);
-      s.lastRowKey = null;
-    }
-    for (let i = 0; i < this.rightSlots.length; i++) {
-      const s = this.rightSlots[i]!;
-      this.unmountSlot(s);
-      s.lastRowKey = null;
-    }
+    let firstError: unknown;
+    let hasError = false;
+    const releaseList = (slots: readonly PooledCellSlot<Row>[]): void => {
+      for (let i = 0; i < slots.length; i++) {
+        const s = slots[i]!;
+        try {
+          this.unmountSlot(s);
+        } catch (err) {
+          if (!hasError) {
+            hasError = true;
+            firstError = err;
+          }
+        }
+        s.lastRowKey = null;
+      }
+    };
+    releaseList(this.leftSlots);
+    releaseList(this.allCenterSlots);
+    releaseList(this.rightSlots);
+    if (hasError) throw firstError;
   }
 
   /** 获取当前行指定列正在显示的单元格内容宿主元素（供 textContent 复制策略读取） */
@@ -1361,16 +1374,20 @@ export class CellPool<Row = Record<string, unknown>> {
 
   /** 销毁所有单元格及挂载资源 */
   destroy(): void {
-    this.releaseCustomMounts();
-    this.leftSlots.length = 0;
-    this.centerByColId.clear();
-    this.freeCenterSlots.length = 0;
-    this.allCenterSlots.length = 0;
-    this.orderedCenterSlots.length = 0;
-    this.neededColIds.clear();
-    this.lastCenterColsRef = null;
-    this.lastStartCol = -1;
-    this.lastEndCol = -1;
-    this.rightSlots.length = 0;
+    this.destroyed = true;
+    try {
+      this.releaseCustomMounts();
+    } finally {
+      this.leftSlots.length = 0;
+      this.centerByColId.clear();
+      this.freeCenterSlots.length = 0;
+      this.allCenterSlots.length = 0;
+      this.orderedCenterSlots.length = 0;
+      this.neededColIds.clear();
+      this.lastCenterColsRef = null;
+      this.lastStartCol = -1;
+      this.lastEndCol = -1;
+      this.rightSlots.length = 0;
+    }
   }
 }

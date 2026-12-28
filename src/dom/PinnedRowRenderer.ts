@@ -28,6 +28,7 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
   private cachedSummaryRight: LayoutColumn<Row>[] = [];
   private lastSourceBridge: CellRenderBridge<Row> | null = null;
   private cachedPinnedBridge: CellRenderBridge<Row> | null = null;
+  private destroyed = false;
 
   constructor(topContainerEl: HTMLElement, bottomContainerEl: HTMLElement) {
     this.topContainerEl = topContainerEl;
@@ -53,11 +54,21 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
     while (slots.length < count) {
       slots.push(this.createSlot(parent));
     }
+    let firstError: unknown;
+    let hasError = false;
     while (slots.length > count) {
       const removed = slots.pop()!;
-      removed.cells.destroy();
+      try {
+        removed.cells.destroy();
+      } catch (err) {
+        if (!hasError) {
+          hasError = true;
+          firstError = err;
+        }
+      }
       removed.el.remove();
     }
+    if (hasError) throw firstError;
   }
 
   private buildSummaryRow(
@@ -108,6 +119,7 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
     bridge: CellRenderBridge<Row>;
     forceUpdate: boolean;
   }): void {
+    if (this.destroyed) return;
     const {
       slots,
       containerEl,
@@ -144,8 +156,10 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
     const pinnedBridge = this.cachedPinnedBridge;
 
     for (let i = 0; i < rows.length; i++) {
+      if (this.destroyed) return;
       const item = rows[i]!;
-      const slot = slots[i]!;
+      const slot = slots[i];
+      if (!slot) return;
       if (slot.el.style.width !== widthPx) {
         slot.el.style.width = widthPx;
       }
@@ -167,6 +181,7 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
         pinnedBridge,
         forceUpdate,
       );
+      if (this.destroyed) return;
     }
   }
 
@@ -194,6 +209,7 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
     bridge: CellRenderBridge<Row>;
     forceUpdate: boolean;
   }): void {
+    if (this.destroyed) return;
     const {
       pinnedTopRows,
       pinnedBottomRows,
@@ -221,6 +237,7 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
         rows: topItems,
         forceUpdate,
       });
+      if (this.destroyed) return;
     } else if (this.topContainerEl.style.display !== "none") {
       this.topContainerEl.style.display = "none";
     }
@@ -309,14 +326,30 @@ export class PinnedRowRenderer<Row = Record<string, unknown>> {
 
   /** 销毁全部置顶/置底槽位 */
   destroy(): void {
-    this.syncSlotCount(this.topSlots, 0, this.topContainerEl);
-    this.syncSlotCount(this.bottomSlots, 0, this.bottomContainerEl);
+    this.destroyed = true;
+    let firstError: unknown;
+    let hasError = false;
+    try {
+      this.syncSlotCount(this.topSlots, 0, this.topContainerEl);
+    } catch (err) {
+      hasError = true;
+      firstError = err;
+    }
+    try {
+      this.syncSlotCount(this.bottomSlots, 0, this.bottomContainerEl);
+    } catch (err) {
+      if (!hasError) {
+        hasError = true;
+        firstError = err;
+      }
+    }
     this.cachedSummaryRow = null;
     this.cachedSummaryLeft = [];
     this.cachedSummaryCenter = [];
     this.cachedSummaryRight = [];
     this.lastSourceBridge = null;
     this.cachedPinnedBridge = null;
+    if (hasError) throw firstError;
   }
 }
 

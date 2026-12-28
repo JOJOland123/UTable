@@ -130,11 +130,17 @@ export class ErrorTooltipController {
     tip.style.top = `${Math.round(top)}px`;
   }
 
+  private isFocusInsideAnchor(): boolean {
+    if (!this.activeAnchor) return false;
+    const active = document.activeElement;
+    return Boolean(active && this.activeAnchor.contains(active));
+  }
+
   private readonly handlePointerOver = (event: PointerEvent): void => {
     if (this.destroyed) return;
     const target = this.findErrorTarget(event.target);
     if (!target) {
-      if (this.activeAnchor) this.hide();
+      if (this.activeAnchor && !this.pinnedByApi && !this.isFocusInsideAnchor()) this.hide();
       return;
     }
     this.pinnedByApi = false;
@@ -151,7 +157,7 @@ export class ErrorTooltipController {
       this.showFor(nextTarget);
       return;
     }
-    this.hide();
+    if (!this.pinnedByApi && !this.isFocusInsideAnchor()) this.hide();
   };
 
   private readonly handleFocusIn = (event: FocusEvent): void => {
@@ -167,7 +173,7 @@ export class ErrorTooltipController {
   private readonly handleFocusOut = (event: FocusEvent): void => {
     if (!this.activeAnchor) return;
     const next = this.findErrorTarget(event.relatedTarget);
-    if (!next) this.hide();
+    if (!next && !this.pinnedByApi) this.hide();
   };
 
   /** 编程式为指定错误节点弹出提示气泡（点击错误格之外区域、滚动、清错或修改消红后自动关闭） */

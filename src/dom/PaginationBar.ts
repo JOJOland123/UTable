@@ -97,6 +97,7 @@ export class PaginationBar {
   private readonly onPageChange: (nextPage: number) => void;
   private readonly onPageSizeChange: (nextSize: number) => void;
   private readonly onHeightChange?: () => void;
+  private destroyed = false;
 
   private wrapEl: HTMLDivElement | null = null;
   private barEl: HTMLDivElement | null = null;
@@ -242,7 +243,7 @@ export class PaginationBar {
   }
 
   private ensureMounted(): void {
-    if (this.wrapEl) return;
+    if (this.destroyed || this.wrapEl) return;
     const wrap = document.createElement("div");
     wrap.className = "ut-pagination-wrap";
 
@@ -280,9 +281,9 @@ export class PaginationBar {
   }
 
   /** 返回供 Vue #pagination 等自定义插槽挂载的容器（位于 .ut-pagination-wrap 内部，自动继承吸底） */
-  getCustomSlotHost(): HTMLDivElement {
+  getCustomSlotHost(): HTMLDivElement | null {
     this.ensureMounted();
-    return this.customSlotEl!;
+    return this.customSlotEl;
   }
 
   /** 当前缓存占用高度（px，隐藏时返回 0，滚动期间零同步回流） */
@@ -343,6 +344,7 @@ export class PaginationBar {
 
   /** 渲染或更新分页条 */
   render(opts: PaginationBarRenderOptions): void {
+    if (this.destroyed) return;
     this.lastOpts = opts;
     const shouldShow =
       opts.enabled && !(opts.hideOnSinglePage && opts.state.pageCount <= 1);
@@ -581,6 +583,7 @@ export class PaginationBar {
 
   /** 销毁分页条 DOM 与观察器 */
   destroy(): void {
+    this.destroyed = true;
     this.closeSizeMenu();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;

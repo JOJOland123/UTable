@@ -277,13 +277,17 @@ export class GridValidationController<Row> {
     rowKeys?: RowKey[],
     validateOpts?: GridValidateOptions,
   ): Promise<ValidationErrorMap | null> {
+    if (this.opts.isDestroyed()) return null;
     const displayRows = this.opts.getDisplayRows();
     const result = await this.model.validateRows(
       displayRows,
       this.opts.getRowKey,
       rowKeys,
     );
-    if (this.opts.isDestroyed()) return result.errors;
+    if (this.opts.isDestroyed()) {
+      this.model.clear();
+      return null;
+    }
 
     if (result.changedKeys.length > 0) {
       if (result.changedKeys.length > 64) {

@@ -63,8 +63,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:unit": "vitest run --exclude tests/performance.test.ts",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "test:e2e": "playwright test",
     "test:perf": "vitest run tests/performance.test.ts",
     "test:run": "pnpm run test:unit && pnpm run test:perf",
+    "test:all": "pnpm run test:unit && pnpm run test:browser && pnpm run test:e2e && pnpm run test:perf",
     "changelog": "node scripts/update-changelog.mjs",
     "release": "bumpp package.json src/core/index.ts --git-check --all --execute \"node scripts/update-changelog.mjs\""
   },
@@ -77,9 +80,12 @@
     }
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
+    "@vitest/browser": "^3.2.7",
     "bumpp": "^12.3.0",
     "happy-dom": "^21.0.4",
+    "playwright": "^1.66.1",
     "typescript": "^5.8.2",
     "vite": "^6.2.0",
     "vitest": "^3.0.8"

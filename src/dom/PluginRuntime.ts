@@ -266,12 +266,22 @@ export class PluginRuntime<Row> {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    let firstError: unknown;
+    let hasError = false;
     for (const cleanup of this.plugins.values()) {
-      cleanup();
+      try {
+        cleanup();
+      } catch (err) {
+        if (!hasError) {
+          hasError = true;
+          firstError = err;
+        }
+      }
     }
     this.plugins.clear();
     this.transforms.filter.length = 0;
     this.transforms.sort.length = 0;
     this.transforms.flatten.length = 0;
+    if (hasError) throw firstError;
   }
 }

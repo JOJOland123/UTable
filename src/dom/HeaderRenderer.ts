@@ -90,6 +90,7 @@ function nextVisibleSibling(node: Node): Node | null {
  * 采用 Keyed 中间列复用，内置原生排序指示器、问号提示与 Pointer Events 列宽拖拽手柄。
  */
 export class HeaderRenderer<Row = Record<string, unknown>> {
+  private destroyed = false;
   private readonly headerEl: HTMLElement;
   private readonly grid: GridInstance<Row>;
   private readonly headerCellClassName?: (params: HeaderRenderParams<Row>) => string;
@@ -691,6 +692,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     centerGroups?: readonly HeaderGroupCell<Row>[];
     rightGroups?: readonly HeaderGroupCell<Row>[];
   }): void {
+    if (this.destroyed) return;
     const {
       totalWidth,
       leftCols,
@@ -785,6 +787,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         false,
         i + 1,
       );
+      if (this.destroyed) return;
       this.applySlotGridPlacement(slot, col, i + 1, maxHeaderDepth, grouped);
     }
     this.syncGroupSlots(
@@ -843,6 +846,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         rightCols.length > 0 && startCol + i === centerCols.length - 1,
         leftCols.length + startCol + i + 1,
       );
+      if (this.destroyed) return;
     }
 
     let anchor: Node = this.rightSpacer;
@@ -973,6 +977,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         false,
         leftCols.length + centerCols.length + i + 1,
       );
+      if (this.destroyed) return;
       this.applySlotGridPlacement(slot, col, i + 1, maxHeaderDepth, grouped);
     }
     this.syncGroupSlots(
@@ -1120,16 +1125,31 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
 
   /** 销毁表头渲染器与拖拽监听 */
   destroy(): void {
+    this.destroyed = true;
     this.rowResizeObserver?.disconnect();
     this.rowResizeObserver = null;
     this.activeResizeCleanup?.();
     this.rowEl.removeEventListener("pointerdown", this.handlePointerDown);
     this.rowEl.removeEventListener("click", this.handleClick);
-    for (let i = 0; i < this.leftSlots.length; i++) this.unmountSlot(this.leftSlots[i]!);
-    for (let i = 0; i < this.allCenterSlots.length; i++) {
-      this.unmountSlot(this.allCenterSlots[i]!);
-    }
-    for (let i = 0; i < this.rightSlots.length; i++) this.unmountSlot(this.rightSlots[i]!);
+    let firstError: unknown;
+    let hasError = false;
+    const unmountList = (slots: readonly PooledHeaderCell<Row>[]): void => {
+      for (let i = 0; i < slots.length; i++) {
+        try {
+          this.unmountSlot(slots[i]!);
+        } catch (err) {
+          if (!hasError) {
+            hasError = true;
+            firstError = err;
+          }
+        }
+      }
+    };
+    unmountList(this.leftSlots);
+    unmountList(this.allCenterSlots);
+    unmountList(this.rightSlots);
+    this.leftSlots.length = 0;
+    this.rightSlots.length = 0;
     this.centerByColId.clear();
     this.freeCenterSlots.length = 0;
     this.allCenterSlots.length = 0;
@@ -1137,5 +1157,6 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
     this.centerGroupSlots.length = 0;
     this.rightGroupSlots.length = 0;
     this.rowEl.remove();
+    if (hasError) throw firstError;
   }
 }
