@@ -18,7 +18,6 @@
   min-height: var(--ut-row-min-height);
   background-color: var(--ut-bg);
   border-bottom: 1px solid var(--ut-row-border-color);
-  overflow-clip-margin: 1px;
   contain: style;
 }
 
@@ -44,13 +43,15 @@
   background-color: var(--ut-row-current-bg);
 }
 
-.ut-row.is-selected .ut-row-fixed-left > .ut-cell:first-child,
-.ut-row.is-radio-selected .ut-row-fixed-left > .ut-cell:first-child,
-.ut-row.is-current .ut-row-fixed-left > .ut-cell:first-child,
-.ut-row.is-selected > .ut-cell:first-child,
-.ut-row.is-radio-selected > .ut-cell:first-child,
-.ut-row.is-current > .ut-cell:first-child {
-  box-shadow: inset 3px 0 0 var(--ut-primary-color);
+.ut-row.is-selected .ut-cell[aria-colindex="1"],
+.ut-row.is-radio-selected .ut-cell[aria-colindex="1"],
+.ut-row.is-current .ut-cell[aria-colindex="1"] {
+  /* 用不平铺的 3px 背景色条替代 inset box-shadow：既消除 Chromium 小数像素下 inset 阴影底边 1px 渗蓝，又避免 background-repeat 默认平铺渗入右侧 1px 半透明 border-right 形成蓝线 */
+  background-image: linear-gradient(var(--ut-primary-color), var(--ut-primary-color));
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  background-size: 3px 100%;
+  background-origin: border-box;
 }
 
 .ut-cell.ut-cell--selector,
@@ -620,24 +621,6 @@
 .ut-row-fixed-left,
 .ut-row-fixed-right {
   z-index: var(--ut-z-sticky-col);
-  border-bottom: 1px solid var(--ut-row-border-color);
-  margin-bottom: -1px;
-}
-
-.ut-root.ut-border-vertical .ut-row-fixed-left,
-.ut-root.ut-border-vertical .ut-row-fixed-right,
-.ut-root.ut-border-outer .ut-row-fixed-left,
-.ut-root.ut-border-outer .ut-row-fixed-right,
-.ut-root.ut-border-none .ut-row-fixed-left,
-.ut-root.ut-border-none .ut-row-fixed-right,
-.ut-pinned-top > .ut-row:last-child > .ut-row-fixed-left,
-.ut-pinned-top > .ut-row:last-child > .ut-row-fixed-right,
-.ut-pinned-bottom > .ut-row:last-child > .ut-row-fixed-left,
-.ut-pinned-bottom > .ut-row:last-child > .ut-row-fixed-right,
-.ut-row--summary > .ut-row-fixed-left,
-.ut-row--summary > .ut-row-fixed-right {
-  border-bottom: none;
-  margin-bottom: 0;
 }
 
 .ut-header-fixed-left,

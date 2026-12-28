@@ -255,13 +255,15 @@ export const DOC_PAGES: readonly DocPageMeta[] = [
     kind: "feature",
     title: "表内查找与批量替换",
     subtitle: "Find & Replace",
-    summary: "内置 Ctrl+F 查找条支持跨 5 万行实时高亮匹配并上/下跳转，可开启批量替换及导出当前筛选可见矩阵。",
+    summary:
+      "内置 Ctrl+F 查找条支持跨 5 万行实时跳转、highlightMode 精准文本高亮与列级 searchValue（单值/数组）搜索插槽展示值，可开启批量替换及导出当前筛选可见矩阵。",
     vueDemoId: "vue-search-replace",
     nativeDemoId: "search-replace",
     markdownDocId: "filter-sort-search",
     markdownTitle: "排序、筛选与查找详细指南",
     apiNames: [
       "search",
+      "searchValue",
       "SearchConfig",
       "openSearch",
       "closeSearch",
@@ -273,7 +275,7 @@ export const DOC_PAGES: readonly DocPageMeta[] = [
       "getExportData",
       "search-change",
     ],
-    keywords: ["search", "find", "replace", "Ctrl+F", "导出"],
+    keywords: ["search", "find", "replace", "Ctrl+F", "searchValue", "highlightMode", "高亮", "导出"],
   },
 
   {

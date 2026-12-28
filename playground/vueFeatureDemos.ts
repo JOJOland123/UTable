@@ -1,4 +1,4 @@
-import { defineComponent, h, nextTick, onMounted, ref, type PropType } from "vue";
+import { defineComponent, h, nextTick, onMounted, ref, shallowRef, type PropType } from "vue";
 import { EN_US_LOCALE, ZH_CN_LOCALE } from "../src/core";
 import {
   createBannerLayerPlugin,
@@ -6,16 +6,18 @@ import {
   createRowFilterPlugin,
   createStatusBarPlugin,
   type GridTheme,
+  type SearchHighlightMode,
 } from "../src";
 import { UTable, useTable, type UTableExposed, type VueColumnDef } from "../src/vue";
 import {
   buildOrgTreeRows,
   buildPersonRows,
+  MEMBER_STATUS_META,
   salaryFormatter,
   type OrgTreeRow,
   type PersonProfileRow,
 } from "./mockData";
-import { useMountedMetrics, vBtn, type VueShowcaseDemoMeta } from "./vueDemoUiHelpers";
+import { useMountedMetrics, vBtn, vStatusPill, type VueShowcaseDemoMeta } from "./vueDemoUiHelpers";
 
 // ---------------------------------------------------------------------------
 // 1. vue-checkbox-selection
@@ -874,35 +876,99 @@ const VueSearchReplaceScene = defineComponent({
   setup(props, { emit }) {
     const t0 = performance.now();
     const rows = buildPersonRows(500);
+    const highlightMode = ref<SearchHighlightMode>("both");
+    const lastQuery = ref("晋升评审");
+    const tableRef = shallowRef<UTableExposed<Record<string, unknown>> | null>(null);
 
-    const [Table, tableApi] = useTable<PersonProfileRow>({
-      rowKey: "id",
-      rowHeight: 42,
-      stripe: true,
-      search: true,
-      undoRedo: true,
-      data: rows,
-      columns: [
-        { type: "seq", title: "#", fixed: "left" },
-        { field: "employeeNo", title: "工号", width: 120, fixed: "left" },
-        { field: "fullName", title: "姓名", width: 110 },
-        { field: "department", title: "所属部门", width: 200 },
-        { field: "bio", title: "简介（可查找替换）", minWidth: 240, flex: 1 },
-      ],
-    });
+    const columns: VueColumnDef<PersonProfileRow>[] = [
+      { type: "seq", title: "#", fixed: "left" },
+      { field: "employeeNo", title: "工号", width: 120, fixed: "left" },
+      { field: "fullName", title: "姓名", width: 110 },
+      {
+        field: "memberStatus",
+        title: "状态·城市（插槽 + searchValue）",
+        width: 180,
+        searchValue: ({ row }) => [MEMBER_STATUS_META[row.memberStatus].label, row.city],
+        slots: {
+          default: ({ row }) =>
+            h("span", { style: "display:inline-flex;align-items:center;gap:6px;" }, [
+              vStatusPill(row.memberStatus),
+              h("span", { style: "opacity:0.75;font-size:12px;" }, row.city),
+            ]),
+        },
+      },
+      { field: "department", title: "所属部门", width: 190 },
+      { field: "bio", title: "简介（可查找替换）", minWidth: 220, flex: 1 },
+      {
+        field: "action",
+        title: "操作（排除搜索）",
+        width: 110,
+        align: "center",
+        searchValue: () => null,
+        slots: {
+          default: () =>
+            h(
+              "span",
+              { class: "vue-badge", style: { background: "#f1f5f9", color: "#64748b" } },
+              "详情",
+            ),
+        },
+      },
+    ];
 
-    useMountedMetrics(emit, () => rows.length, () => 5, t0);
+    const switchMode = async (mode: SearchHighlightMode): Promise<void> => {
+      highlightMode.value = mode;
+      await nextTick();
+      tableRef.value?.tableApi.getGrid()?.openSearch(lastQuery.value);
+      emit("log", `已切换 highlightMode -> ${mode}`);
+    };
+
+    useMountedMetrics(emit, () => rows.length, () => columns.length, t0);
 
     return () =>
       h("div", { class: "vue-scene-stack" }, [
         h("div", { class: "gal-toolbar" }, [
-          vBtn("打开查找替换 (Ctrl+F)", () => tableApi.getGrid()?.openSearch("基础架构"), { primary: true }),
+          vBtn(
+            "搜插槽状态「晋升评审」",
+            () => {
+              lastQuery.value = "晋升评审";
+              tableRef.value?.tableApi.getGrid()?.openSearch("晋升评审");
+            },
+            { primary: true },
+          ),
+          vBtn("搜部门「基础架构」", () => {
+            lastQuery.value = "基础架构";
+            tableRef.value?.tableApi.getGrid()?.openSearch("基础架构");
+          }),
+          vBtn("both 高亮", () => void switchMode("both"), { active: highlightMode.value === "both" }),
+          vBtn("text 仅文本", () => void switchMode("text"), { active: highlightMode.value === "text" }),
+          vBtn("cell 仅格子", () => void switchMode("cell"), { active: highlightMode.value === "cell" }),
           vBtn("导出可见数据", () => {
-            const exported = tableApi.getGrid()?.getExportData();
+            const exported = tableRef.value?.tableApi.getGrid()?.getExportData();
             emit("log", `已导出 ${exported?.rows.length ?? 0} 行数据`);
           }),
         ]),
-        h("div", { class: "vue-table-host" }, [h(Table, { theme: props.theme })]),
+        h("div", { class: "vue-table-host" }, [
+          h(UTable, {
+            key: highlightMode.value,
+            ref: tableRef,
+            rowKey: "id",
+            rowHeight: 42,
+            stripe: true,
+            theme: props.theme,
+            search: { enabled: true, allowReplace: true, highlightMode: highlightMode.value },
+            undoRedo: true,
+            data: rows as unknown as Record<string, unknown>[],
+            columns: columns as unknown as VueColumnDef<Record<string, unknown>>[],
+            onSearchChange: (res: { query: string; total: number; activeIndex: number }) => {
+              if (res.query) lastQuery.value = res.query;
+              emit(
+                "log",
+                `[${highlightMode.value}] 查找到 ${res.total} 处匹配（当前第 ${res.activeIndex + 1} 处）`,
+              );
+            },
+          }),
+        ]),
       ]);
   },
 });
@@ -1388,9 +1454,10 @@ const VuePaginationScene = defineComponent({
     const mode = ref<"server" | "client">("server");
     const useCustomSlot = ref(false);
     const stickyMode = ref(false);
+    const reserveSelection = ref(false);
     const searchInfo = ref<{ keyword: string }>({ keyword: "" });
     const stickyWrapRef = ref<HTMLDivElement | null>(null);
-    const tableRef = ref<UTableExposed<Record<string, unknown>> | null>(null);
+    const tableRef = shallowRef<UTableExposed<Record<string, unknown>> | null>(null);
 
     const runSearch = async (keyword: string): Promise<void> => {
       searchInfo.value = { keyword };
@@ -1436,7 +1503,7 @@ const VuePaginationScene = defineComponent({
       { field: "bio", title: "工作简介", width: 320 },
     ];
 
-    useMountedMetrics(emit, () => allRows.length, () => columns.length + 1, t0);
+    useMountedMetrics(emit, () => allRows.length, () => columns.length + 2, t0);
 
     return () => {
       const pgConfig = {
@@ -1483,6 +1550,8 @@ const VuePaginationScene = defineComponent({
           }
         : undefined;
 
+      const selectedCount = tableRef.value?.tableApi.selectedKeys.value.length ?? 0;
+
       return h("div", { class: "vue-scene-stack" }, [
         h("div", { class: "gal-toolbar" }, [
           vBtn(
@@ -1506,6 +1575,17 @@ const VuePaginationScene = defineComponent({
               if (stickyWrapRef.value) stickyWrapRef.value.scrollTop = 0;
             },
           ),
+          vBtn(
+            reserveSelection.value ? "reserveSelection: 开（刷新保留）" : "reserveSelection: 关（默认刷新清空）",
+            () => {
+              reserveSelection.value = !reserveSelection.value;
+              emit("log", `reserveSelection -> ${reserveSelection.value}`);
+            },
+            { active: reserveSelection.value },
+          ),
+          vBtn(`刷新 reload() · 已选 ${selectedCount} 行`, () => {
+            void tableRef.value?.tableApi.reload();
+          }),
           vBtn("筛选「架构」(显式 reload 回第1页)", () => {
             void runSearch("架构");
           }),
@@ -1524,12 +1604,16 @@ const VuePaginationScene = defineComponent({
             h(
               UTable,
               {
-                key: `${mode.value}-${useCustomSlot.value ? "slot" : "builtin"}`,
+                key: `${mode.value}-${useCustomSlot.value ? "slot" : "builtin"}-${reserveSelection.value ? "keep" : "clear"}`,
                 ref: tableRef,
                 rowKey: "id",
                 rowHeight: 42,
                 stripe: true,
+                showCheckbox: true,
                 showSeq: true,
+                selection: {
+                  reserveSelection: reserveSelection.value,
+                },
                 theme: props.theme,
                 height: stickyMode.value ? "auto" : undefined,
                 stickyHeader: stickyMode.value
@@ -1541,6 +1625,8 @@ const VuePaginationScene = defineComponent({
                 searchInfo: searchInfo.value,
                 totalField: "meta.total",
                 pagination: pgConfig,
+                onCheckboxChange: ({ state }: { state: { selectedCount: number } }) =>
+                  emit("log", `勾选状态变更 -> 当前已选 ${state.selectedCount} 行`),
                 onPageChange: (p: { currentPage: number; pageCount: number; total: number; reason: string }) =>
                   emit(
                     "log",
@@ -1723,10 +1809,17 @@ flashChanges: { enabled: true }`,
     id: "vue-search-replace",
     category: "vue-interaction",
     badge: "查找替换",
-    title: "表内 Ctrl+F 查找替换与数据导出",
-    description: "支持按关键字定位全表匹配格并高亮替换，以及通过 `getExportData()` 导出可见矩阵。",
-    tips: ["点击打开查找条体验跳转与批量替换"],
-    code: `tableApi.getGrid()?.openSearch("基础架构")`,
+    title: "表内 Ctrl+F 查找替换 · searchValue 与文本高亮",
+    description:
+      "支持 `search.highlightMode`（`both` / `text` / `cell`）精准文本高亮、列级 `searchValue`（单值或数组）搜索 Vue 插槽/枚举中文，以及返回 `null` 跳过操作列。",
+    tips: [
+      "点击「搜插槽状态」可命中英文枚举对应的中文徽章插槽，并同步支持搜城市",
+      "切换 both / text / cell 按钮对比不同高亮效果",
+      "操作列配置 `searchValue: () => null`，不会被搜索命中",
+    ],
+    code: `search: { enabled: true, allowReplace: true, highlightMode: "both" }
+{ field: "memberStatus", searchValue: ({ row }) => [MEMBER_STATUS_META[row.memberStatus].label, row.city] }
+{ field: "action", searchValue: () => null }`,
     component: VueSearchReplaceScene,
   },
   {
@@ -1817,22 +1910,25 @@ tableApi.setHighlightCrosshair(true);`,
     badge: "分页联动",
     title: "前后端分页 · 显式查询联动 · 置底与 #pagination 插槽",
     description:
-      "支持 `<UTable :api :search-info :pagination total-field>`，调用 `tableApi.reload(undefined, { resetPage: true })` 按需读取最新 `searchInfo`（无 `deep` 监听），内置竞态保护、前端切片、GPU 吸底置底与自定义 `#pagination` 插槽。",
+      "支持 `<UTable :api :search-info :pagination show-checkbox show-seq total-field>`，快捷列默认左固定且窄宽对齐（多选 `40px` / 序号 `48px`）；调用 `reload()` 默认刷新前清空勾选中态，开启 `selection.reserveSelection: true` 时自动保留。",
     tips: [
+      "先勾选任意几行再点击「刷新 reload()」：默认会清空勾选，开启 reserveSelection 后刷新则保留（仅后端 api 模式生效）",
       "点击「筛选架构」会更新 searchInfo 并显式调用 tableApi.reload(undefined, { resetPage: true })",
       "点「开启吸底置底」后滚动外层容器可直观看到表头吸顶 + 分页条置底",
     ],
     code: `<UTable
   ref="tableRef"
   row-key="id"
+  show-checkbox
   show-seq
+  :selection="{ reserveSelection: false }"
   :columns="columns"
   :api="fetchList"
   :search-info="searchInfo"
   total-field="meta.total"
   :pagination="{ pageSize: 15, sticky: true }"
 />
-// 点击查询时显式触发（不做 searchInfo 深度监听）：
+// 默认 reload() 刷新前清空勾选，开启 reserveSelection: true 时保留：
 // tableRef.value?.tableApi.reload(undefined, { resetPage: true })`,
     component: VuePaginationScene,
   },

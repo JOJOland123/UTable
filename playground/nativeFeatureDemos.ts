@@ -6,11 +6,13 @@ import type {
   GridDensity,
   GridInstance,
   GridThemeTokens,
+  SearchHighlightMode,
 } from "../src";
 import { addButton, addCheckbox, addSelect, type ShowcaseDemo } from "./demoUiHelpers";
 import {
   buildOrgTreeRows,
   buildPersonRows,
+  MEMBER_STATUS_META,
   salaryFormatter,
   type OrgTreeRow,
   type PersonProfileRow,
@@ -228,7 +230,7 @@ export const NATIVE_CORE_SPLIT_DEMOS: readonly ShowcaseDemo[] = [
     title: "内置序号列 (seq) 与跨页连续编号",
     badge: "序号列",
     summary:
-      "配置 `{ type: \"seq\" }` 即可渲染内置序号列，默认自动采用 `56px` 紧凑宽度、居中与等宽数字展示，配合 `seqStartIndex` 实现服务端分页连续序号。",
+      "配置 `{ type: \"seq\" }` 即可渲染内置序号列，默认自动采用 `48px` 紧凑宽度、居中与等宽数字展示，配合 `seqStartIndex` 实现服务端分页连续序号。",
     tips: ["切换页码下拉框查看 `seqStartIndex` 实时连续编号", "序号列不随空白列拉伸，保持紧凑对齐"],
     code: `{ type: "seq", title: "#", fixed: "left", seqStartIndex: 21 }`,
     mount(ctx) {
@@ -296,9 +298,13 @@ export const NATIVE_CORE_SPLIT_DEMOS: readonly ShowcaseDemo[] = [
     title: "左右固定列与超宽横滚阴影",
     badge: "固定列",
     summary:
-      "给任意列配置 `fixed: \"left\"` 或 `fixed: \"right\"`，在超宽表横向滚动时自动保持左右关键列贴边固定，并显示边缘阴影层次。",
-    tips: ["向右横向滚动中间信息列，观察左右固定列贴边与投影效果", "支持动态切换右侧操作列固定与否"],
+      "给任意列配置 `fixed: \"left\"` 或 `fixed: \"right\"`，在超宽表横向滚动时自动保持左右关键列贴边固定并显示边缘阴影；左侧默认选中行同步演示左固定列首列蓝色高亮条在横滚与缩放下的稳定表现。",
+    tips: [
+      "向右横向滚动中间信息列，观察左右固定列贴边、投影与选中行左侧 3px 蓝色高亮条",
+      "支持勾选多行及动态切换右侧操作列固定与否",
+    ],
     code: `[
+  { type: "checkbox", title: "", fixed: "left" },
   { field: "employeeNo", title: "工号", width: 120, fixed: "left" },
   ...中间滚动列...,
   { field: "levelCode", title: "职级", width: 110, fixed: "right" },
@@ -310,6 +316,7 @@ export const NATIVE_CORE_SPLIT_DEMOS: readonly ShowcaseDemo[] = [
       let grid: GridInstance<PersonProfileRow> | null = null;
 
       const buildCols = (): ColumnDef<PersonProfileRow>[] => [
+        { type: "checkbox", title: "", fixed: "left" },
         { type: "seq", title: "#", fixed: "left" },
         { field: "employeeNo", title: "工号（左固定）", width: 130, fixed: "left" },
         { field: "fullName", title: "姓名（左固定）", width: 120, fixed: "left" },
@@ -339,10 +346,13 @@ export const NATIVE_CORE_SPLIT_DEMOS: readonly ShowcaseDemo[] = [
         rowHeight: 44,
         theme,
         stripe: true,
+        selection: {
+          defaultSelectedRowKeys: [rows[0]!.id, rows[2]!.id, rows[5]!.id],
+        },
       });
       ctx.updateMetrics({
         rows: rows.length,
-        cols: 13,
+        cols: 14,
         initMs: Math.round((performance.now() - t0) * 10) / 10,
       });
 
@@ -1290,52 +1300,136 @@ grid.flashCells([{ rowKey, colId: "monthlySalary" }]);`,
     title: "表内 Ctrl+F 查找与批量替换",
     badge: "查找替换",
     summary:
-      "内置悬浮查找替换条，支持自动定位匹配格子、上一条/下一条跳转以及单条或全部替换，替换操作自动进入撤销栈。",
-    tips: ["点击工具栏按钮或按 Ctrl+F 唤出右上角查找替换条", "批量替换后可用撤销还原"],
-    code: `search: { enabled: true, allowReplace: true }
-grid.openSearch("张伟");`,
+      "内置悬浮查找替换条，支持 `search.highlightMode`（`both` / `text` / `cell`）精准文本高亮、列级 `searchValue`（单值或数组）搜索自定义渲染/枚举中文文案，以及返回 `null` 排除操作列。",
+    tips: [
+      "点击「搜中文状态」可命中原始值为英文枚举的状态徽章列（数组 searchValue 同时支持搜状态与城市）",
+      "切换高亮模式可对比 both（单元格+文字）/ text（仅文字）/ cell（仅单元格）效果",
+      "右侧操作列配置 `searchValue: () => null`，搜索「详情」不会被误命中",
+    ],
+    code: `search: { enabled: true, allowReplace: true, highlightMode: "both" }
+// 枚举/插槽列支持返回数组多值搜索，操作列返回 null 跳过搜索
+{ field: "memberStatus", searchValue: ({ row }) => [MEMBER_STATUS_META[row.memberStatus].label, row.city] }
+{ field: "action", searchValue: () => null }`,
     mount(ctx) {
       let theme = ctx.theme;
+      let highlightMode: SearchHighlightMode = "both";
+      let lastQuery = "晋升评审";
       const rows = buildPersonRows(2000);
-      const t0 = performance.now();
+      let grid: GridInstance<PersonProfileRow> | null = null;
 
-      const grid = createGrid<PersonProfileRow>(ctx.stageEl, {
-        columns: [
-          { type: "seq", title: "#", fixed: "left" },
-          { field: "employeeNo", title: "工号", width: 120, fixed: "left" },
-          { field: "fullName", title: "姓名", width: 120 },
-          { field: "department", title: "所属部门", width: 200 },
-          { field: "city", title: "城市", width: 110 },
-          { field: "bio", title: "工作简介（可查找替换）", minWidth: 240, flex: 1 },
+      const cols: ColumnDef<PersonProfileRow>[] = [
+        { type: "seq", title: "#", fixed: "left" },
+        { field: "employeeNo", title: "工号", width: 120, fixed: "left" },
+        { field: "fullName", title: "姓名", width: 110 },
+        {
+          field: "memberStatus",
+          title: "状态·城市（数组 searchValue）",
+          width: 170,
+          searchValue: ({ row }) => [MEMBER_STATUS_META[row.memberStatus].label, row.city],
+          cellRenderer: {
+            mount(el, { row }) {
+              const span = document.createElement("span");
+              span.className = "ut-slot-badge is-group";
+              span.textContent = `${MEMBER_STATUS_META[row.memberStatus].label} · ${row.city}`;
+              el.appendChild(span);
+            },
+            update(el, { row }) {
+              const span = el.firstElementChild;
+              if (span) {
+                span.textContent = `${MEMBER_STATUS_META[row.memberStatus].label} · ${row.city}`;
+              }
+            },
+          },
+        },
+        { field: "department", title: "所属部门", width: 190 },
+        { field: "bio", title: "工作简介（可查找替换）", minWidth: 220, flex: 1 },
+        {
+          field: "action",
+          title: "操作（排除搜索）",
+          width: 110,
+          align: "center",
+          searchValue: () => null,
+          cellRenderer: {
+            mount(el) {
+              const span = document.createElement("span");
+              span.className = "ut-slot-badge is-item";
+              span.textContent = "详情";
+              el.appendChild(span);
+            },
+          },
+        },
+      ];
+
+      const mountGrid = (reopenQuery?: string): void => {
+        grid?.destroy();
+        ctx.stageEl.innerHTML = "";
+        const t0 = performance.now();
+        grid = createGrid<PersonProfileRow>(ctx.stageEl, {
+          columns: cols,
+          data: rows,
+          rowKey: "id",
+          rowHeight: 42,
+          theme,
+          stripe: true,
+          search: { enabled: true, allowReplace: true, highlightMode },
+          undoRedo: true,
+        });
+        grid.on("search-change", (res) => {
+          if (res.query) lastQuery = res.query;
+          ctx.log(
+            `[${highlightMode}] 查找到 ${res.total} 处匹配（当前第 ${res.activeIndex + 1} 处）`,
+          );
+        });
+        ctx.updateMetrics({
+          rows: rows.length,
+          cols: cols.length,
+          initMs: Math.round((performance.now() - t0) * 10) / 10,
+        });
+        if (reopenQuery) {
+          grid.openSearch(reopenQuery);
+        }
+      };
+
+      addButton(
+        ctx.toolbarEl,
+        "搜中文状态「晋升评审」",
+        () => {
+          lastQuery = "晋升评审";
+          grid?.openSearch("晋升评审");
+        },
+        { primary: true },
+      );
+      addButton(ctx.toolbarEl, "搜姓名「张伟」", () => {
+        lastQuery = "张伟";
+        grid?.openSearch("张伟");
+      });
+      addButton(ctx.toolbarEl, "下一处", () => grid?.findNext());
+      addButton(ctx.toolbarEl, "关闭查找条", () => grid?.closeSearch());
+      addSelect(
+        ctx.toolbarEl,
+        "高亮模式",
+        [
+          { label: "both（单元格+文本）", value: "both" },
+          { label: "text（仅文本高亮）", value: "text" },
+          { label: "cell（仅单元格底色）", value: "cell" },
         ],
-        data: rows,
-        rowKey: "id",
-        rowHeight: 42,
-        theme,
-        stripe: true,
-        search: true,
-        undoRedo: true,
-      });
-      grid.on("search-change", (res) => {
-        ctx.log(`查找到 ${res.total} 处匹配（当前第 ${res.activeIndex + 1} 处）`);
-      });
-      ctx.updateMetrics({
-        rows: rows.length,
-        cols: 6,
-        initMs: Math.round((performance.now() - t0) * 10) / 10,
-      });
+        highlightMode,
+        (v) => {
+          highlightMode = v as SearchHighlightMode;
+          mountGrid(lastQuery);
+          ctx.log(`已切换 highlightMode -> ${highlightMode}`);
+        },
+      );
 
-      addButton(ctx.toolbarEl, "打开查找条 (搜「张伟」)", () => grid.openSearch("张伟"), { primary: true });
-      addButton(ctx.toolbarEl, "下一处", () => grid.findNext());
-      addButton(ctx.toolbarEl, "关闭查找条", () => grid.closeSearch());
+      mountGrid();
 
       return {
         setTheme: (next) => {
           theme = next;
-          grid.setTheme(next);
+          grid?.setTheme(next);
         },
         getGrid: () => grid,
-        destroy: () => grid.destroy(),
+        destroy: () => grid?.destroy(),
       };
     },
   },

@@ -538,7 +538,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `selectedRows` | `ShallowRef<Row[]>`，多选勾选行数据镜像，选中变化时自动同步 |
 | `radioRowKey` | `Ref<RowKey \| null>`，单选选中主键镜像，自动同步 |
 | `radioRow` | `ShallowRef<Row \| null>`，单选选中行数据镜像，自动同步 |
-| `reload(params?, opts?)` | 配置了 `api` 时重新请求（自动带当前排序与筛选），否则刷新可见行 |
+| `reload(params?, opts?)` | 配置了 `api` 时重新请求（自动带当前排序与筛选），请求成功后默认在更新数据前清空多选与单选选中态（开启 `selection.reserveSelection: true` 时保留勾选）；未配置 `api` 时仅刷新可见行 |
 | `setProps(props)` | 增量更新配置并同步到表格 |
 | `setState(patch)` | 更新内部状态配置并同步到表格（`setProps` 底层方法） |
 | `insert(records)` | 增量新增一条或多条行数据 |
