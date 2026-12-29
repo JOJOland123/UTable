@@ -283,10 +283,22 @@ export class UTableApi<Row = Record<string, unknown>> {
         activePg.enabled && activePg.mode !== "client"
           ? { currentPage: activePg.currentPage, pageSize: activePg.pageSize }
           : {};
+      const remoteParams: Partial<UTableFetchParams> = {};
+      if (fetchCfg.remoteSort) {
+        const activeSorts = this.grid?.getSorts();
+        if (activeSorts && activeSorts.length > 0) {
+          remoteParams.sorts = activeSorts;
+        }
+      }
+      if (fetchCfg.remoteFilter) {
+        const activeFilters = this.grid?.getFilters();
+        if (activeFilters && Object.keys(activeFilters).length > 0) {
+          remoteParams.filters = activeFilters;
+        }
+      }
       requestParams = {
         ...pageParams,
-        sorts: this.grid?.getSorts() ?? [],
-        filters: this.grid?.getFilters() ?? {},
+        ...remoteParams,
         ...fetchCfg.searchInfo,
         ...params,
       };

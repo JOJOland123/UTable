@@ -332,7 +332,7 @@ export const UTable = defineComponent({
     const activeApi = props.tableApi ?? new UTableApi<Record<string, unknown>>();
     provide(UTABLE_CONTEXT_KEY, activeApi);
 
-    let grid: GridInstance<Record<string, unknown>> | null = null;
+    let grid: ReturnType<typeof createGrid<Record<string, unknown>>> | null = null;
     const eventCleanups: Array<() => void> = [];
     let lastPropPagination = clonePaginationProp(props.pagination);
     let latestHeight: number | "auto" | undefined;
@@ -566,6 +566,15 @@ export const UTable = defineComponent({
       };
     };
 
+    const setGridRemoteMode = (remotePatch: {
+      remoteFilter?: boolean;
+      remoteSort?: boolean;
+    }): void => {
+      if (!grid) return;
+      grid.setRemoteMode?.(remotePatch);
+      activeApi.syncPaginationFromGrid();
+    };
+
     const applyVueColumns = (
       rawCols?: VueColumnDef<Record<string, unknown>>[],
     ): void => {
@@ -730,15 +739,15 @@ export const UTable = defineComponent({
             grid.setStickyHeader(patch.stickyHeader);
             syncEffectiveFillHeight(latestHeight, patch.stickyHeader);
           }
-          if (patch.remoteFilter !== undefined || patch.remoteSort !== undefined) {
-            (
-              grid as {
-                setRemoteMode?: (remote: { remoteFilter?: boolean; remoteSort?: boolean }) => void;
-              }
-            ).setRemoteMode?.({
-              remoteFilter: patch.remoteFilter,
-              remoteSort: patch.remoteSort,
-            });
+          const remotePatch: { remoteFilter?: boolean; remoteSort?: boolean } = {};
+          if ("remoteFilter" in patch && props.remoteFilter === undefined) {
+            remotePatch.remoteFilter = Boolean(patch.remoteFilter);
+          }
+          if ("remoteSort" in patch && props.remoteSort === undefined) {
+            remotePatch.remoteSort = Boolean(patch.remoteSort);
+          }
+          if (remotePatch.remoteFilter !== undefined || remotePatch.remoteSort !== undefined) {
+            setGridRemoteMode(remotePatch);
           }
         },
         setColumns(cols) {
@@ -754,6 +763,8 @@ export const UTable = defineComponent({
             fetchField: props.fetchField ?? s.fetchField,
             totalField: props.totalField ?? s.totalField,
             selection: (attrs.selection as typeof s.selection) ?? s.selection,
+            remoteSort: props.remoteSort ?? s.remoteSort,
+            remoteFilter: props.remoteFilter ?? s.remoteFilter,
           };
         },
         syncLoading(internalLoading) {
@@ -925,21 +936,18 @@ export const UTable = defineComponent({
           grid.setShowErrorTooltip(showErrorTooltip);
         }
         if (remoteFilter !== prev[22] || remoteSort !== prev[23]) {
-          const remotePatch: { remoteFilter?: boolean; remoteSort?: boolean } = {};
-          if (remoteFilter !== prev[22] && remoteFilter !== undefined) {
-            remotePatch.remoteFilter = remoteFilter;
+          const statePatch: { remoteFilter?: boolean; remoteSort?: boolean } = {};
+          const gridPatch: { remoteFilter?: boolean; remoteSort?: boolean } = {};
+          if (remoteFilter !== prev[22]) {
+            statePatch.remoteFilter = remoteFilter;
+            gridPatch.remoteFilter = Boolean(remoteFilter);
           }
-          if (remoteSort !== prev[23] && remoteSort !== undefined) {
-            remotePatch.remoteSort = remoteSort;
+          if (remoteSort !== prev[23]) {
+            statePatch.remoteSort = remoteSort;
+            gridPatch.remoteSort = Boolean(remoteSort);
           }
-          if (Object.keys(remotePatch).length > 0) {
-            activeApi.setState(remotePatch);
-            (
-              grid as {
-                setRemoteMode?: (remote: { remoteFilter?: boolean; remoteSort?: boolean }) => void;
-              }
-            ).setRemoteMode?.(remotePatch);
-          }
+          activeApi.setState(statePatch);
+          setGridRemoteMode(gridPatch);
         }
         if (loading !== prev[24]) {
           grid.setLoading(Boolean(loading ?? activeApi.loading.value));
@@ -960,10 +968,7 @@ export const UTable = defineComponent({
               });
             }
             if (slots.pagination && !paginationSlotHost.value) {
-              paginationSlotHost.value =
-                (
-                  grid as { getPaginationSlotHost?: () => HTMLDivElement | null }
-                ).getPaginationSlotHost?.() ?? null;
+              paginationSlotHost.value = grid.getPaginationSlotHost?.() ?? null;
             }
             grid.setPagination(
               withHideBuiltinPagination(diff, Boolean(slots.pagination)) ?? false,

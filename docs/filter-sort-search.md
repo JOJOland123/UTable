@@ -31,26 +31,26 @@ UTable 对表头交互做了严格的热区防误触隔离：**点击表头标�
 ### 服务端排序与筛选闭环 (`remoteFilter` / `remoteSort`)
 
 <!-- framework:vue -->
-若数据需要交由服务端排序过滤，开启 `remoteFilter: true` / `remoteSort: true` 后不在本地裁切数据，只需监听 `@filter-change` / `@sort-change` 调用 `tableApi.reload()`（`reload()` 会自动附带当前 `sorts` 与 `filters`）：
+若数据需要交由服务端排序过滤，开启 `remoteFilter: true` / `remoteSort: true` 后不在本地裁切数据，且表格配置了 `api` 时会在排序或筛选变化后自动调用 `reload()`（仅在对应开关开启且有激活条件时附带 `sorts` / `filters`，无需重复绑定 `@filter-change` / `@sort-change` 手动触发；自动 `reload` 遵循 `pagination.resetPage`：`filter` 默认回第 1 页，`sort` 默认停留在当前页，如需排序也回第 1 页可配 `pagination: { resetPage: { sort: true } }`）：
 
 ```vue
 <script setup lang="ts">
-const [Table, tableApi] = useTable({
+const [Table] = useTable({
   rowKey: "id",
   remoteFilter: true,
   remoteSort: true,
   columns: [
     { field: "dept", title: "部门", width: 140, filter: { type: "select" }, sortable: true },
   ],
-  api: (params) => fetchList(params), // 自动收到 { sorts, filters, ... }
+  api: (params) => fetchList(params), // 有条件时自动收到 { sorts?, filters?, ... }
+  // 若后端字段名不同，可在 beforeFetch 中转换并移除 sorts / filters：
+  // beforeFetch: ({ sorts, filters: _filters, ...rest }) =>
+  //   sorts?.[0] ? { ...rest, orderBy: sorts[0].colId } : rest,
 });
 </script>
 
 <template>
-  <Table
-    @filter-change="() => tableApi.reload(undefined, { resetPage: true })"
-    @sort-change="() => tableApi.reload(undefined, { resetPage: true })"
-  />
+  <Table />
 </template>
 ```
 <!-- /framework -->

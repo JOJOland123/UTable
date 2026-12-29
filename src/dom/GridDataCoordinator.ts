@@ -237,7 +237,9 @@ export class GridDataCoordinator<Row> {
     }
 
     ctx.sortVersion += 1;
-    const didResetPage = deps.paginationController.resetPageIfNeeded("sort");
+    const didResetPage =
+      (deps.paginationController.isClientMode() || ctx.remoteSortEnabled) &&
+      deps.paginationController.resetPageIfNeeded("sort");
     this.applySortAndRebuild(true);
     ctx.emit("sort-change", { sorts: [...ctx.sorts], triggerColId: colId, order: nextOrder });
     if (didResetPage) {
@@ -249,10 +251,22 @@ export class GridDataCoordinator<Row> {
   /** 根据指定方向切换列排序状态（右键菜单调用） */
   readonly toggleSortColumn = (colId: string, order: "asc" | "desc" | null): void => {
     const { ctx, deps } = this;
+    const col = ctx.columnModel.getColumn(colId);
+    if (!col?.sortable) return;
+    const isUnchanged = order
+      ? ctx.sorts.length === 1 && ctx.sorts[0]!.colId === colId && ctx.sorts[0]!.order === order
+      : ctx.sorts.length === 0;
+    if (isUnchanged) return;
     ctx.sorts = order ? [{ colId, order }] : [];
     ctx.sortVersion += 1;
+    const didResetPage =
+      (deps.paginationController.isClientMode() || ctx.remoteSortEnabled) &&
+      deps.paginationController.resetPageIfNeeded("sort");
     this.applySortAndRebuild(true);
     ctx.emit("sort-change", { sorts: [...ctx.sorts], triggerColId: colId, order });
+    if (didResetPage) {
+      deps.paginationController.emitPageChange("reset");
+    }
     deps.renderSync();
   };
 
@@ -676,7 +690,9 @@ export class GridDataCoordinator<Row> {
     if (!ctx.filterModel.setFilter(colId, value)) return;
     ctx.filterVersion += 1;
     ctx.virtualScrollTop = 0;
-    const didResetPage = deps.paginationController.resetPageIfNeeded("filter");
+    const didResetPage =
+      (deps.paginationController.isClientMode() || ctx.remoteFilterEnabled) &&
+      deps.paginationController.resetPageIfNeeded("filter");
     this.applySortAndRebuild(true);
     deps.renderSync();
     deps.refreshStatusBar();
@@ -696,7 +712,9 @@ export class GridDataCoordinator<Row> {
     ctx.filterModel.setFilters(filters);
     ctx.filterVersion += 1;
     ctx.virtualScrollTop = 0;
-    const didResetPage = deps.paginationController.resetPageIfNeeded("filter");
+    const didResetPage =
+      (deps.paginationController.isClientMode() || ctx.remoteFilterEnabled) &&
+      deps.paginationController.resetPageIfNeeded("filter");
     this.applySortAndRebuild(true);
     deps.renderSync();
     deps.refreshStatusBar();
@@ -716,7 +734,9 @@ export class GridDataCoordinator<Row> {
     if (!ctx.filterModel.clear(colId)) return;
     ctx.filterVersion += 1;
     ctx.virtualScrollTop = 0;
-    const didResetPage = deps.paginationController.resetPageIfNeeded("filter");
+    const didResetPage =
+      (deps.paginationController.isClientMode() || ctx.remoteFilterEnabled) &&
+      deps.paginationController.resetPageIfNeeded("filter");
     this.applySortAndRebuild(true);
     deps.renderSync();
     deps.refreshStatusBar();

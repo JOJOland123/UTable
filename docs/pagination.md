@@ -35,7 +35,7 @@
 
 ## 2. Props 驱动与 `reload()` 查询
 
-- 传入 `api`、`searchInfo`、`pagination` 与 `totalField` 后，挂载时自动带上 `{ currentPage, pageSize, sorts, filters, ...searchInfo }` 请求接口并回填总条数。
+- 传入 `api`、`searchInfo`、`pagination` 与 `totalField` 后，挂载时自动带上 `{ currentPage, pageSize, ...searchInfo }`（开启 `remoteSort` / `remoteFilter` 且有激活条件时附带 `sorts` / `filters`）请求接口并回填总条数。
 - 查询条件变化后，调用 `tableApi.reload(undefined, { resetPage: true })` 按最新 `searchInfo` 回到第 1 页重新查询（快速翻页或切条件时自动忽略过期响应）。
 <!-- /framework -->
 
@@ -80,12 +80,12 @@ createGrid(el, {
 | 触发项 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `search` | `true` | 查询重置开关 |
-| `filter` | `true` | 表头列筛选变化时自动回第 1 页 |
+| `filter` | `true` | 表头列筛选变化时自动回第 1 页（`mode: "server"` 下仅在开启 `remoteFilter` 时生效） |
 | `pageSize` | `true` | 切换每页条数时自动回第 1 页 |
-| `sort` | `false` | 排序变化时默认留在当前页 |
+| `sort` | `false` | 排序变化时默认留在当前页（开启后，`mode: "server"` 下仅在开启 `remoteSort` 时生效） |
 | `reload` | `false` | 刷新默认留在当前页，单次可传 `{ resetPage: true }` 覆盖 |
 
-传入 `resetPage: false` 可一键关闭全部自动重置。
+传入 `resetPage: false` 可一键关闭全部自动重置；服务端分页下未开启 `remoteFilter` / `remoteSort` 时，本地筛选/排序仅作用于当前页数据，不会重置页码。
 
 ## 4. 吸底置底与自定义分页条
 

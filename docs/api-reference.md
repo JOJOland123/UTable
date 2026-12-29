@@ -136,8 +136,8 @@ createGrid(el, { columns, data, rowKey: "id" });
 | :----------------- | :-------------------- | :--- | :-------- | :-------------------------------------------------------------------------------------- |
 | `rowSchema`      | `RowValidator<Row>` | 否   | —        | 行校验：Zod 风格 `safeParseAsync` 对象，或返回 `{ 字段: 错误信息 }` 的同步/异步函数 |
 | `showErrorTooltip` | `boolean`         | 否   | `false`  | 校验失败后是否自动在首个报错单元格上弹出错误气泡（可被 `validate` 的 `showTooltip` 覆盖） |
-| `remoteFilter`   | `boolean`           | 否   | `false` | `true` 时只派发 `filter-change`，不在本地过滤                                       |
-| `remoteSort`     | `boolean`           | 否   | `false` | `true` 时只派发 `sort-change`，不在本地重排                                         |
+| `remoteFilter`   | `boolean`           | 否   | `false` | `true` 时只派发 `filter-change`，不在本地过滤；Vue 版配 `api` 时在筛选变化后自动 `reload()`，仅非空时附带 `filters` |
+| `remoteSort`     | `boolean`           | 否   | `false` | `true` 时只派发 `sort-change`，不在本地重排；Vue 版配 `api` 时在排序变化后自动 `reload()`，仅非空时附带 `sorts`   |
 | `pagination`     | `boolean \| PaginationConfig` | 否 | `false` | 开启分页：`true` 启用默认后端分页（`mode: "server"`），或传配置对象（见 [4.18](#418-paginationconfig-分页配置)） |
 | `defaultFilters` | `ColumnFilterMap`   | 否   | —        | 初始生效的筛选条件                                                                      |
 
@@ -406,7 +406,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `sticky` | `boolean \| PaginationStickyConfig` | `false` | 复用 `ScrollController` 吸底置底，支持 `{ offsetBottom?: number }` |
 | `autoScrollTop` | `boolean` | `true` | 翻页或切换 `pageSize` 后是否自动滚回表体顶部 |
 | `autoSeq` | `boolean` | `true` | 序号列是否自动按 `(currentPage - 1) * pageSize + 1` 连续编号 |
-| `resetPage` | `boolean \| PaginationResetConfig` | 默认 `search/filter/pageSize` 为 `true` | 各操作触发时是否自动重置回第 1 页（`search` 仅供外部参考，Vue 不再自动深监听 `searchInfo`） |
+| `resetPage` | `boolean \| PaginationResetConfig` | 默认 `search/filter/pageSize` 为 `true` | 各操作触发时是否自动重置回第 1 页（`mode: "server"` 下 `filter` / `sort` 仅在开启对应 `remoteFilter` / `remoteSort` 时生效；`search` 仅供外部参考，Vue 不再自动深监听 `searchInfo`） |
 | `hideBuiltin` | `boolean` | `false` | 隐藏内置分页条 UI（Vue 传入 `#pagination` 插槽时自动开启） |
 
 ---
@@ -436,10 +436,12 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `afterFetch`  | `(result) => Row[] \| Promise<Row[]>`                        | 否   | —        | 请求结果转换为行数组                                                                                                         |
 | `fetchField`  | `string`                                                    | 否   | 自动识别  | 从返回对象读取行数组的路径（如 `'data.records'`）；不传时依次尝试 `records` / `list` / `rows` / `items` / `data` |
 | `totalField`  | `string`                                                    | 否   | 自动识别  | 从返回对象读取总条数的路径（如 `'meta.total'`）；不传时依次尝试 `total` / `totalCount` / `count` / `data.total` |
+| `remoteFilter` | `boolean`                                                  | 否   | `false` | 服务端筛选：开启后不在本地过滤，配 `api` 时在筛选变化后自动触发 `reload()` 且仅非空时附带 `filters` |
+| `remoteSort`  | `boolean`                                                   | 否   | `false` | 服务端排序：开启后不在本地重排，配 `api` 时在排序变化后自动触发 `reload()` 且仅非空时附带 `sorts` |
 | `loading`     | `boolean`                                                   | 否   | `false` | 加载状态                                                                                                                     |
 | `tableApi`    | `UTableApi<Row>`                                            | 否   | —        | 由 `useTable` 自动注入                                                                                                     |
 
-请求参数 `UTableFetchParams`：`{ currentPage?, pageSize?, sorts?, filters?, ...任意字段 }`。`reload()` 会自动带上当前 `sorts` 与 `filters`，再依次合并 `searchInfo` 与 `reload(params)` 传入的参数。
+请求参数 `UTableFetchParams`：`{ currentPage?, pageSize?, sorts?, filters?, ...任意字段 }`。仅在开启 `remoteSort: true` 且存在排序时附带 `sorts`，开启 `remoteFilter: true` 且存在筛选时附带 `filters`，再依次合并 `searchInfo` 与 `reload(params)` 传入的参数。
 
 ### 5.2 `<Table>` / `<UTable>` 组件动态 Props
 
@@ -461,6 +463,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `grouping`                             | `GroupConfig`                         | 分组                                   |
 | `locale`                               | `Partial<GridLocale>`                 | 国际化                                 |
 | `loading`                              | `boolean`                             | 加载状态                               |
+| `remoteFilter` / `remoteSort`          | `boolean`                             | 动态切换服务端筛选 / 排序开关（模板 prop 优先；由非 `undefined` 切回 `undefined` 时回退关闭） |
 | `pinnedTopRows` / `pinnedBottomRows` | `Row[]`                               | 置顶 / 置底行                          |
 | `tableApi`                             | `UTableApi`                           | 直接使用 `<UTable>` 时手动传入控制器 |
 
@@ -538,9 +541,9 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `selectedRows` | `ShallowRef<Row[]>`，多选勾选行数据镜像，选中变化时自动同步 |
 | `radioRowKey` | `Ref<RowKey \| null>`，单选选中主键镜像，自动同步 |
 | `radioRow` | `ShallowRef<Row \| null>`，单选选中行数据镜像，自动同步 |
-| `reload(params?, opts?)` | 配置了 `api` 时重新请求（自动带当前排序与筛选），请求成功后默认在更新数据前清空多选与单选选中态（开启 `selection.reserveSelection: true` 时保留勾选）；未配置 `api` 时仅刷新可见行 |
+| `reload(params?, opts?)` | 配置了 `api` 时重新请求（仅在开启 `remoteSort` / `remoteFilter` 且存在激活条件时附带 `sorts` / `filters`），请求成功后默认在更新数据前清空多选与单选选中态（开启 `selection.reserveSelection: true` 时保留勾选）；未配置 `api` 时仅刷新可见行 |
 | `setProps(props)` | 增量更新配置并同步到表格 |
-| `setState(patch)` | 更新内部状态配置并同步到表格（`setProps` 底层方法） |
+| `setState(patch)` | 更新控制器内部状态 `state`，不主动向底层表格下发配置（仅 `data`、`columns` 等部分配置在未传模板 prop 时会通过响应式监听同步；需要主动同步配置请使用 `setProps`） |
 | `insert(records)` | 增量新增一条或多条行数据 |
 | `remove(rowKeys)` | 按主键增量删除行数据 |
 | `setTableColumns(columns)` | 更新列定义（支持 Vue 插槽配置） |

@@ -151,7 +151,7 @@ Vue 层将复选框、单选框、序号、展开行、行拖拽手柄与右侧�
 | 分类 | 方法 / 响应式属性 |
 | :--- | :--- |
 | 响应式状态 | `state`、`loading`、`pagination`、`selectedKeys`、`selectedRows`、`radioRowKey`、`radioRow` |
-| 配置与生命周期 | `setState()`、`setProps()`、`reload(params?, { resetPage? })`（自动携带 `currentPage` / `pageSize` / `sorts` / `filters` 并内置请求竞态保护）、`getPagination()`、`setPagination(patch)`、`setLoading(bool)`、`getGrid()` / `getTableInstance()` |
+| 配置与生命周期 | `setState()`、`setProps()`、`reload(params?, { resetPage? })`（按需携带 `currentPage` / `pageSize`，仅开启 `remoteSort` / `remoteFilter` 且有条件时附带 `sorts` / `filters`，并内置请求竞态保护）、`getPagination()`、`setPagination(patch)`、`setLoading(bool)`、`getGrid()` / `getTableInstance()` |
 | 数据与差量 | `getData()`、`getDisplayData()`、`setData(rows)`、`insert()`、`remove()`、`updateRow()`、`applyTransaction()`、`getRecordset()`、`revertData()`、`refreshRows()` |
 | 列配置 | `setTableColumns(cols)`、`getColumnState()`、`applyColumnState()` |
 | 选择态 | `getSelectedRowKeys()`、`getSelectedRows()`、`getSelectionState()`、`setSelectedRowKeys()`、`clearSelectedRowKeys()`、`toggleAllSelection()`、`getRadioRowKey()`、`getRadioRow()`、`setRadioRowKey()`、`clearRadio()` |
@@ -167,7 +167,7 @@ Vue 层将复选框、单选框、序号、展开行、行拖拽手柄与右侧�
 
 - **默认后端分页**：传入 `pagination`（`true` 或 `{ pageSize: 20, sticky: true }`）即可开启，默认 `mode: "server"`；不传或 `false` 时零分页 DOM 开销。
 - **Props 驱动与显式 `reload()` 查询**：写 `<UTable :api="fetchList" :search-info="query" :pagination="{ pageSize: 20, sticky: true }" total-field="data.total" />` 时：
-  - 挂载后自动带 `{ currentPage, pageSize, sorts, filters, ...searchInfo }` 请求并自动提取 `total`（默认兼容 `total` / `totalCount` / `count` / `data.total` 等，或通过 `totalField` 指定路径）；
+  - 挂载后自动带 `{ currentPage, pageSize, ...searchInfo }`（开启 `remoteSort` / `remoteFilter` 且有条件时附带 `sorts` / `filters`）请求并自动提取 `total`（默认兼容 `total` / `totalCount` / `count` / `data.total` 等，或通过 `totalField` 指定路径）；
   - 不对 `searchInfo` 做自动深监听（`pagination` 也仅浅监听引用变化），查询条件变更后请显式调用 `tableApi.reload(undefined, { resetPage: true })`（会按需读取最新 `api` / `searchInfo` 等 Props）；
   - 内置单调递增 `requestSeq` 竞态保护，快速翻页或切条件时旧慢请求返回结果自动丢弃。
 - **前端切片分页**：配置 `pagination: { mode: "client", pageSize: 20 }` 时自动在过滤排序后切片渲染，`getData()` 与 `getDisplayData()` 保持全量/全量筛选数据不变，且 `show-seq` / `type: "seq"` 自动跨页连续编号。

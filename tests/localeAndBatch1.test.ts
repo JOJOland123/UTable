@@ -26,7 +26,7 @@ describe("Locale presets & Batch 1 Vue UTableApi enhancements", () => {
     expect(custom.loadingText).toBe("加载中...");
   });
 
-  it("forwards active sorts and filters on api.reload() and delegates dynamic style/locale methods", async () => {
+  it("only forwards sorts/filters on api.reload() when remoteSort/remoteFilter is enabled and delegates dynamic style/locale methods", async () => {
     const receivedCalls: Array<Record<string, unknown>> = [];
     const calls: string[] = [];
     let currentLocale: GridLocale = mergeLocale();
@@ -74,8 +74,15 @@ describe("Locale presets & Batch 1 Vue UTableApi enhancements", () => {
     expect(receivedCalls).toHaveLength(1);
     expect(receivedCalls[0]!.tenantId).toBe("t-1");
     expect(receivedCalls[0]!.pageSize).toBe(50);
-    expect(receivedCalls[0]!.sorts).toEqual([{ colId: "name", order: "asc" }]);
-    expect(receivedCalls[0]!.filters).toEqual({ name: { type: "text", text: "Ali" } });
+    expect("sorts" in receivedCalls[0]!).toBe(false);
+    expect("filters" in receivedCalls[0]!).toBe(false);
+
+    api.setProps({ remoteSort: true, remoteFilter: true });
+    await api.reload({ pageSize: 50 });
+
+    expect(receivedCalls).toHaveLength(2);
+    expect(receivedCalls[1]!.sorts).toEqual([{ colId: "name", order: "asc" }]);
+    expect(receivedCalls[1]!.filters).toEqual({ name: { type: "text", text: "Ali" } });
 
     api.setHeight(520);
     api.setStripe(false);

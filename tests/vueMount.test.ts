@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp, h, nextTick, reactive, ref, toRaw, type App } from "vue";
-import { EN_US_LOCALE, type ColumnFilterMap, type GridBorderMode, type SortItem } from "../src/core";
+import { EN_US_LOCALE, type GridBorderMode } from "../src/core";
 import {
   UTable,
+  UTableApi,
   extractFetchedRows,
   extractFetchedTotal,
   useTable,
   type UTableFetchEndPayload,
+  type UTableFetchParams,
   type VueColumnDef,
 } from "../src/vue";
 
@@ -18,6 +20,11 @@ interface EmployeeRow {
 }
 
 const mountedApps: Array<{ app: App<Element>; host: HTMLElement }> = [];
+
+const flushMicrotasks = async (): Promise<void> => {
+  await Promise.resolve();
+  await nextTick();
+};
 
 function mountVue(appFactory: () => App<Element>): { app: App<Element>; host: HTMLElement } {
   const host = document.createElement("div");
@@ -114,11 +121,42 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     expect(host.querySelector(".ut-root")).toBeNull();
   });
 
-  it("forwards active sorts/filters on tableApi.reload and syncs dynamic appearance + validation", async () => {
-    const capturedParams: Array<{ sorts?: SortItem[]; filters?: ColumnFilterMap }> = [];
+  it("only forwards sorts/filters on tableApi.reload when remoteSort/remoteFilter is enabled and non-empty", async () => {
+    // 1. 默认未开启 remoteSort/remoteFilter：即使本地排序与筛选后 reload() 也不向 api 注入 sorts/filters
+    const defaultCaptured: UTableFetchParams[] = [];
+    const [DefaultTable, defaultApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      rowHeight: 42,
+      columns: [
+        { field: "name", title: "姓名", width: 140, sortable: true, filter: true },
+        { field: "role", title: "角色", width: 120 },
+      ],
+      data: [{ id: 1, name: "张三", role: "IC" }],
+      api: async (params) => {
+        defaultCaptured.push({ ...params });
+        return [{ id: 2, name: "王浩然", role: "TL" }];
+      },
+      immediate: false,
+    });
+    const { host: defaultHost } = mountVue(() => createApp({ render: () => h(DefaultTable) }));
+    await nextTick();
+
+    defaultHost
+      .querySelector<HTMLElement>(".ut-header-cell[data-col-id='name'] [data-ut-sort]")
+      ?.click();
+    defaultApi.setFilter("name", { type: "text", text: "王" });
+    await defaultApi.reload();
+    expect(defaultCaptured).toHaveLength(1);
+    expect("sorts" in defaultCaptured[0]!).toBe(false);
+    expect("filters" in defaultCaptured[0]!).toBe(false);
+
+    // 2. 开启 remoteSort + remoteFilter：空态不传空数组/空对象，有值时才携带，清空后不再携带
+    const capturedParams: UTableFetchParams[] = [];
     const [Table, tableApi] = useTable<EmployeeRow>({
       rowKey: "id",
       rowHeight: 42,
+      remoteSort: true,
+      remoteFilter: true,
       columns: [
         { field: "name", title: "姓名", width: 140, sortable: true, filter: true },
         { field: "role", title: "角色", width: 120 },
@@ -126,7 +164,7 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
       data: [{ id: 1, name: "", role: "IC" }],
       rowSchema: (row) => (row.name.trim() ? null : { name: "姓名不可为空" }),
       api: async (params) => {
-        capturedParams.push({ sorts: params.sorts, filters: params.filters });
+        capturedParams.push({ ...params });
         return [{ id: 2, name: "王浩然", role: "TL" }];
       },
       immediate: false,
@@ -135,21 +173,52 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     const { host } = mountVue(() => createApp({ render: () => h(Table) }));
     await nextTick();
 
-    // Active sort + filter forwarded cleanly to api()
+    // 初次无排序/无筛选调用 reload()：不传空的 sorts / filters
+    await tableApi.reload();
+    expect(capturedParams).toHaveLength(1);
+    expect("sorts" in capturedParams[0]!).toBe(false);
+    expect("filters" in capturedParams[0]!).toBe(false);
+
+    // 触发排序图标自动 reload()（第 2 次请求）：仅携带 sorts
     const sortBtn = host.querySelector<HTMLElement>(".ut-header-cell[data-col-id='name'] [data-ut-sort]");
     sortBtn?.click();
-    tableApi.setFilter("name", { type: "text", text: "王" });
+    await flushMicrotasks();
+    expect(capturedParams).toHaveLength(2);
+    expect(capturedParams[1]!.sorts).toEqual([{ colId: "name", order: "asc" }]);
+    expect("filters" in capturedParams[1]!).toBe(false);
 
+    // 触发筛选自动 reload()（第 3 次请求）：同时携带 sorts 与 filters
+    tableApi.setFilter("name", { type: "text", text: "王" });
+    await flushMicrotasks();
+    expect(capturedParams).toHaveLength(3);
+    expect(capturedParams[2]!.sorts).toEqual([{ colId: "name", order: "asc" }]);
+    expect(capturedParams[2]!.filters?.name?.text).toBe("王");
+
+    // 手动 reload()（第 4 次请求）：同样携带当前 sorts 与 filters
     await tableApi.reload();
     await nextTick();
-    expect(capturedParams).toHaveLength(1);
-    expect(capturedParams[0]?.sorts).toEqual([{ colId: "name", order: "asc" }]);
-    expect(capturedParams[0]?.filters?.name?.text).toBe("王");
+    expect(capturedParams).toHaveLength(4);
+    expect(capturedParams[3]!.sorts).toEqual([{ colId: "name", order: "asc" }]);
+    expect(capturedParams[3]!.filters?.name?.text).toBe("王");
     expect(tableApi.loading.value).toBe(false);
     expect(host.querySelectorAll(".ut-body .ut-row")).toHaveLength(1);
 
-    // Clear filter so newly inserted row (name: "") is rendered and odd-row stripe applies
+    // 清空筛选自动 reload()（第 5 次请求）：不再携带 filters，保留 sorts
     tableApi.clearFilters();
+    await flushMicrotasks();
+    expect(capturedParams).toHaveLength(5);
+    expect("filters" in capturedParams[4]!).toBe(false);
+    expect(capturedParams[4]!.sorts).toEqual([{ colId: "name", order: "asc" }]);
+
+    // 连续点击两次排序图标（desc -> 清空），共触发第 6、7 次请求；清空后不再携带 sorts
+    sortBtn?.click();
+    sortBtn?.click();
+    await flushMicrotasks();
+    expect(capturedParams).toHaveLength(7);
+    expect(capturedParams[5]!.sorts).toEqual([{ colId: "name", order: "desc" }]);
+    expect("sorts" in capturedParams[6]!).toBe(false);
+    expect("filters" in capturedParams[6]!).toBe(false);
+
     tableApi.insert({ id: 3, name: "", role: "Intern" });
     tableApi.setTheme("dark");
     tableApi.setLocale(EN_US_LOCALE);
@@ -180,6 +249,252 @@ describe("Vue 3 mounted component & Teleport integration (happy-dom)", () => {
     expect(rootEl.classList.contains("ut-density-compact")).toBe(true);
     expect(rootEl.style.getPropertyValue("--ut-primary-color")).toBe("#0d9488");
     expect(rootEl.style.getPropertyValue("--ut-radius")).toBe("12px");
+  });
+
+  it("handles single remote flag, prop precedence over setProps, undefined fallback, and reload param override", async () => {
+    // 1. 单开 remoteSort：仅排序自动触发 reload 且携带 sorts，筛选不自动触发也不携带 filters
+    const sortOnlyCalls: UTableFetchParams[] = [];
+    const [SortOnlyTable, sortOnlyApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      rowHeight: 42,
+      remoteSort: true,
+      columns: [{ field: "name", title: "姓名", width: 140, sortable: true, filter: true }],
+      data: [
+        { id: 1, name: "乙", role: "IC" },
+        { id: 2, name: "甲", role: "IC" },
+      ],
+      api: async (params) => {
+        sortOnlyCalls.push({ ...params });
+        return [
+          { id: 1, name: "乙", role: "IC" },
+          { id: 2, name: "甲", role: "IC" },
+        ];
+      },
+      immediate: false,
+    });
+    const { host: sortOnlyHost } = mountVue(() => createApp({ render: () => h(SortOnlyTable) }));
+    await nextTick();
+
+    sortOnlyHost
+      .querySelector<HTMLElement>(".ut-header-cell[data-col-id='name'] [data-ut-sort]")
+      ?.click();
+    await flushMicrotasks();
+    expect(sortOnlyCalls).toHaveLength(1);
+    expect(sortOnlyCalls[0]!.sorts).toEqual([{ colId: "name", order: "asc" }]);
+    expect("filters" in sortOnlyCalls[0]!).toBe(false);
+    expect(sortOnlyApi.getDisplayData().map((r) => r.name)).toEqual(["乙", "甲"]);
+
+    sortOnlyApi.setFilter("name", { type: "text", text: "乙" });
+    await flushMicrotasks();
+    // 筛选未开启 remoteFilter：不自动触发请求，显式 reload 也不携带 filters
+    expect(sortOnlyCalls).toHaveLength(1);
+    await sortOnlyApi.reload();
+    expect(sortOnlyCalls).toHaveLength(2);
+    expect("filters" in sortOnlyCalls[1]!).toBe(false);
+    expect(sortOnlyCalls[1]!.sorts).toEqual([{ colId: "name", order: "asc" }]);
+
+    // reload(params) 可显式覆盖 sorts，searchInfo 也可覆盖自动注入的 remoteParams
+    await sortOnlyApi.reload({ sorts: [] });
+    expect(sortOnlyCalls).toHaveLength(3);
+    expect(sortOnlyCalls[2]!.sorts).toEqual([]);
+    sortOnlyApi.setProps({ searchInfo: { sorts: [{ colId: "role", order: "desc" }] } });
+    await sortOnlyApi.reload();
+    expect(sortOnlyCalls).toHaveLength(4);
+    expect(sortOnlyCalls[3]!.sorts).toEqual([{ colId: "role", order: "desc" }]);
+    sortOnlyApi.setProps({ searchInfo: undefined });
+
+    // 无模板 prop 时可通过 setProps 显式传 false / undefined 动态关闭远程排序
+    sortOnlyApi.setProps({ remoteSort: false });
+    await nextTick();
+    expect(sortOnlyApi.getDisplayData().map((r) => r.name)).toEqual(["乙"]);
+    sortOnlyApi.clearFilters();
+    expect(sortOnlyApi.getDisplayData().map((r) => r.name)).toEqual(["甲", "乙"]);
+    await sortOnlyApi.reload();
+    expect(sortOnlyCalls).toHaveLength(5);
+    expect("sorts" in sortOnlyCalls[4]!).toBe(false);
+
+    sortOnlyApi.setProps({ remoteSort: true });
+    await nextTick();
+    expect(sortOnlyApi.getDisplayData().map((r) => r.name)).toEqual(["乙", "甲"]);
+    sortOnlyApi.setProps({ remoteSort: undefined });
+    await nextTick();
+    expect(sortOnlyApi.getDisplayData().map((r) => r.name)).toEqual(["甲", "乙"]);
+    await sortOnlyApi.reload();
+    expect(sortOnlyCalls).toHaveLength(6);
+    expect("sorts" in sortOnlyCalls[5]!).toBe(false);
+
+    // 2. 单开 remoteFilter：仅筛选自动触发 reload 且不执行本地过滤；排序保持本地且不携带 sorts
+    const filterOnlyCalls: UTableFetchParams[] = [];
+    const [FilterOnlyTable, filterOnlyApi] = useTable<EmployeeRow>({
+      rowKey: "id",
+      rowHeight: 42,
+      remoteFilter: true,
+      columns: [{ field: "name", title: "姓名", width: 140, sortable: true, filter: true }],
+      data: [
+        { id: 1, name: "张三", role: "IC" },
+        { id: 2, name: "李四", role: "IC" },
+      ],
+      api: async (params) => {
+        filterOnlyCalls.push({ ...params });
+        // 故意返回 2 行乱序且均不匹配筛选词 "不存在" 的数据，同时验证未做本地过滤与后续仍做本地排序
+        return [
+          { id: 1, name: "B", role: "IC" },
+          { id: 2, name: "A", role: "IC" },
+        ];
+      },
+      immediate: false,
+    });
+    const { host: filterOnlyHost } = mountVue(() => createApp({ render: () => h(FilterOnlyTable) }));
+    await nextTick();
+
+    filterOnlyApi.setFilter("name", { type: "text", text: "不存在" });
+    await flushMicrotasks();
+    expect(filterOnlyCalls).toHaveLength(1);
+    expect(filterOnlyCalls[0]!.filters?.name?.text).toBe("不存在");
+    expect("sorts" in filterOnlyCalls[0]!).toBe(false);
+    expect(filterOnlyApi.getDisplayData().map((r) => r.name)).toEqual(["B", "A"]);
+
+    filterOnlyHost
+      .querySelector<HTMLElement>(".ut-header-cell[data-col-id='name'] [data-ut-sort]")
+      ?.click();
+    await flushMicrotasks();
+    // 排序未开启 remoteSort：不自动触发请求，仍执行本地排序，显式 reload 也不携带 sorts
+    expect(filterOnlyCalls).toHaveLength(1);
+    expect(filterOnlyApi.getDisplayData().map((r) => r.name)).toEqual(["A", "B"]);
+    await filterOnlyApi.reload();
+    expect(filterOnlyCalls).toHaveLength(2);
+    expect("sorts" in filterOnlyCalls[1]!).toBe(false);
+    expect(filterOnlyCalls[1]!.filters?.name?.text).toBe("不存在");
+
+    // reload(params) 可显式覆盖 filters
+    await filterOnlyApi.reload({ filters: {} });
+    expect(filterOnlyCalls).toHaveLength(3);
+    expect(filterOnlyCalls[2]!.filters).toEqual({});
+
+    // 3. 模板 prop 优先于 setProps，且 prop 切回 undefined 时同步回退（覆盖 remoteSort 与 remoteFilter）
+    const propCalls: UTableFetchParams[] = [];
+    const propRemoteSort = ref<boolean | undefined>(false);
+    const propRemoteFilter = ref<boolean | undefined>(false);
+    const propApi = new UTableApi<Record<string, unknown>>();
+    const initialRows: Record<string, unknown>[] = [
+      { id: 1, name: "B", role: "IC" },
+      { id: 2, name: "A", role: "IC" },
+    ];
+    const { host: propHost } = mountVue(() =>
+      createApp({
+        render: () =>
+          h(UTable, {
+            tableApi: propApi,
+            rowKey: "id",
+            rowHeight: 42,
+            remoteSort: propRemoteSort.value,
+            remoteFilter: propRemoteFilter.value,
+            columns: [{ field: "name", title: "姓名", width: 140, sortable: true, filter: true }],
+            data: initialRows,
+            api: async (params: UTableFetchParams) => {
+              propCalls.push({ ...params });
+              return initialRows;
+            },
+            immediate: false,
+          }),
+      }),
+    );
+    await nextTick();
+
+    // 模板显式传 :remote-sort="false" / :remote-filter="false" 时调用 setProps({ remoteSort: true, remoteFilter: true })：保持本地逻辑且不发远程请求
+    propApi.setProps({ remoteSort: true, remoteFilter: true });
+    await nextTick();
+    const propSortBtn = propHost.querySelector<HTMLElement>(
+      ".ut-header-cell[data-col-id='name'] [data-ut-sort]",
+    )!;
+    propSortBtn.click();
+    await flushMicrotasks();
+    expect(propCalls).toHaveLength(0);
+    expect(propApi.getDisplayData().map((r) => r.name)).toEqual(["A", "B"]);
+
+    // 模板 prop 从 false 直接切回 undefined（跳过 true）：同样同步清除 setProps 残留的 remoteFilter: true
+    propRemoteFilter.value = undefined;
+    await nextTick();
+    propApi.setFilter("name", { type: "text", text: "A" });
+    await flushMicrotasks();
+    expect(propCalls).toHaveLength(0);
+    expect(propApi.getDisplayData().map((r) => r.name)).toEqual(["A"]);
+
+    // remoteFilter 切为 true -> 停止本地过滤；再切回 undefined -> 立即恢复本地过滤
+    propRemoteFilter.value = true;
+    await nextTick();
+    expect(propApi.getDisplayData().map((r) => r.name)).toEqual(["A", "B"]);
+    await propApi.reload();
+    expect(propCalls).toHaveLength(1);
+    expect(propCalls[0]!.filters?.name?.text).toBe("A");
+    propRemoteFilter.value = undefined;
+    await nextTick();
+    expect(propApi.getDisplayData().map((r) => r.name)).toEqual(["A"]);
+    propApi.clearFilters();
+    await flushMicrotasks();
+    expect(propCalls).toHaveLength(1);
+
+    // remoteSort 切为 true -> 切换为远程模式（不主动发请求，立即停止本地重排）；显式 reload 时携带 sorts
+    propRemoteSort.value = true;
+    await nextTick();
+    expect(propCalls).toHaveLength(1);
+    expect(propApi.getDisplayData().map((r) => r.name)).toEqual(["B", "A"]);
+    await propApi.reload();
+    expect(propCalls).toHaveLength(2);
+    expect(propCalls[1]!.sorts).toEqual([{ colId: "name", order: "asc" }]);
+    expect(propApi.getDisplayData().map((r) => r.name)).toEqual(["B", "A"]);
+
+    // remoteSort 切回 undefined -> 同步回退关闭（立即恢复本地排序；reload 不再携带 sorts；再次点击排序不发请求）
+    propRemoteSort.value = undefined;
+    await nextTick();
+    expect(propApi.getDisplayData().map((r) => r.name)).toEqual(["A", "B"]);
+    await propApi.reload();
+    expect(propCalls).toHaveLength(3);
+    expect("sorts" in propCalls[2]!).toBe(false);
+    expect(propApi.getDisplayData().map((r) => r.name)).toEqual(["A", "B"]);
+    propSortBtn.click();
+    await flushMicrotasks();
+    expect(propCalls).toHaveLength(3);
+    expect(propApi.getDisplayData().map((r) => r.name)).toEqual(["B", "A"]);
+
+    // 4. 客户端分页下动态切换 remoteFilter：tableApi.pagination 响应式状态同步更新 total / pageCount / currentPage
+    const clientPgRemoteFilter = ref<boolean | undefined>(true);
+    const clientPgApi = new UTableApi<Record<string, unknown>>();
+    mountVue(() =>
+      createApp({
+        render: () =>
+          h(UTable, {
+            tableApi: clientPgApi,
+            rowKey: "id",
+            rowHeight: 42,
+            remoteFilter: clientPgRemoteFilter.value,
+            pagination: { mode: "client", pageSize: 1 },
+            columns: [{ field: "name", title: "姓名", width: 140, filter: true }],
+            data: [
+              { id: 1, name: "A", role: "IC" },
+              { id: 2, name: "B", role: "IC" },
+              { id: 3, name: "C", role: "IC" },
+            ],
+          }),
+      }),
+    );
+    await nextTick();
+
+    clientPgApi.setPagination({ currentPage: 3 });
+    clientPgApi.setFilter("name", { type: "text", text: "A" });
+    await nextTick();
+    expect(clientPgApi.pagination.value).toMatchObject({ total: 3, pageCount: 3, currentPage: 1 });
+
+    // 关闭远程筛选 -> 立即应用本地过滤，响应式分页同步为 total=1, pageCount=1, currentPage=1
+    clientPgApi.setPagination({ currentPage: 3 });
+    clientPgRemoteFilter.value = false;
+    await nextTick();
+    expect(clientPgApi.pagination.value).toMatchObject({ total: 1, pageCount: 1, currentPage: 1 });
+
+    // 重新开启远程筛选 -> 恢复全量 3 行，响应式分页同步为 total=3, pageCount=3
+    clientPgRemoteFilter.value = true;
+    await nextTick();
+    expect(clientPgApi.pagination.value).toMatchObject({ total: 3, pageCount: 3, currentPage: 1 });
   });
 
   it("mounts Vue column slots.tooltip and table-level #tooltip via isolated Teleport layer without re-rendering body cell portals", async () => {

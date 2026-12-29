@@ -77,6 +77,7 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     const grid = createGrid<ItemRow>(host, {
       rowKey: "id",
       height: 320,
+      contextMenu: true,
       pagination: {
         mode: "client",
         pageSize: 5,
@@ -129,6 +130,49 @@ describe("Pagination (Core DOM + Sticky + Vue)", () => {
     // Stays on page 2 because resetPage.filter is false
     expect(grid.getPagination().currentPage).toBe(2);
     expect(grid.getDisplayData().length).toBe(12);
+
+    // Context-menu sort (toggleSortColumn) also honors resetPage.sort = true
+    grid.setPagination({ currentPage: 2, resetPage: { sort: true } });
+    expect(grid.getPagination().currentPage).toBe(2);
+    const headerCell = host.querySelector<HTMLElement>(".ut-header-cell[data-col-id='name']")!;
+    headerCell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    const sortAscItem = document.querySelector<HTMLElement>(
+      ".ut-context-item[data-menu-item-id='sort-asc']",
+    );
+    expect(sortAscItem).not.toBeNull();
+    sortAscItem!.click();
+    expect(grid.getPagination().currentPage).toBe(1);
+    expect(events[events.length - 1]).toEqual({ currentPage: 1, pageSize: 5, reason: "reset" });
+
+    // Clicking the same sort direction again is a no-op (no spurious page reset or event)
+    grid.setPagination({ currentPage: 2 });
+    const prevEventCount = events.length;
+    headerCell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    document
+      .querySelector<HTMLElement>(".ut-context-item[data-menu-item-id='sort-asc']")!
+      .click();
+    expect(grid.getPagination().currentPage).toBe(2);
+    expect(events.length).toBe(prevEventCount);
+
+    // Server pagination mode: local sort/filter (without remoteSort/remoteFilter) must NOT reset currentPage
+    // because no server reload happens; enabling remoteSort allows resetPage.sort to reset back to page 1.
+    grid.setPagination({ mode: "server", currentPage: 2, total: 20, resetPage: { sort: true, filter: true } });
+    headerCell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    document
+      .querySelector<HTMLElement>(".ut-context-item[data-menu-item-id='sort-desc']")!
+      .click();
+    expect(grid.getPagination().currentPage).toBe(2);
+
+    grid.setFilter("group", { type: "select", selectedValues: ["A"] });
+    expect(grid.getPagination().currentPage).toBe(2);
+
+    grid.setRemoteMode?.({ remoteSort: true });
+    headerCell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    document
+      .querySelector<HTMLElement>(".ut-context-item[data-menu-item-id='sort-asc']")!
+      .click();
+    expect(grid.getPagination().currentPage).toBe(1);
+    expect(events[events.length - 1]).toEqual({ currentPage: 1, pageSize: 5, reason: "reset" });
 
     grid.destroy();
     host.remove();
