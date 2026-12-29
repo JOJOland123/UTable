@@ -37,7 +37,7 @@ importers:
         specifier: ^6.2.0
         version: 6.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)
       vitest:
-        specifier: ^3.0.8
+        specifier: ^3.2.7
         version: 3.2.7(@types/node@26.6.12)(@vitest/browser@3.2.7)(happy-dom@21.0.4)(jiti@2.7.0)(yaml@2.9.1)
 
 packages:
