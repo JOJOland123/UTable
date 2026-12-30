@@ -2,6 +2,20 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.9.0 (2026-12-30)
+
+### 新特性
+- **core,dom,vue**: 修复树形/平表数据完整性与选区同步问题，收口 UTableApi 并统一最后写入生效语义
+
+### 问题修复
+- **ci**: 同步 pnpm-lock.yaml 中 vitest 的 specifier 版本以修复冻结安装失败
+- **vue,dom**: 按需透传远程排序筛选参数并修复服务端分页重置与远程模式状态同步
+- **dom**: 修复重入渲染 RowPool 脏标丢失与 unmount 销毁守卫并统一收口派生行键管理
+- **style**: 用不平铺 3px 背景色条修复选中行渗蓝问题并补齐搜索、分页与固定列演示
+
+### 重构
+- **dom**: 拆分 GridRenderer 为 7 个职责模块并补齐真实浏览器测试与销毁加固
+
 ## v0.8.5 (2026-12-26)
 
 ### 问题修复
