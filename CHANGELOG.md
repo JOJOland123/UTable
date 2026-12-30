@@ -2,6 +2,11 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.9.1 (2026-12-30)
+
+### 新特性
+- **core,dom,vue**: 支持 fit 动态切换与静默筛选，补齐 props 全量 state 同步、解绑回退及 reload 页码失败回滚
+
 ## v0.9.0 (2026-12-30)
 
 ### 新特性
