@@ -254,12 +254,12 @@ export type UTablePropsPatch<Row = Record<string, unknown>> = Partial<
   Omit<UTableProps<Row>, "data" | "columns">
 >;
 
-/** `setData` 入参（支持数组、Ref、无参响应式 getter 或基于上次数据的函数式更新） */
+/** `setData` 入参（支持数组、Ref、无参响应式 getter 或基于上次数据的函数式更新；函数式更新请声明必填形参，勿用默认参数或剩余参数以免 `fn.length === 0` 被视为 getter） */
 export type UTableDataInput<Row = Record<string, unknown>> =
   | MaybeRef<Row[]>
   | ((prev: Row[]) => Row[]);
 
-/** `setColumns` 入参（支持数组、Ref、无参响应式 getter 或基于上次列定义的函数式更新） */
+/** `setColumns` 入参（支持数组、Ref、无参响应式 getter 或基于上次列定义的函数式更新；函数式更新请声明必填形参，勿用默认参数或剩余参数以免 `fn.length === 0` 被视为 getter） */
 export type UTableColumnsInput<Row = Record<string, unknown>> =
   | MaybeRef<VueColumnDef<Row>[]>
   | ((prev: VueColumnDef<Row>[]) => VueColumnDef<Row>[]);

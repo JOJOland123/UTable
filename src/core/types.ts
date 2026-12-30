@@ -1586,6 +1586,8 @@ export interface GridInstance<Row = Record<string, unknown>> {
   setEditIcon(editIcon: boolean | string | undefined): void;
   /** 动态批量更新表格级全局列默认配置（align / resizable / sortable / minWidth / filter / editIcon） */
   setColumnDefaults(defaults: Partial<ColumnDefaults<Row>>): void;
+  /** 动态开关列自动撑满容器宽度 */
+  setFit(fit: boolean): void;
   /** 动态更新全局表体省略与提示模式（含多行行数） */
   setShowOverflow(mode: OverflowMode | undefined): void;
   /** 动态更新全局表头标题省略与提示模式 */
@@ -1598,12 +1600,16 @@ export interface GridInstance<Row = Record<string, unknown>> {
   setLocale(locale: Partial<GridLocale>): void;
   /** 获取当前生效的排序条件快照 */
   getSorts(): SortItem[];
-  /** 设置或清除指定列的筛选条件（传 null 清除该列筛选） */
-  setFilter(colId: string, value: ColumnFilterValue | null): void;
-  /** 整体替换当前全部表头筛选条件 */
-  setFilters(filters: ColumnFilterMap): void;
-  /** 清除指定列或全部列的表头筛选条件 */
-  clearFilters(colId?: string): void;
+  /** 设置或清除指定列的筛选条件（传 null 清除该列筛选；传 `{ silent: true }` 时不派发 filter-change 且不重置页码） */
+  setFilter(
+    colId: string,
+    value: ColumnFilterValue | null,
+    options?: { silent?: boolean },
+  ): void;
+  /** 整体替换当前全部表头筛选条件（传 `{ silent: true }` 时不派发 filter-change 且不重置页码） */
+  setFilters(filters: ColumnFilterMap, options?: { silent?: boolean }): void;
+  /** 清除指定列或全部列的表头筛选条件（传 `{ silent: true }` 时不派发 filter-change 且不重置页码） */
+  clearFilters(colId?: string, options?: { silent?: boolean }): void;
   /** 读取当前全部激活的表头筛选条件快照 */
   getFilters(): ColumnFilterMap;
   /** 获取当前分页状态快照 */

@@ -258,7 +258,7 @@ export const UTable = defineComponent({
       type: Boolean,
       default: undefined,
     },
-    /** 远程请求附加查询参数（变更时自动触发重置页码并重新请求） */
+    /** 远程请求附加查询参数（变更时同步更新下次 reload() 携带的参数，不自动发起请求） */
     searchInfo: {
       type: Object as PropType<Record<string, unknown>>,
       default: undefined,
@@ -772,6 +772,9 @@ export const UTable = defineComponent({
           if (hasColDefaultsPatch) {
             grid.setColumnDefaults(colDefaultsPatch);
           }
+          if (patch.fit !== undefined) {
+            grid.setFit?.(patch.fit);
+          }
           if (patch.stripe !== undefined) {
             grid.setStripe(patch.stripe);
           }
@@ -829,6 +832,13 @@ export const UTable = defineComponent({
               updateVueColumns(nextCols);
               columnsPushVersion.value += 1;
             }
+          } else if (propColumnsValue.value !== undefined) {
+            activeColumnsChannel.value = "prop";
+            const nextCols = effectiveColumns.value;
+            if (nextCols !== undefined) {
+              updateVueColumns(nextCols);
+              columnsPushVersion.value += 1;
+            }
           }
         },
         getColumns() {
@@ -838,6 +848,13 @@ export const UTable = defineComponent({
           apiDataSource.value = data;
           if (data !== undefined) {
             activeDataChannel.value = "api";
+            const nextRows = effectiveData.value;
+            if (nextRows !== undefined) {
+              pushDataToGrid(nextRows);
+              dataPushVersion.value += 1;
+            }
+          } else if (propDataValue.value !== undefined) {
+            activeDataChannel.value = "prop";
             const nextRows = effectiveData.value;
             if (nextRows !== undefined) {
               pushDataToGrid(nextRows);
@@ -967,6 +984,7 @@ export const UTable = defineComponent({
           props.afterFetch,
           props.fetchField,
           props.totalField,
+          props.fit,
         ] as const,
       (next, prev) => {
         if (!grid) return;
@@ -1005,84 +1023,149 @@ export const UTable = defineComponent({
           afterFetch,
           fetchField,
           totalField,
+          fit,
         ] = next;
-        if (theme !== prev[0] && theme) {
-          apiInternal.patchState({ theme });
-          grid.setTheme(theme);
+        const statePatch: Partial<UTableProps<Record<string, unknown>>> = {};
+        let hasStatePatch = false;
+        if (theme !== prev[0]) {
+          statePatch.theme = theme;
+          hasStatePatch = true;
+          if (theme) grid.setTheme(theme);
         }
-        if (density !== prev[1] && density) grid.setDensity(density);
-        if (themeTokens !== prev[2]) grid.setThemeTokens(themeTokens ?? null);
+        if (density !== prev[1]) {
+          statePatch.density = density;
+          hasStatePatch = true;
+          if (density) grid.setDensity(density);
+        }
+        if (themeTokens !== prev[2]) {
+          statePatch.themeTokens = themeTokens;
+          hasStatePatch = true;
+          grid.setThemeTokens(themeTokens ?? null);
+        }
         if (height !== prev[3]) {
+          statePatch.height = height;
+          hasStatePatch = true;
           grid.setHeight(height);
           updateFillHeight(height, latestStickyHeader);
         }
-        if (showHeader !== prev[4] && showHeader !== undefined) grid.setShowHeader(showHeader);
-        if (showOverflow !== prev[5]) grid.setShowOverflow(showOverflow);
-        if (showHeaderOverflow !== prev[6]) grid.setShowHeaderOverflow(showHeaderOverflow);
-        if (stripe !== prev[7] && stripe !== undefined) grid.setStripe(stripe);
-        if (border !== prev[8] && border) grid.setBorder(border);
-        if (highlightCrosshair !== prev[9] && highlightCrosshair !== undefined) {
-          grid.setHighlightCrosshair(highlightCrosshair);
+        if (showHeader !== prev[4]) {
+          statePatch.showHeader = showHeader;
+          hasStatePatch = true;
+          if (showHeader !== undefined) grid.setShowHeader(showHeader);
         }
-        if (scrollbarXPosition !== prev[10] && scrollbarXPosition) {
-          grid.setScrollbarXPosition(scrollbarXPosition);
+        if (showOverflow !== prev[5]) {
+          statePatch.showOverflow = showOverflow;
+          hasStatePatch = true;
+          grid.setShowOverflow(showOverflow);
         }
-        if (grouping !== prev[11]) grid.setGrouping(grouping ?? null);
-        if (locale !== prev[12] && locale) grid.setLocale(locale);
-        if (pinnedTopRows !== prev[13] && pinnedTopRows !== undefined) {
-          grid.setPinnedTopRows(pinnedTopRows);
+        if (showHeaderOverflow !== prev[6]) {
+          statePatch.showHeaderOverflow = showHeaderOverflow;
+          hasStatePatch = true;
+          grid.setShowHeaderOverflow(showHeaderOverflow);
         }
-        if (pinnedBottomRows !== prev[14] && pinnedBottomRows !== undefined) {
-          grid.setPinnedBottomRows(pinnedBottomRows);
+        if (stripe !== prev[7]) {
+          statePatch.stripe = stripe;
+          hasStatePatch = true;
+          if (stripe !== undefined) grid.setStripe(stripe);
+        }
+        if (border !== prev[8]) {
+          statePatch.border = border;
+          hasStatePatch = true;
+          if (border) grid.setBorder(border);
+        }
+        if (highlightCrosshair !== prev[9]) {
+          statePatch.highlightCrosshair = highlightCrosshair;
+          hasStatePatch = true;
+          if (highlightCrosshair !== undefined) grid.setHighlightCrosshair(highlightCrosshair);
+        }
+        if (scrollbarXPosition !== prev[10]) {
+          statePatch.scrollbarXPosition = scrollbarXPosition;
+          hasStatePatch = true;
+          if (scrollbarXPosition) grid.setScrollbarXPosition(scrollbarXPosition);
+        }
+        if (grouping !== prev[11]) {
+          statePatch.grouping = grouping;
+          hasStatePatch = true;
+          grid.setGrouping(grouping ?? null);
+        }
+        if (locale !== prev[12]) {
+          statePatch.locale = locale;
+          hasStatePatch = true;
+          if (locale) grid.setLocale(locale);
+        }
+        if (pinnedTopRows !== prev[13]) {
+          statePatch.pinnedTopRows = pinnedTopRows;
+          hasStatePatch = true;
+          if (pinnedTopRows !== undefined) grid.setPinnedTopRows(pinnedTopRows);
+        }
+        if (pinnedBottomRows !== prev[14]) {
+          statePatch.pinnedBottomRows = pinnedBottomRows;
+          hasStatePatch = true;
+          if (pinnedBottomRows !== undefined) grid.setPinnedBottomRows(pinnedBottomRows);
         }
         const colDefaultsPatch: Partial<ColumnDefaults<Record<string, unknown>>> = {};
         let hasColDefaultsChange = false;
         if (editIcon !== prev[15]) {
+          statePatch.editIcon = editIcon;
+          hasStatePatch = true;
           colDefaultsPatch.editIcon = editIcon;
           hasColDefaultsChange = true;
         }
         if (align !== prev[16]) {
+          statePatch.align = align;
+          hasStatePatch = true;
           colDefaultsPatch.align = align;
           hasColDefaultsChange = true;
         }
         if (resizable !== prev[17]) {
+          statePatch.resizable = resizable;
+          hasStatePatch = true;
           colDefaultsPatch.resizable = resizable;
           hasColDefaultsChange = true;
         }
         if (sortable !== prev[18]) {
+          statePatch.sortable = sortable;
+          hasStatePatch = true;
           colDefaultsPatch.sortable = sortable;
           hasColDefaultsChange = true;
         }
         if (minWidth !== prev[19]) {
+          statePatch.minWidth = minWidth;
+          hasStatePatch = true;
           colDefaultsPatch.minWidth = minWidth;
           hasColDefaultsChange = true;
         }
         if (filter !== prev[20]) {
+          statePatch.filter = filter;
+          hasStatePatch = true;
           colDefaultsPatch.filter = filter;
           hasColDefaultsChange = true;
         }
         if (hasColDefaultsChange) {
           grid.setColumnDefaults(colDefaultsPatch);
         }
-        if (showErrorTooltip !== prev[21] && showErrorTooltip !== undefined) {
-          grid.setShowErrorTooltip(showErrorTooltip);
+        if (showErrorTooltip !== prev[21]) {
+          statePatch.showErrorTooltip = showErrorTooltip;
+          hasStatePatch = true;
+          if (showErrorTooltip !== undefined) grid.setShowErrorTooltip(showErrorTooltip);
         }
         if (remoteFilter !== prev[22] || remoteSort !== prev[23]) {
-          const statePatch: { remoteFilter?: boolean; remoteSort?: boolean } = {};
           const gridPatch: { remoteFilter?: boolean; remoteSort?: boolean } = {};
           if (remoteFilter !== prev[22]) {
             statePatch.remoteFilter = remoteFilter;
+            hasStatePatch = true;
             gridPatch.remoteFilter = Boolean(remoteFilter);
           }
           if (remoteSort !== prev[23]) {
             statePatch.remoteSort = remoteSort;
+            hasStatePatch = true;
             gridPatch.remoteSort = Boolean(remoteSort);
           }
-          apiInternal.patchState(statePatch);
           setGridRemoteMode(gridPatch);
         }
         if (loading !== prev[24]) {
-          apiInternal.patchState({ loading });
+          statePatch.loading = loading;
+          hasStatePatch = true;
           if (loading !== undefined) {
             activeApi.loading.value = loading;
             grid.setLoading(loading);
@@ -1115,40 +1198,47 @@ export const UTable = defineComponent({
           }
         }
         if (stickyHeader !== prev[26]) {
+          statePatch.stickyHeader = stickyHeader;
+          hasStatePatch = true;
           grid.setStickyHeader(stickyHeader);
           updateFillHeight(latestHeight, stickyHeader);
         }
-        if (alwaysShowScrollbar !== prev[27] && alwaysShowScrollbar !== undefined) {
-          grid.setAlwaysShowScrollbar(alwaysShowScrollbar);
+        if (alwaysShowScrollbar !== prev[27]) {
+          statePatch.alwaysShowScrollbar = alwaysShowScrollbar;
+          hasStatePatch = true;
+          if (alwaysShowScrollbar !== undefined) grid.setAlwaysShowScrollbar(alwaysShowScrollbar);
         }
-        const fetchPatch: Partial<UTableProps<Record<string, unknown>>> = {};
-        let hasFetchChange = false;
         if (api !== prev[28]) {
-          fetchPatch.api = api;
-          hasFetchChange = true;
+          statePatch.api = api;
+          hasStatePatch = true;
         }
         if (searchInfo !== prev[29]) {
-          fetchPatch.searchInfo = searchInfo;
-          hasFetchChange = true;
+          statePatch.searchInfo = searchInfo;
+          hasStatePatch = true;
         }
         if (beforeFetch !== prev[30]) {
-          fetchPatch.beforeFetch = beforeFetch;
-          hasFetchChange = true;
+          statePatch.beforeFetch = beforeFetch;
+          hasStatePatch = true;
         }
         if (afterFetch !== prev[31]) {
-          fetchPatch.afterFetch = afterFetch;
-          hasFetchChange = true;
+          statePatch.afterFetch = afterFetch;
+          hasStatePatch = true;
         }
         if (fetchField !== prev[32]) {
-          fetchPatch.fetchField = fetchField;
-          hasFetchChange = true;
+          statePatch.fetchField = fetchField;
+          hasStatePatch = true;
         }
         if (totalField !== prev[33]) {
-          fetchPatch.totalField = totalField;
-          hasFetchChange = true;
+          statePatch.totalField = totalField;
+          hasStatePatch = true;
         }
-        if (hasFetchChange) {
-          apiInternal.patchState(fetchPatch);
+        if (fit !== prev[34]) {
+          statePatch.fit = fit;
+          hasStatePatch = true;
+          if (fit !== undefined) grid.setFit?.(fit);
+        }
+        if (hasStatePatch) {
+          apiInternal.patchState(statePatch);
         }
       },
     );

@@ -188,6 +188,7 @@ function updateGridProps<Row>(
     }
   }
   if (hasColDefaults) grid.setColumnDefaults?.(colDefaultsPatch);
+  if (patch.fit !== undefined) grid.setFit?.(patch.fit);
   if (patch.stripe !== undefined) grid.setStripe?.(patch.stripe);
   if (patch.border !== undefined) grid.setBorder?.(patch.border);
   if (patch.highlightCrosshair !== undefined) grid.setHighlightCrosshair?.(patch.highlightCrosshair);
@@ -338,9 +339,12 @@ export class UTableApi<Row = Record<string, unknown>> {
     const shouldReset =
       options?.resetPage ?? shouldResetPagination(this.state.value.pagination, "reload");
     const curPg = this.getPagination();
+    const prevPage = curPg.currentPage;
+    let didResetPage = false;
     if (curPg.enabled && shouldReset && curPg.currentPage !== 1) {
       this.grid?.setPagination({ currentPage: 1 });
       this.refreshPaginationSnapshot();
+      didResetPage = true;
     }
 
     const activePg = this.getPagination();
@@ -420,6 +424,10 @@ export class UTableApi<Row = Record<string, unknown>> {
       fetchedRawRes = rawRes;
     } catch (error) {
       fetchError = error;
+      if (seq === this.requestSeq && didResetPage) {
+        this.grid?.setPagination({ currentPage: prevPage });
+        this.refreshPaginationSnapshot();
+      }
       if (seq !== this.requestSeq) {
         stale = true;
         throw error;
@@ -549,7 +557,12 @@ export class UTableApi<Row = Record<string, unknown>> {
     return raw ? toValue(raw).slice() : [];
   }
 
-  /** 整体替换或绑定表格数据源（支持数组、Ref、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑；替换数据时作废在途 reload 请求并复位加载态） */
+  /**
+   * 整体替换或绑定表格数据源（支持数组、Ref、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑）。
+   * - 函数式更新须声明必填形参（勿用默认参数 `(prev = []) => ...` 或剩余参数，否则 `fn.length === 0` 会按无参响应式 getter 处理）。
+   * - 传 `undefined` 解绑时，若外部 `:data` prop 有值则回退至 prop，否则停止监听并保持当前视图。
+   * - 替换数据时作废在途 reload 请求并复位加载态。
+   */
   setData(data: UTableDataInput<Row> | undefined): void {
     if (data === undefined) {
       this.patchState({ data: undefined });
@@ -622,7 +635,11 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.grid?.refreshRows(rowKeys);
   }
 
-  /** 设置或绑定表格列定义（支持数组、Ref、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑） */
+  /**
+   * 设置或绑定表格列定义（支持数组、Ref、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑）。
+   * - 函数式更新须声明必填形参（勿用默认参数 `(prev = []) => ...` 或剩余参数，否则 `fn.length === 0` 会按无参响应式 getter 处理）。
+   * - 传 `undefined` 解绑时，若外部 `:columns` prop 有值则回退至 prop，否则停止监听并保持当前视图。
+   */
   setColumns(columns: UTableColumnsInput<Row> | undefined): void {
     if (columns === undefined) {
       this.patchState({ columns: undefined });
@@ -716,21 +733,25 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.setRadioRowKey(null);
   }
 
-  /** 设置指定列筛选条件 */
-  setFilter(colId: string, value: ColumnFilterValue | null): void {
-    this.grid?.setFilter(colId, value);
+  /** 设置指定列筛选条件（传 `{ silent: true }` 时不派发 filter-change 且不重置页码） */
+  setFilter(
+    colId: string,
+    value: ColumnFilterValue | null,
+    options?: { silent?: boolean },
+  ): void {
+    this.grid?.setFilter(colId, value, options);
     this.notifySelectionChangedIfStandalone();
   }
 
-  /** 整体替换全部列筛选条件 */
-  setFilters(filters: ColumnFilterMap): void {
-    this.grid?.setFilters(filters);
+  /** 整体替换全部列筛选条件（传 `{ silent: true }` 时不派发 filter-change 且不重置页码） */
+  setFilters(filters: ColumnFilterMap, options?: { silent?: boolean }): void {
+    this.grid?.setFilters(filters, options);
     this.notifySelectionChangedIfStandalone();
   }
 
-  /** 清除列筛选条件 */
-  clearFilters(colId?: string): void {
-    this.grid?.clearFilters(colId);
+  /** 清除列筛选条件（传 `{ silent: true }` 时不派发 filter-change 且不重置页码） */
+  clearFilters(colId?: string, options?: { silent?: boolean }): void {
+    this.grid?.clearFilters(colId, options);
     this.notifySelectionChangedIfStandalone();
   }
 

@@ -251,6 +251,19 @@ export class GridAppearanceController<Row> {
     }
   }
 
+  setFit(fit: boolean): void {
+    const { ctx, deps } = this;
+    if (!ctx.columnModel.setFit(fit)) return;
+    ctx.pendingClearHeaderMinHeight = true;
+    deps.invalidateAutoRowHeights();
+    deps.markAllRowsDirty();
+    ctx.layoutVersion += 1;
+    ctx.forceRender = true;
+    deps.syncViewportMetrics();
+    deps.renderSync();
+    deps.syncScrollSticky();
+  }
+
   setShowOverflow(mode: OverflowMode | undefined): void {
     const { ctx, deps } = this;
     if (!isObject(mode) && Object.is(ctx.currentShowOverflow, mode)) return;

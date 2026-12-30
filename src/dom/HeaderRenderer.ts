@@ -281,11 +281,14 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
       const show = i < count;
       if (show && !slot.visible) {
         slot.el.style.display = "";
+        slot.el.removeAttribute("aria-hidden");
         slot.visible = true;
       } else if (!show && slot.visible) {
         this.unmountSlot(slot);
         if (this.destroyed) return;
         slot.el.style.display = "none";
+        slot.el.setAttribute("aria-hidden", "true");
+        delete slot.el.dataset.colId;
         slot.visible = false;
       }
     }
@@ -819,6 +822,8 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
           if (this.destroyed) return;
         }
         slot.el.style.display = "none";
+        slot.el.setAttribute("aria-hidden", "true");
+        delete slot.el.dataset.colId;
         slot.visible = false;
         this.freeCenterSlots.push(slot);
       }
@@ -837,6 +842,7 @@ export class HeaderRenderer<Row = Record<string, unknown>> {
         }
         if (!slot.visible) {
           slot.el.style.display = "";
+          slot.el.removeAttribute("aria-hidden");
           slot.visible = true;
         }
         this.centerByColId.set(col.colId, slot);

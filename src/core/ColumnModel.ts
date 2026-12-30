@@ -176,13 +176,13 @@ export class ColumnModel<Row = Record<string, unknown>> {
   }
 
   /** 动态开关列自动撑满容器宽度 */
-  setFit(fit: boolean): void {
-    if (this.fitColumns !== fit) {
-      this.fitColumns = fit;
-      if (this.lastViewportWidth > 0) {
-        this.layout(this.lastViewportWidth);
-      }
+  setFit(fit: boolean): boolean {
+    if (this.fitColumns === fit) return false;
+    this.fitColumns = fit;
+    if (this.lastViewportWidth > 0) {
+      this.layout(this.lastViewportWidth);
     }
+    return true;
   }
 
   /** 为没有手写 id 的列按 field / type / title 自动推导唯一标识 */

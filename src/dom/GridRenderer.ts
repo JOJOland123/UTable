@@ -1114,6 +1114,9 @@ export function createGrid<Row = Record<string, unknown>>(
     setColumnDefaults: (defaults: Partial<ColumnDefaults<Row>>) => {
       if (!ctx.destroyed) appearance.setColumnDefaults(defaults);
     },
+    setFit: (fit: boolean) => {
+      if (!ctx.destroyed) appearance.setFit(fit);
+    },
     setShowOverflow: (mode: OverflowMode | undefined) => {
       if (!ctx.destroyed) appearance.setShowOverflow(mode);
     },
@@ -1130,14 +1133,14 @@ export function createGrid<Row = Record<string, unknown>>(
       if (!ctx.destroyed) appearance.setLocale(locale);
     },
     getSorts: (): SortItem[] => ctx.sorts.map((s) => ({ ...s })),
-    setFilter: (colId: string, value: ColumnFilterValue | null) => {
-      if (!ctx.destroyed) dataCoordinator.setFilter(colId, value);
+    setFilter: (colId: string, value: ColumnFilterValue | null, options?: { silent?: boolean }) => {
+      if (!ctx.destroyed) dataCoordinator.setFilter(colId, value, options);
     },
-    setFilters: (filters: ColumnFilterMap) => {
-      if (!ctx.destroyed) dataCoordinator.setFilters(filters);
+    setFilters: (filters: ColumnFilterMap, options?: { silent?: boolean }) => {
+      if (!ctx.destroyed) dataCoordinator.setFilters(filters, options);
     },
-    clearFilters: (colId?: string) => {
-      if (!ctx.destroyed) dataCoordinator.clearFilters(colId);
+    clearFilters: (colId?: string, options?: { silent?: boolean }) => {
+      if (!ctx.destroyed) dataCoordinator.clearFilters(colId, options);
     },
     getFilters: (): ColumnFilterMap => filterModel.getFilters(),
     getPagination: (): PaginationState => paginationController.getSnapshot(),
