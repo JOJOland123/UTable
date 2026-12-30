@@ -163,7 +163,7 @@ const VueBasicPerfScene = defineComponent({
       scale.value = label;
       const cols = buildCols(extra);
       currentCols.value = cols;
-      tableApi.setTableColumns(cols);
+      tableApi.setColumns(cols);
       const rows = await tableApi.reload({ rowCount: count, extraCols: extra });
       await nextFrame();
       const dt = Math.round((performance.now() - s0) * 10) / 10;
@@ -179,7 +179,7 @@ const VueBasicPerfScene = defineComponent({
       const s0 = performance.now();
       scale.value = "50000x500";
       currentCols.value = cols500;
-      tableApi.setTableColumns(cols500);
+      tableApi.setColumns(cols500);
       tableApi.setData(rows50k);
       await nextFrame();
       await nextFrame();
@@ -273,7 +273,7 @@ const VueBasicPerfScene = defineComponent({
           }),
           vBtn(isEn.value ? "中文 Locale" : "English Locale", () => {
             isEn.value = !isEn.value;
-            tableApi.setLocale(isEn.value ? EN_US_LOCALE : ZH_CN_LOCALE);
+            tableApi.setProps({ locale: isEn.value ? EN_US_LOCALE : ZH_CN_LOCALE });
             emit("log", `切换语言包：${isEn.value ? "en-US" : "zh-CN"}`);
           }),
         ]),
@@ -626,7 +626,7 @@ const VueClickEditScene = defineComponent({
           }),
           vBtn("表头编辑图标", () => {
             showEditIcon.value = !showEditIcon.value;
-            tableApi.setEditIcon(showEditIcon.value);
+            tableApi.setProps({ editIcon: showEditIcon.value });
             emit("log", showEditIcon.value ? "显示表头可编辑图标" : "只读态隐藏表头编辑图标");
           }, {
             id: "btn-vue-toggle-edit-icon",
@@ -836,7 +836,7 @@ const VueInlineValidationScene = defineComponent({
           vBtn("清空校验", () => tableApi.clearValidation()),
           vBtn("自动弹首个错误", () => {
             showErrorTooltip.value = !showErrorTooltip.value;
-            tableApi.setShowErrorTooltip(showErrorTooltip.value);
+            tableApi.setProps({ showErrorTooltip: showErrorTooltip.value });
             emit(
               "log",
               showErrorTooltip.value ? "开启校验后自动弹出首个错误气泡" : "关闭校验后自动弹出首个错误气泡",

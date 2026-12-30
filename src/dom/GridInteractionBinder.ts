@@ -3,6 +3,7 @@ import {
   getValueByPath,
   type FieldChange,
   type HistoryFieldChange,
+  type HistoryPathAnchor,
 } from "../core";
 import type { CellRangeFlags, CellRenderBridge } from "./CellPool";
 import type { CellTooltipController } from "./CellTooltipController";
@@ -13,7 +14,12 @@ import { FocusExpandController } from "./FocusExpandController";
 import { GridClipboard } from "./GridClipboard";
 import type { GridContext } from "./GridContext";
 import type { GridDataCoordinator } from "./GridDataCoordinator";
-import type { GridDataStore } from "./GridDataStore";
+import {
+  extractTreePathAnchors,
+  mapDisplayPathToSourcePath,
+  type GridDataStore,
+  type SourceArrayKeyIndexCache,
+} from "./GridDataStore";
 import type {
   GridCellFlashController,
   GridHistoryController,
@@ -52,6 +58,7 @@ export interface GridInteractionBinderDeps<Row> {
   dataCoordinator: GridDataCoordinator<Row>;
   scrollCoordinator: GridScrollCoordinator<Row>;
   renderEngine: GridRenderEngine<Row>;
+  renderSync: () => void;
   refreshStatusBar: () => void;
 }
 
@@ -93,6 +100,7 @@ export class GridInteractionBinder<Row> {
       dataCoordinator,
       scrollCoordinator,
       renderEngine,
+      renderSync,
       refreshStatusBar,
     } = deps;
 
@@ -136,7 +144,7 @@ export class GridInteractionBinder<Row> {
       },
       onRangeChange: (range) => ctx.emit("range-selection-change", { range }),
       onHideTooltip: () => cellTooltipController.hide(),
-      onRenderSync: () => renderEngine.renderSync(),
+      onRenderSync: renderSync,
       onRefreshStatusBar: refreshStatusBar,
       isDestroyed: () => ctx.destroyed,
     });
@@ -185,7 +193,7 @@ export class GridInteractionBinder<Row> {
         renderEngine.invalidateAutoRowHeights();
         ctx.layoutVersion += 1;
         ctx.forceRender = true;
-        renderEngine.renderSync();
+        renderSync();
         return appliedWidth;
       },
     });
@@ -245,64 +253,141 @@ export class GridInteractionBinder<Row> {
         if (ctx.destroyed) return;
         const renderIdx = ctx.rowIndexMap.get(rowKey);
         const latestItem = renderIdx !== undefined ? ctx.getDataAtRenderIndex(renderIdx) : null;
-        const currentRow = latestItem?.row ?? row;
-        const oldValue = getValueByPath(currentRow, field);
+        const viewRow = latestItem?.row ?? row;
+        const latestSource = dataStore.getRowByKey(rowKey);
+        const currentRow = latestSource?.row ?? viewRow;
+        const sourceField = mapDisplayPathToSourcePath(
+          viewRow,
+          currentRow,
+          field,
+          ctx.getRowKey,
+        );
+        if (sourceField === null) return;
+        const oldValue = getValueByPath(currentRow, sourceField);
         if (oldValue === value) return;
-        const nextRow = dataStore.applyFieldPatch(rowKey, currentRow, field, oldValue, value);
-        renderEngine.invalidateMeasuredRow(renderIdx, rowKey);
-        historyController.record([{ rowKey, colId, field, oldValue, newValue: value }]);
-        rowPool.markRowDirty(rowKey);
-        ctx.dataVersion += 1;
-        ctx.forceRender = true;
+        const gen = dataStore.getDataGeneration();
+        const patched = dataStore.applyFieldPatch(
+          rowKey,
+          currentRow,
+          sourceField,
+          oldValue,
+          value,
+        );
+        if (patched.rejected || patched.aborted || dataStore.getDataGeneration() !== gen) return;
+        const { row: nextRow, rowKey: effectiveKey } = patched;
+        const pathAnchors = ctx.treeModel.isActive()
+          ? extractTreePathAnchors(
+              currentRow,
+              nextRow,
+              sourceField,
+              ctx.options.tree?.childrenField ?? "children",
+              ctx.getRowKey,
+            )
+          : undefined;
+        const effectiveRenderIdx = ctx.rowIndexMap.get(effectiveKey);
+        renderEngine.invalidateMeasuredRow(effectiveRenderIdx, effectiveKey);
+        historyController.record([
+          { rowKey: effectiveKey, colId, field: sourceField, oldValue, newValue: value, pathAnchors },
+        ]);
+        rowPool.markRowDirty(effectiveKey);
         dataCoordinator.notifyRowChange({
           row: nextRow,
-          rowKey,
+          rowKey: effectiveKey,
           rowIndex: dataIndex,
-          changes: [{ field, oldValue, newValue: value, colId }],
+          changes: [{ field: sourceField, oldValue, newValue: value, colId }],
           source: "user",
         });
-        validationController.revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
-        renderEngine.renderSync();
-        cellFlashController.triggerFlashCells([{ rowKey, colId }]);
+        if (ctx.destroyed || dataStore.getDataGeneration() !== gen) return;
+        validationController.revalidateRowIfNeeded(nextRow, dataIndex, effectiveKey);
+        renderSync();
+        cellFlashController.triggerFlashCells([{ rowKey: effectiveKey, colId }]);
         refreshStatusBar();
       },
       setValues: (row, rowKey, dataIndex, colId, patch) => {
         if (ctx.destroyed) return;
         const renderIdx = ctx.rowIndexMap.get(rowKey);
         const latestItem = renderIdx !== undefined ? ctx.getDataAtRenderIndex(renderIdx) : null;
-        const currentRow = latestItem?.row ?? row;
+        const viewRow = latestItem?.row ?? row;
+        const latestSource = dataStore.getRowByKey(rowKey);
+        const currentRow = latestSource?.row ?? viewRow;
+        const pathLookupCache: SourceArrayKeyIndexCache = new WeakMap();
         const changes: FieldChange[] = [];
         const histBatch: HistoryFieldChange[] = [];
         const fieldUpdates: Array<[string, unknown]> = [];
         const entries = Object.entries(patch as Record<string, unknown>);
         for (let i = 0; i < entries.length; i++) {
           const [field, newValue] = entries[i]!;
-          const oldValue = getValueByPath(currentRow, field);
+          const sourceField = mapDisplayPathToSourcePath(
+            viewRow,
+            currentRow,
+            field,
+            ctx.getRowKey,
+            pathLookupCache,
+          );
+          if (sourceField === null) continue;
+          const oldValue = getValueByPath(currentRow, sourceField);
           if (oldValue !== newValue) {
-            dataStore.recordOriginalField(rowKey, field, oldValue);
-            fieldUpdates.push([field, newValue]);
-            changes.push({ field, oldValue, newValue, colId });
-            histBatch.push({ rowKey, colId, field, oldValue, newValue });
+            fieldUpdates.push([sourceField, newValue]);
+            changes.push({ field: sourceField, oldValue, newValue, colId });
+            histBatch.push({ rowKey, colId, field: sourceField, oldValue, newValue });
           }
         }
         if (changes.length === 0) return;
-        const nextRow = dataStore.applyImmutableRowPatch(rowKey, currentRow, fieldUpdates);
-        dataStore.markUpdated(rowKey, nextRow);
-        renderEngine.invalidateMeasuredRow(renderIdx, rowKey);
+        const gen = dataStore.getDataGeneration();
+        const patched = dataStore.applyImmutableRowPatch(
+          rowKey,
+          currentRow,
+          fieldUpdates,
+        );
+        if (patched.rejected || patched.aborted || dataStore.getDataGeneration() !== gen) return;
+        const { row: nextRow, rowKey: effectiveKey } = patched;
+        const isTree = ctx.treeModel.isActive();
+        const childrenField = isTree ? (ctx.options.tree?.childrenField ?? "children") : "";
+        for (let i = 0; i < changes.length; i++) {
+          const ch = changes[i]!;
+          let pathAnchors: HistoryPathAnchor[] | undefined;
+          if (isTree) {
+            pathAnchors = extractTreePathAnchors(
+              currentRow,
+              nextRow,
+              ch.field,
+              childrenField,
+              ctx.getRowKey,
+            );
+            if (pathAnchors) {
+              histBatch[i]!.pathAnchors = pathAnchors;
+            }
+          }
+          dataStore.recordOriginalField(
+            effectiveKey,
+            ch.field,
+            ch.oldValue,
+            currentRow,
+            nextRow,
+            pathAnchors,
+          );
+        }
+        if (effectiveKey !== rowKey) {
+          for (let i = 0; i < histBatch.length; i++) {
+            histBatch[i]!.rowKey = effectiveKey;
+          }
+        }
+        dataStore.markUpdated(effectiveKey, nextRow);
+        const effectiveRenderIdx = ctx.rowIndexMap.get(effectiveKey);
+        renderEngine.invalidateMeasuredRow(effectiveRenderIdx, effectiveKey);
         historyController.record(histBatch);
-        rowPool.markRowDirty(rowKey);
-        ctx.dataVersion += 1;
-        ctx.forceRender = true;
+        rowPool.markRowDirty(effectiveKey);
         dataCoordinator.notifyRowChange({
           row: nextRow,
-          rowKey,
+          rowKey: effectiveKey,
           rowIndex: dataIndex,
           changes,
           source: "user",
         });
-        validationController.revalidateRowIfNeeded(nextRow, dataIndex, rowKey);
-        renderEngine.renderSync();
-        cellFlashController.triggerFlashCells([{ rowKey, colId }]);
+        if (ctx.destroyed || dataStore.getDataGeneration() !== gen) return;
+        validationController.revalidateRowIfNeeded(nextRow, dataIndex, effectiveKey);
+        renderSync();
+        cellFlashController.triggerFlashCells([{ rowKey: effectiveKey, colId }]);
         refreshStatusBar();
       },
       cellClassName: ctx.options.cellClassName,
@@ -323,25 +408,33 @@ export class GridInteractionBinder<Row> {
       getNormalizedRangeBounds: () => this.rangeController.getNormalizedBounds(),
       toPublicCellRange: () => this.rangeController.toPublicRange(),
       getRenderCount: ctx.getRenderCount,
+      getRowKey: ctx.getRowKey,
+      getSourceIndex: (rowKey) => dataStore.getSourceIndex(rowKey),
       getDataAtRenderIndex: ctx.getDataAtRenderIndex,
+      getRowByKey: (rowKey) => dataStore.getRowByKey(rowKey),
+      getRenderIndex: (rowKey) => ctx.rowIndexMap.get(rowKey),
       isDynamicHeight: () => ctx.virtualEngine.isDynamicHeight,
       invalidateRowHeight: (renderIdx, rowKey) => {
         ctx.virtualEngine.invalidateRow(renderIdx);
         rowPool.clearMinHeights([rowKey]);
       },
-      recordOriginalField: (k, f, v) => dataStore.recordOriginalField(k, f, v),
-      applyRowFields: (k, r, e) => dataStore.applyImmutableRowPatch(k, r, e),
+      recordOriginalField: (k, f, v, baseRow, afterRow, anchors) =>
+        dataStore.recordOriginalField(k, f, v, baseRow, afterRow, anchors),
+      applyRowFields: (k, r, e, deferRekey, skipStructureValidation) =>
+        dataStore.applyImmutableRowPatch(k, r, e, deferRekey, skipStructureValidation),
+      isTreeActive: () => ctx.treeModel.isActive(),
+      getTreeChildrenField: () => ctx.options.tree?.childrenField ?? "children",
+      hasKeyCollision: (plannedRekeys) => dataStore.hasKeyCollision(plannedRekeys),
+      validateBatchRowPatches: (patches) => dataStore.validateBatchRowPatches(patches),
+      applyTreeStructureBatch: (patches, opts) => dataStore.applyTreeStructureBatch(patches, opts),
+      commitRekeyBatch: (pairs) => dataStore.commitRekeyBatch(pairs),
       markRowUpdated: (k, r) => dataStore.markUpdated(k, r),
       revalidateRowIfNeeded: (row, dataIndex, rowKey) =>
         validationController.revalidateRowIfNeeded(row, dataIndex, rowKey),
       onUndoRedoHistoryChange: () => {
         if (historyController.enabled) historyController.emitHistoryChange();
       },
-      onDataMutated: () => {
-        ctx.dataVersion += 1;
-        ctx.forceRender = true;
-        renderEngine.renderSync();
-      },
+      onDataMutated: renderSync,
       triggerFlashCells: (targets) => cellFlashController.triggerFlashCells(targets),
       refreshStatusBar,
       emitCopy: (payload) => ctx.emit("copy", payload),
@@ -391,13 +484,13 @@ export class GridInteractionBinder<Row> {
       closeSearch: () => ctx.grid.closeSearch(),
       exitMaximize: () => ctx.grid.toggleMaximize(false),
       undo: () => {
-        void ctx.grid.undo();
+        ctx.grid.undo();
       },
       redo: () => {
-        void ctx.grid.redo();
+        ctx.grid.redo();
       },
       copySelection: () => {
-        void ctx.grid.copySelection();
+        ctx.grid.copySelection();
       },
       isMergedHiddenAt: ctx.isMergedHiddenAt,
       onHeaderSortKey: dataCoordinator.toggleColumnSort,
@@ -453,7 +546,7 @@ export class GridInteractionBinder<Row> {
         ctx.currentScrollLeft = nextLeft;
         viewportEl.scrollLeft = nextLeft;
         scrollCoordinator.scrollbarX.showActivity();
-        renderEngine.renderSync();
+        renderSync();
       },
       getScrollTop: () => ctx.virtualScrollTop,
       getMaxScrollTop: ctx.getMaxScrollTop,
@@ -479,7 +572,7 @@ export class GridInteractionBinder<Row> {
             : moveFlatSourceRow(ctx.sourceRows, ctx.getRowKey, sourceKey, targetKey, position);
         if (!moved) return;
         dataCoordinator.applySortAndRebuild(true);
-        renderEngine.renderSync();
+        renderSync();
         ctx.emit("row-drag-end", {
           sourceKey,
           targetKey,
@@ -499,7 +592,7 @@ export class GridInteractionBinder<Row> {
         }
         rowPool.markRowDirty(rowKey);
         ctx.forceRender = true;
-        renderEngine.renderSync();
+        renderSync();
         ctx.emit("row-resize", { rowKey, rowIndex: renderIdx, height: safeHeight });
       },
     });

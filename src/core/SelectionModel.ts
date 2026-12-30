@@ -11,14 +11,14 @@ export class SelectionModel<Row = Record<string, unknown>> {
   private readonly selectedKeys = new Set<RowKey>();
   private readonly excludedKeys = new Set<RowKey>();
   private readonly disabledKeys = new Set<RowKey>();
-  private currentRowKeySet: Set<RowKey> | null = null;
   private currentSelectedCount = 0;
+  private activeExcludedCount = 0;
   private totalCount = 0;
   private radioRowKey: RowKey | null = null;
-  /** 最近一次 syncRows 的源数据与取值器快照，用于按需惰性校验主键合法性以防幽灵键污染 */
+  private lastSyncFiltered = false;
+  /** 最近一次 syncRows 的源数据与取值器快照，用于按需惰性校验主键合法性与 O(K) 获取已选行 */
   private lastRows: readonly Row[] = [];
   private lastGetRowKey: ((row: Row, index: number) => RowKey) | null = null;
-  private knownRowKeySet: Set<RowKey> | null = null;
   private lastRowIndexMap: Map<RowKey, number> | null = null;
 
   constructor(config?: SelectionConfig<Row>) {
@@ -38,50 +38,140 @@ export class SelectionModel<Row = Record<string, unknown>> {
    * 同步数据源总数、禁用行与当前页跨页统计（常规无 checkable 且未开启 reserveSelection 时为纯 O(1)）。
    * @param rows 当前全量数据
    * @param getRowKey 行主键提取函数
+   * @param opts 可选控制项（pruneDisabledRadio 为 true 时同步清除已禁用的单选行，默认保留初始化 defaultRadioRowKey）
    */
-  syncRows(rows: readonly Row[], getRowKey: (row: Row, index: number) => RowKey): void {
+  syncRows(
+    rows: readonly Row[],
+    getRowKey: (row: Row, index: number) => RowKey,
+    opts?: { pruneDisabledRadio?: boolean; isFiltered?: boolean },
+  ): { selectionChanged: boolean; radioChanged: boolean } {
     this.totalCount = rows.length;
     this.lastRows = rows;
     this.lastGetRowKey = getRowKey;
-    this.knownRowKeySet = null;
     this.lastRowIndexMap = null;
+    const trackSelectAllDisabled = this.selectAllMode && Boolean(this.checkable);
+    const prevDisabledKeys =
+      trackSelectAllDisabled && this.disabledKeys.size > 0
+        ? new Set(this.disabledKeys)
+        : null;
     this.disabledKeys.clear();
+    this.currentSelectedCount = 0;
+    this.activeExcludedCount = 0;
+    this.lastSyncFiltered = Boolean(opts?.isFiltered);
 
-    if (!this.checkable && !this.reserveSelection) {
-      return;
+    const pruneDisabledRadio = Boolean(opts?.pruneDisabledRadio);
+    const trackActiveExcluded = this.selectAllMode && this.excludedKeys.size > 0;
+    const trackCurrentSelected = !this.selectAllMode && this.selectedKeys.size > 0;
+    if (!this.checkable && !this.reserveSelection && !trackActiveExcluded && !trackCurrentSelected) {
+      if (
+        this.selectAllMode &&
+        !this.lastSyncFiltered &&
+        (rows.length > 0 || opts?.isFiltered === false) &&
+        this.activeExcludedCount >= this.getSelectableCount()
+      ) {
+        this.selectAllMode = false;
+        this.excludedKeys.clear();
+        this.activeExcludedCount = 0;
+      }
+      return { selectionChanged: false, radioChanged: false };
     }
 
+    let selectionChanged = false;
+    let radioChanged = false;
+
     if (this.reserveSelection) {
-      const keySet = new Set<RowKey>();
+      const indexMap = new Map<RowKey, number>();
       let selectedInCurrent = 0;
+      let activeExcluded = 0;
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i]!;
         const key = getRowKey(row, i);
+        indexMap.set(key, i);
         if (this.checkable && !this.checkable(row, i)) {
           this.disabledKeys.add(key);
-          this.selectedKeys.delete(key);
-          this.excludedKeys.delete(key);
+          const removedSelected = this.selectedKeys.delete(key);
+          const wasExcluded = this.excludedKeys.delete(key);
+          if (this.selectAllMode) {
+            if (!wasExcluded && !prevDisabledKeys?.has(key)) selectionChanged = true;
+          } else if (removedSelected) {
+            selectionChanged = true;
+          }
+          if (pruneDisabledRadio && this.radioRowKey === key) {
+            this.radioRowKey = null;
+            radioChanged = true;
+          }
         } else {
-          keySet.add(key);
           if (this.selectedKeys.has(key)) {
             selectedInCurrent += 1;
           }
+          if (trackSelectAllDisabled && prevDisabledKeys?.has(key)) {
+            this.excludedKeys.add(key);
+            activeExcluded += 1;
+          } else if (trackActiveExcluded && this.excludedKeys.has(key)) {
+            activeExcluded += 1;
+          }
         }
       }
-      this.currentRowKeySet = keySet;
+      this.lastRowIndexMap = indexMap;
       this.currentSelectedCount = selectedInCurrent;
-      return;
+      this.activeExcludedCount = activeExcluded;
+      if (
+        this.selectAllMode &&
+        !this.lastSyncFiltered &&
+        (rows.length > 0 || opts?.isFiltered === false) &&
+        this.activeExcludedCount >= this.getSelectableCount()
+      ) {
+        this.selectAllMode = false;
+        this.excludedKeys.clear();
+        this.activeExcludedCount = 0;
+      }
+      return { selectionChanged, radioChanged };
     }
 
+    let selectedInCurrent = 0;
+    let activeExcluded = 0;
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]!;
-      if (!this.checkable!(row, i)) {
+      if (this.checkable && !this.checkable(row, i)) {
         const key = getRowKey(row, i);
         this.disabledKeys.add(key);
-        this.selectedKeys.delete(key);
-        this.excludedKeys.delete(key);
+        const removedSelected = this.selectedKeys.delete(key);
+        const wasExcluded = this.excludedKeys.delete(key);
+        if (this.selectAllMode) {
+          if (!wasExcluded && !prevDisabledKeys?.has(key)) selectionChanged = true;
+        } else if (removedSelected) {
+          selectionChanged = true;
+        }
+        if (pruneDisabledRadio && this.radioRowKey === key) {
+          this.radioRowKey = null;
+          radioChanged = true;
+        }
+      } else if (trackCurrentSelected || trackActiveExcluded || prevDisabledKeys !== null) {
+        const key = getRowKey(row, i);
+        if (trackCurrentSelected && this.selectedKeys.has(key)) {
+          selectedInCurrent += 1;
+        }
+        if (trackSelectAllDisabled && prevDisabledKeys?.has(key)) {
+          this.excludedKeys.add(key);
+          activeExcluded += 1;
+        } else if (trackActiveExcluded && this.excludedKeys.has(key)) {
+          activeExcluded += 1;
+        }
       }
     }
+    this.currentSelectedCount = selectedInCurrent;
+    this.activeExcludedCount = activeExcluded;
+    if (
+      this.selectAllMode &&
+      !this.lastSyncFiltered &&
+      (rows.length > 0 || opts?.isFiltered === false) &&
+      this.activeExcludedCount >= this.getSelectableCount()
+    ) {
+      this.selectAllMode = false;
+      this.excludedKeys.clear();
+      this.activeExcludedCount = 0;
+    }
+    return { selectionChanged, radioChanged };
   }
 
   /**
@@ -104,6 +194,8 @@ export class SelectionModel<Row = Record<string, unknown>> {
         }
         this.selectAllMode = false;
         this.excludedKeys.clear();
+        this.activeExcludedCount = 0;
+        this.currentSelectedCount = 0;
       }
       return;
     }
@@ -124,6 +216,7 @@ export class SelectionModel<Row = Record<string, unknown>> {
       }
       this.selectAllMode = false;
       this.excludedKeys.clear();
+      this.activeExcludedCount = 0;
       this.selectedKeys.clear();
 
       let keptRadio = this.radioRowKey === null;
@@ -139,6 +232,7 @@ export class SelectionModel<Row = Record<string, unknown>> {
       if (!keptRadio) {
         this.radioRowKey = null;
       }
+      this.currentSelectedCount = this.selectedKeys.size;
       return;
     }
 
@@ -166,6 +260,12 @@ export class SelectionModel<Row = Record<string, unknown>> {
     if (!keptRadio) {
       this.radioRowKey = null;
     }
+    this.currentSelectedCount = this.selectedKeys.size;
+  }
+
+  /** 当前是否处于全选压缩模式（O(1)，零对象分配） */
+  isSelectAllMode(): boolean {
+    return this.selectAllMode;
   }
 
   /** 判断指定行是否允许被勾选或单选 */
@@ -217,43 +317,53 @@ export class SelectionModel<Row = Record<string, unknown>> {
   ): { changed: boolean; selectionChanged: boolean } {
     if (!this.checkable) return { changed: false, selectionChanged: false };
     const syncedIndex = this.ensureLastRowIndexMap()?.get(rowKey);
-    if (syncedIndex === undefined) return { changed: false, selectionChanged: false };
+    if (syncedIndex === undefined) {
+      return { changed: false, selectionChanged: false };
+    }
 
     const wasDisabled = this.disabledKeys.has(rowKey);
     const nextDisabled = !this.checkable(row, syncedIndex);
-    if (wasDisabled === nextDisabled) return { changed: false, selectionChanged: false };
+    if (wasDisabled === nextDisabled) {
+      return { changed: false, selectionChanged: false };
+    }
 
     let selectionChanged = false;
     if (nextDisabled) {
       this.disabledKeys.add(rowKey);
       const removedSelected = this.selectedKeys.delete(rowKey);
       const wasExcluded = this.excludedKeys.delete(rowKey);
-      if (this.reserveSelection) {
-        const removedFromCurrent = this.currentRowKeySet?.delete(rowKey) ?? false;
-        if (removedSelected) {
-          selectionChanged = true;
-          if (removedFromCurrent && this.currentSelectedCount > 0) {
-            this.currentSelectedCount -= 1;
-          }
-        }
-      } else if (this.selectAllMode) {
+      if (wasExcluded && this.activeExcludedCount > 0) {
+        this.activeExcludedCount -= 1;
+      }
+      if (this.selectAllMode) {
         if (!wasExcluded) selectionChanged = true;
       } else if (removedSelected) {
         selectionChanged = true;
+        if (this.currentSelectedCount > 0) {
+          this.currentSelectedCount -= 1;
+        }
       }
-      if (this.selectAllMode && this.getSelectableCount() === 0) {
+      if (this.radioRowKey === rowKey) {
+        this.radioRowKey = null;
+      }
+      if (
+        this.selectAllMode &&
+        !this.lastSyncFiltered &&
+        this.activeExcludedCount >= this.getSelectableCount()
+      ) {
         this.selectAllMode = false;
         this.excludedKeys.clear();
+        this.activeExcludedCount = 0;
       }
     } else {
       this.disabledKeys.delete(rowKey);
-      if (this.reserveSelection) {
-        this.currentRowKeySet?.add(rowKey);
-        if (this.selectedKeys.has(rowKey)) {
-          this.currentSelectedCount += 1;
+      if (this.selectAllMode) {
+        if (!this.excludedKeys.has(rowKey)) {
+          this.excludedKeys.add(rowKey);
+          this.activeExcludedCount += 1;
         }
-      } else if (this.selectAllMode) {
-        this.excludedKeys.add(rowKey);
+      } else if (this.selectedKeys.has(rowKey)) {
+        this.currentSelectedCount += 1;
       }
     }
     return { changed: true, selectionChanged };
@@ -261,14 +371,7 @@ export class SelectionModel<Row = Record<string, unknown>> {
 
   private hasKnownRowKey(rowKey: RowKey): boolean {
     if (this.reserveSelection || !this.lastGetRowKey) return true;
-    if (!this.knownRowKeySet) {
-      const set = new Set<RowKey>();
-      for (let i = 0; i < this.lastRows.length; i++) {
-        set.add(this.lastGetRowKey(this.lastRows[i]!, i));
-      }
-      this.knownRowKeySet = set;
-    }
-    return this.knownRowKeySet.has(rowKey);
+    return this.ensureLastRowIndexMap()!.has(rowKey);
   }
 
   /**
@@ -286,12 +389,12 @@ export class SelectionModel<Row = Record<string, unknown>> {
     if (this.reserveSelection) {
       if (next) {
         this.selectedKeys.add(rowKey);
-        if (this.currentRowKeySet?.has(rowKey)) {
+        if (this.lastRowIndexMap?.has(rowKey)) {
           this.currentSelectedCount += 1;
         }
       } else {
         this.selectedKeys.delete(rowKey);
-        if (this.currentRowKeySet?.has(rowKey)) {
+        if (this.lastRowIndexMap?.has(rowKey)) {
           this.currentSelectedCount = Math.max(0, this.currentSelectedCount - 1);
         }
       }
@@ -301,24 +404,32 @@ export class SelectionModel<Row = Record<string, unknown>> {
     const selectableCount = this.getSelectableCount();
     if (this.selectAllMode) {
       if (next) {
-        this.excludedKeys.delete(rowKey);
+        if (this.excludedKeys.delete(rowKey) && this.activeExcludedCount > 0) {
+          this.activeExcludedCount -= 1;
+        }
       } else {
-        this.excludedKeys.add(rowKey);
-        if (this.excludedKeys.size >= selectableCount) {
+        if (!this.excludedKeys.has(rowKey)) {
+          this.excludedKeys.add(rowKey);
+          this.activeExcludedCount += 1;
+        }
+        if (!this.lastSyncFiltered && this.activeExcludedCount >= selectableCount) {
           this.selectAllMode = false;
           this.selectedKeys.clear();
           this.excludedKeys.clear();
+          this.activeExcludedCount = 0;
+          this.currentSelectedCount = 0;
         }
       }
     } else if (next) {
       this.selectedKeys.add(rowKey);
-      if (selectableCount > 0 && this.selectedKeys.size >= selectableCount) {
-        this.selectAllMode = true;
-        this.selectedKeys.clear();
-        this.excludedKeys.clear();
+      if (this.lastGetRowKey) {
+        this.currentSelectedCount += 1;
       }
     } else {
       this.selectedKeys.delete(rowKey);
+      if (this.lastGetRowKey && this.currentSelectedCount > 0) {
+        this.currentSelectedCount -= 1;
+      }
     }
 
     return true;
@@ -341,6 +452,54 @@ export class SelectionModel<Row = Record<string, unknown>> {
   }
 
   /**
+   * 全量覆盖设置多选勾选集合（仅保留有效且未禁用的主键），返回是否实际发生变更。
+   * @param rowKeys 目标已勾选主键集合
+   */
+  replaceSelectedKeys(rowKeys: readonly RowKey[]): boolean {
+    if (rowKeys.length === 0) {
+      return this.clearSelection();
+    }
+
+    const nextKeys = new Set<RowKey>();
+    for (let i = 0; i < rowKeys.length; i++) {
+      const key = rowKeys[i]!;
+      if (!this.disabledKeys.has(key) && this.hasKnownRowKey(key)) {
+        nextKeys.add(key);
+      }
+    }
+
+    if (nextKeys.size === 0) {
+      return this.clearSelection();
+    }
+
+    if (!this.selectAllMode && this.selectedKeys.size === nextKeys.size) {
+      let unchanged = true;
+      for (const key of nextKeys) {
+        if (!this.selectedKeys.has(key)) {
+          unchanged = false;
+          break;
+        }
+      }
+      if (unchanged) return false;
+    }
+
+    this.selectAllMode = false;
+    this.selectedKeys.clear();
+    this.excludedKeys.clear();
+    this.activeExcludedCount = 0;
+    this.currentSelectedCount = 0;
+
+    const indexMap = this.ensureLastRowIndexMap();
+    for (const key of nextKeys) {
+      this.selectedKeys.add(key);
+      if (indexMap?.has(key)) {
+        this.currentSelectedCount += 1;
+      }
+    }
+    return true;
+  }
+
+  /**
    * O(1) 全选或清空全部可选行（开启 reserveSelection 时仅切换当前页全部可选行），返回是否发生变更。
    * @param checked 显式指定目标状态，不传则依据三态表头取反
    */
@@ -355,15 +514,21 @@ export class SelectionModel<Row = Record<string, unknown>> {
     if (!nextAll && currentState.headerState === "none") return false;
 
     if (this.reserveSelection) {
-      if (this.currentRowKeySet) {
+      if (this.lastRowIndexMap) {
         if (nextAll) {
-          for (const key of this.currentRowKeySet) {
-            this.selectedKeys.add(key);
+          let count = 0;
+          for (const key of this.lastRowIndexMap.keys()) {
+            if (!this.disabledKeys.has(key)) {
+              this.selectedKeys.add(key);
+              count += 1;
+            }
           }
-          this.currentSelectedCount = this.currentRowKeySet.size;
+          this.currentSelectedCount = count;
         } else {
-          for (const key of this.currentRowKeySet) {
-            this.selectedKeys.delete(key);
+          for (const key of this.lastRowIndexMap.keys()) {
+            if (!this.disabledKeys.has(key)) {
+              this.selectedKeys.delete(key);
+            }
           }
           this.currentSelectedCount = 0;
         }
@@ -374,6 +539,8 @@ export class SelectionModel<Row = Record<string, unknown>> {
     this.selectAllMode = nextAll;
     this.selectedKeys.clear();
     this.excludedKeys.clear();
+    this.activeExcludedCount = 0;
+    this.currentSelectedCount = 0;
     return true;
   }
 
@@ -385,35 +552,76 @@ export class SelectionModel<Row = Record<string, unknown>> {
     this.selectAllMode = false;
     this.selectedKeys.clear();
     this.excludedKeys.clear();
+    this.activeExcludedCount = 0;
     this.currentSelectedCount = 0;
     return true;
   }
 
+  /** O(1) 读取当前已勾选行数（零对象、零数组分配） */
+  getSelectedCount(): number {
+    return this.selectAllMode
+      ? Math.max(0, this.getSelectableCount() - this.activeExcludedCount)
+      : this.selectedKeys.size;
+  }
+
+  /** O(1) 读取表头复选框三态（零数组拷贝） */
+  getHeaderState(): SelectionState["headerState"] {
+    const selectableCount = this.getSelectableCount();
+    if (selectableCount === 0) return "none";
+    const headerCount = this.selectAllMode ? this.getSelectedCount() : this.currentSelectedCount;
+    if (headerCount <= 0) return "none";
+    return headerCount >= selectableCount ? "all" : "indeterminate";
+  }
+
   /** 获取当前 O(1) 多选状态与表头三态 */
   getState(): SelectionState {
-    const selectableCount = this.getSelectableCount();
-    const selectedCount = this.selectAllMode
-      ? Math.max(0, selectableCount - this.excludedKeys.size)
-      : this.selectedKeys.size;
-    const headerCount = this.reserveSelection ? this.currentSelectedCount : selectedCount;
-
-    let headerState: SelectionState["headerState"] = "none";
-    if (selectableCount > 0 && headerCount > 0) {
-      headerState = headerCount >= selectableCount ? "all" : "indeterminate";
-    }
-
+    const selectedCount = this.getSelectedCount();
     return {
       selectAllMode: this.selectAllMode,
       selectedKeys: [...this.selectedKeys],
       excludedKeys: [...this.excludedKeys],
       selectedCount,
-      headerState,
+      headerState: this.getHeaderState(),
     };
   }
 
-  /** 根据状态收集已勾选行对象列表 */
+  /** 根据状态收集已勾选行主键列表（非全选态 O(K) 直接返回，全选态单次遍历避免构造中间行数组） */
+  getSelectedRowKeys(
+    rows: readonly Row[],
+    getRowKey: (row: Row, index: number) => RowKey,
+  ): RowKey[] {
+    if (!this.selectAllMode) return [...this.selectedKeys];
+    const result: RowKey[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      const key = getRowKey(rows[i]!, i);
+      if (this.isSelected(key)) {
+        result.push(key);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * 根据状态收集已勾选行对象列表：
+   * - 非全选态（!selectAllMode）：仅遍历 selectedKeys 并通过主键索引映射 O(1) 读取行对象，复杂度 O(K)、零 getRowKey 调用；
+   * - 全选态（selectAllMode）：单次遍历 rows 收集未排除且未禁用的行对象，复杂度 O(N)。
+   */
   getSelectedRows(rows: readonly Row[], getRowKey: (row: Row, index: number) => RowKey): Row[] {
-    if (!this.selectAllMode && this.selectedKeys.size === 0) return [];
+    if (!this.selectAllMode) {
+      if (this.selectedKeys.size === 0) return [];
+      if (rows === this.lastRows && rows.length === this.totalCount && getRowKey === this.lastGetRowKey) {
+        const indexMap = this.ensureLastRowIndexMap()!;
+        const result: Row[] = [];
+        for (const key of this.selectedKeys) {
+          if (this.disabledKeys.has(key)) continue;
+          const idx = indexMap.get(key);
+          if (idx !== undefined) {
+            result.push(rows[idx]!);
+          }
+        }
+        return result;
+      }
+    }
     const result: Row[] = [];
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]!;
@@ -440,8 +648,157 @@ export class SelectionModel<Row = Record<string, unknown>> {
     return true;
   }
 
+  /** 在集合中原位批量替换指定主键（两阶段原子迁移，保留原有迭代顺序），返回是否命中并完成替换 */
+  private replaceKeysInSet(set: Set<RowKey>, keyMap: ReadonlyMap<RowKey, RowKey>): boolean {
+    if (set.size === 0) return false;
+    let hit = false;
+    if (set.size <= keyMap.size) {
+      for (const key of set) {
+        if (keyMap.has(key)) {
+          hit = true;
+          break;
+        }
+      }
+    } else {
+      for (const prevKey of keyMap.keys()) {
+        if (set.has(prevKey)) {
+          hit = true;
+          break;
+        }
+      }
+    }
+    if (!hit) return false;
+    const prevKeys = [...set];
+    set.clear();
+    for (let i = 0; i < prevKeys.length; i++) {
+      const k = prevKeys[i]!;
+      set.add(keyMap.has(k) ? keyMap.get(k)! : k);
+    }
+    return true;
+  }
+
+  /**
+   * 批量原子迁移行主键（支持重叠 `[1, 2] -> [2, 3]` 与互换 `[1, 2] -> [2, 1]` 场景）：
+   * 采用「读取快照 → 统一删除旧键 → 统一写入新键」两阶段迁移，保留选中顺序并维护计数不变量。
+   * @param pairs 主键变更映射列表
+   * @returns 是否发生任何选区、单选、禁用态或索引映射键迁移
+   */
+  rekeyBatch(pairs: ReadonlyArray<{ prevKey: RowKey; nextKey: RowKey }>): boolean {
+    if (pairs.length === 0) return false;
+    const keyMap = new Map<RowKey, RowKey>();
+    for (let i = 0; i < pairs.length; i++) {
+      const { prevKey, nextKey } = pairs[i]!;
+      if (prevKey !== nextKey) {
+        keyMap.set(prevKey, nextKey);
+      }
+    }
+    if (keyMap.size === 0) return false;
+
+    let changed = false;
+
+    // 1. 原子迁移 lastRowIndexMap（先快照，再统一删旧键，再统一写新键）
+    const indexMap = this.lastRowIndexMap;
+    if (indexMap !== null) {
+      const movedEntries: Array<{ prevKey: RowKey; nextKey: RowKey; idx: number }> = [];
+      for (const [prevKey, nextKey] of keyMap) {
+        const idx = indexMap.get(prevKey);
+        if (idx !== undefined) {
+          movedEntries.push({ prevKey, nextKey, idx });
+        }
+      }
+      if (movedEntries.length > 0) {
+        for (let i = 0; i < movedEntries.length; i++) {
+          indexMap.delete(movedEntries[i]!.prevKey);
+        }
+        for (let i = 0; i < movedEntries.length; i++) {
+          const entry = movedEntries[i]!;
+          indexMap.set(entry.nextKey, entry.idx);
+        }
+        changed = true;
+      }
+    }
+
+    // 2. 原子迁移 disabledKeys
+    const disabledChanged = this.replaceKeysInSet(this.disabledKeys, keyMap);
+    if (disabledChanged) {
+      changed = true;
+    }
+
+    // 3. 原子迁移 selectedKeys 并维护 currentSelectedCount 不变量
+    const prevSelectedSize = this.selectedKeys.size;
+    const selectedChanged = this.replaceKeysInSet(this.selectedKeys, keyMap);
+    if (selectedChanged) {
+      changed = true;
+      if (!this.selectAllMode) {
+        if (indexMap !== null) {
+          let count = 0;
+          for (const k of this.selectedKeys) {
+            if (indexMap.has(k) && !this.disabledKeys.has(k)) {
+              count += 1;
+            }
+          }
+          this.currentSelectedCount = count;
+        } else {
+          const shrunk = prevSelectedSize - this.selectedKeys.size;
+          if (shrunk > 0) {
+            this.currentSelectedCount = Math.max(0, this.currentSelectedCount - shrunk);
+          }
+        }
+      }
+    }
+
+    // 4. 原子迁移 excludedKeys 并维护 activeExcludedCount 不变量
+    const prevExcludedSize = this.excludedKeys.size;
+    const excludedChanged = this.replaceKeysInSet(this.excludedKeys, keyMap);
+    if (excludedChanged) {
+      changed = true;
+      if (this.selectAllMode) {
+        if (indexMap !== null) {
+          let count = 0;
+          for (const k of this.excludedKeys) {
+            if (indexMap.has(k) && !this.disabledKeys.has(k)) {
+              count += 1;
+            }
+          }
+          this.activeExcludedCount = count;
+        } else {
+          const shrunk = prevExcludedSize - this.excludedKeys.size;
+          if (shrunk > 0) {
+            this.activeExcludedCount = Math.max(0, this.activeExcludedCount - shrunk);
+          }
+        }
+      }
+    }
+
+    // 5. 原子迁移单选键 radioRowKey
+    if (this.radioRowKey !== null && keyMap.has(this.radioRowKey)) {
+      this.radioRowKey = keyMap.get(this.radioRowKey)!;
+      changed = true;
+    }
+
+    return changed;
+  }
+
+  /**
+   * 行主键原地变更（如编辑/粘贴/撤销/重做/updateRow 修改主键字段）时迁移选区、单选与索引映射键。
+   * @param prevKey 变更前旧主键
+   * @param nextKey 变更后新主键
+   * @returns 是否发生任何选区/单选/映射键迁移
+   */
+  rekeyRow(prevKey: RowKey, nextKey: RowKey): boolean {
+    if (prevKey === nextKey) return false;
+    return this.rekeyBatch([{ prevKey, nextKey }]);
+  }
+
   /** 删除行后清理关联的多选/单选/禁用键（全选态删除未排除的可选行同样标记 selectionChanged） */
   pruneKeys(removedKeys: readonly RowKey[]): { selectionChanged: boolean; radioChanged: boolean } {
+    if (removedKeys.length === 0) {
+      return { selectionChanged: false, radioChanged: false };
+    }
+    const indexMap =
+      this.totalCount > 0 && this.lastRows.length > 0 && this.lastGetRowKey
+        ? this.ensureLastRowIndexMap()
+        : null;
     let selectionChanged = false;
     let radioChanged = false;
     for (let i = 0; i < removedKeys.length; i++) {
@@ -449,16 +806,17 @@ export class SelectionModel<Row = Record<string, unknown>> {
       const wasDisabled = this.disabledKeys.delete(key);
       const wasSelected = this.selectedKeys.delete(key);
       const wasExcluded = this.excludedKeys.delete(key);
-      const hadKnownSet = this.knownRowKeySet !== null;
-      const wasKnown = hadKnownSet ? this.knownRowKeySet!.delete(key) : true;
-      this.lastRowIndexMap?.delete(key);
-      if (this.currentRowKeySet?.delete(key) && wasSelected) {
-        this.currentSelectedCount = Math.max(0, this.currentSelectedCount - 1);
+      const wasInIndexMap = indexMap !== null ? indexMap.delete(key) : false;
+      if (wasExcluded && wasInIndexMap && !wasDisabled && this.activeExcludedCount > 0) {
+        this.activeExcludedCount -= 1;
       }
-      if (wasSelected || wasExcluded || (this.selectAllMode && !wasDisabled && wasKnown)) {
+      if (!this.selectAllMode && wasInIndexMap && !wasDisabled && wasSelected && this.currentSelectedCount > 0) {
+        this.currentSelectedCount -= 1;
+      }
+      if (wasSelected || wasExcluded || (this.selectAllMode && !wasDisabled && wasInIndexMap)) {
         selectionChanged = true;
       }
-      if (this.selectAllMode && wasKnown && this.totalCount > 0) {
+      if (wasInIndexMap && this.totalCount > 0) {
         this.totalCount -= 1;
       }
       if (this.radioRowKey === key) {
@@ -466,9 +824,14 @@ export class SelectionModel<Row = Record<string, unknown>> {
         radioChanged = true;
       }
     }
-    if (this.selectAllMode && this.getSelectableCount() === 0) {
+    if (
+      this.selectAllMode &&
+      !this.lastSyncFiltered &&
+      this.activeExcludedCount >= this.getSelectableCount()
+    ) {
       this.selectAllMode = false;
       this.excludedKeys.clear();
+      this.activeExcludedCount = 0;
     }
     return { selectionChanged, radioChanged };
   }

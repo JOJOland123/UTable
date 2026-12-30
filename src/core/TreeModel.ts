@@ -229,4 +229,26 @@ export class TreeModel<Row = Record<string, unknown>> {
   getExpandedKeys(): RowKey[] {
     return [...this.expandedKeys];
   }
+
+  /** 两阶段原子迁移已展开父节点主键（防止树父节点修改主键或互换主键后意外折叠） */
+  rekeyBatch(pairs: ReadonlyArray<{ prevKey: RowKey; nextKey: RowKey }>): void {
+    if (!this.active || this.expandedKeys.size === 0 || pairs.length === 0) return;
+    const toAdd: RowKey[] = [];
+    for (let i = 0; i < pairs.length; i++) {
+      const { prevKey, nextKey } = pairs[i]!;
+      if (prevKey !== nextKey && this.expandedKeys.has(prevKey)) {
+        toAdd.push(nextKey);
+      }
+    }
+    if (toAdd.length === 0) return;
+    for (let i = 0; i < pairs.length; i++) {
+      const { prevKey, nextKey } = pairs[i]!;
+      if (prevKey !== nextKey) {
+        this.expandedKeys.delete(prevKey);
+      }
+    }
+    for (let i = 0; i < toAdd.length; i++) {
+      this.expandedKeys.add(toAdd[i]!);
+    }
+  }
 }

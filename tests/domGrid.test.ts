@@ -3991,4 +3991,742 @@ describe("createGrid DOM mount integration (happy-dom)", () => {
 
     expect(grid.getValidationErrors().size).toBe(0);
   });
+
+  it("clears selectAllMode via setSelectedRowKeys([]) on empty filter and keeps hidden exclusions consistent", () => {
+    const container = createContainer();
+    const grid = createGrid<{ id: number; name: string }>(container, {
+      columns: [
+        { type: "checkbox", title: "", width: 42 },
+        { field: "name", title: "名称", width: 160, filter: true },
+      ],
+      data: [
+        { id: 1, name: "B" },
+        { id: 2, name: "A" },
+      ],
+      rowKey: "id",
+      rowHeight: 40,
+    });
+    activeGrids.push(grid);
+
+    // 问题 02：全选 -> 筛选至 0 行 -> setSelectedRowKeys([]) -> 清除筛选，不得复活勾选
+    grid.toggleAllSelection(true);
+    grid.setFilter("name", { type: "text", text: "Z" });
+    grid.setSelectedRowKeys([]);
+    grid.clearFilters();
+    expect(grid.getSelectedRowKeys()).toEqual([]);
+    expect(grid.getSelectionState()).toMatchObject({
+      selectAllMode: false,
+      selectedCount: 0,
+      headerState: "none",
+    });
+
+    // 增量模式传空数组保持原选择且不触发 checkbox-change
+    grid.toggleRowSelection(1, true);
+    let changeEvents = 0;
+    grid.on("checkbox-change", () => {
+      changeEvents += 1;
+    });
+    grid.setSelectedRowKeys([], { clearSelection: false });
+    expect(changeEvents).toBe(0);
+    expect(grid.getSelectedRowKeys()).toEqual([1]);
+
+    // 问题 04：全选 -> 排除 1 -> 筛选仅剩 2：计数与表头三态一致，清筛选后 1 仍未选中
+    grid.toggleAllSelection(true);
+    grid.toggleRowsSelection([1], false);
+    grid.setFilter("name", { type: "text", text: "A" });
+    expect(grid.getSelectedRowKeys()).toEqual([2]);
+    expect(grid.getSelectionState()).toMatchObject({
+      selectedCount: 1,
+      headerState: "all",
+    });
+
+    grid.clearFilters();
+    expect(grid.getSelectedRowKeys()).toEqual([2]);
+    expect(grid.getSelectionState()).toMatchObject({
+      selectedCount: 1,
+      headerState: "indeterminate",
+    });
+  });
+
+  it("keeps tree cascade toggleRowsSelection order-independent, deduplicates keys, skips disabled children, and emits checkbox-change once", () => {
+    interface TreeNode {
+      id: number;
+      name: string;
+      disabled?: boolean;
+      children?: TreeNode[];
+    }
+    const makeTreeGrid = () => {
+      const container = createContainer();
+      const grid = createGrid<TreeNode>(container, {
+        columns: [
+          { type: "checkbox", title: "", width: 42 },
+          { field: "name", title: "名称", width: 180 },
+        ],
+        data: [
+          {
+            id: 1,
+            name: "父节点 1",
+            children: [
+              { id: 11, name: "子节点 11" },
+              { id: 12, name: "子节点 12" },
+              { id: 13, name: "禁用子节点 13", disabled: true },
+            ],
+          },
+          { id: 2, name: "独立节点 2" },
+        ],
+        rowKey: "id",
+        rowHeight: 40,
+        tree: { defaultExpandAll: true, cascadeSelection: true },
+        selection: { checkable: (row) => !row.disabled },
+      });
+      activeGrids.push(grid);
+      return grid;
+    };
+
+    const sortedKeys = (g: GridInstance<TreeNode>): number[] =>
+      (g.getSelectedRowKeys() as number[]).slice().sort((a, b) => a - b);
+
+    // 1. 全未选：[1, 11] 与 [11, 1] 均得到 {1, 11, 12}（跳过禁用子节点 13），各派发 1 次 checkbox-change
+    const g1 = makeTreeGrid();
+    let emitCount1 = 0;
+    g1.on("checkbox-change", () => {
+      emitCount1 += 1;
+    });
+    g1.toggleRowsSelection([1, 11]);
+    expect(sortedKeys(g1)).toEqual([1, 11, 12]);
+    expect(emitCount1).toBe(1);
+
+    const g2 = makeTreeGrid();
+    let emitCount2 = 0;
+    g2.on("checkbox-change", () => {
+      emitCount2 += 1;
+    });
+    g2.toggleRowsSelection([11, 1]);
+    expect(sortedKeys(g2)).toEqual([1, 11, 12]);
+    expect(emitCount2).toBe(1);
+
+    // 2. 全已选：[1, 11] 与 [11, 1] 均取消为 {}，各派发 1 次 checkbox-change
+    emitCount1 = 0;
+    g1.toggleRowsSelection([1, 11]);
+    expect(sortedKeys(g1)).toEqual([]);
+    expect(emitCount1).toBe(1);
+
+    emitCount2 = 0;
+    g2.toggleRowsSelection([11, 1]);
+    expect(sortedKeys(g2)).toEqual([]);
+    expect(emitCount2).toBe(1);
+
+    // 3. 混合初始态（仅勾选 11）：[1, 11] 与 [11, 1] 结果完全一致
+    g1.toggleRowSelection(11, true);
+    g2.toggleRowSelection(11, true);
+    g1.toggleRowsSelection([1, 11]);
+    g2.toggleRowsSelection([11, 1]);
+    expect(sortedKeys(g1)).toEqual(sortedKeys(g2));
+    expect(sortedKeys(g1)).toEqual([1, 12]);
+
+    // 4. 重复主键 [1, 1] 只翻转一次，仅派发 1 次 checkbox-change
+    const g3 = makeTreeGrid();
+    let emitCount3 = 0;
+    g3.on("checkbox-change", () => {
+      emitCount3 += 1;
+    });
+    g3.toggleRowsSelection([1, 1]);
+    expect(sortedKeys(g3)).toEqual([1, 11, 12]);
+    expect(emitCount3).toBe(1);
+  });
+
+  it("R1: keeps explicit selection after filtering and clearing filters without auto-selecting hidden rows", () => {
+    const container = createContainer();
+    const grid = createGrid<{ id: number; name: string }>(container, {
+      columns: [
+        { type: "checkbox", title: "", width: 42 },
+        { field: "name", title: "名称", width: 160, filter: true },
+      ],
+      data: [
+        { id: 1, name: "B" },
+        { id: 2, name: "A" },
+        { id: 3, name: "C" },
+      ],
+      rowKey: "id",
+      rowHeight: 40,
+    });
+    activeGrids.push(grid);
+
+    // 1. 覆盖指定主键：先选 [1]，筛选仅剩 id=2 后覆盖指定 [2]，清除筛选后仍只勾选 [2]
+    grid.setSelectedRowKeys([1]);
+    grid.setFilter("name", { type: "text", text: "A" });
+    grid.setSelectedRowKeys([2]);
+    expect(grid.getSelectedRowKeys()).toEqual([2]);
+    expect(grid.getSelectionState()).toMatchObject({
+      selectAllMode: false,
+      selectedCount: 1,
+      headerState: "all",
+    });
+
+    grid.clearFilters();
+    expect(grid.getSelectedRowKeys()).toEqual([2]);
+    expect(grid.getSelectionState()).toMatchObject({
+      selectAllMode: false,
+      selectedCount: 1,
+      headerState: "indeterminate",
+    });
+
+    // 2. 追加勾选：先选 [1]，筛选仅剩 id=2 时追加勾选 [2]，清除筛选后仅勾选 [1, 2]，未指定行 3 不被自动选中
+    grid.setSelectedRowKeys([1]);
+    grid.setFilter("name", { type: "text", text: "A" });
+    expect(grid.getSelectionState().headerState).toBe("none");
+    grid.setSelectedRowKeys([2], { clearSelection: false });
+    expect(grid.getSelectionState()).toMatchObject({
+      selectAllMode: false,
+      selectedCount: 2,
+      headerState: "all",
+    });
+
+    grid.clearFilters();
+    expect(grid.getSelectedRowKeys()).toEqual([1, 2]);
+    expect(grid.isRowSelected(3)).toBe(false);
+    expect(grid.getSelectionState()).toMatchObject({
+      selectAllMode: false,
+      selectedCount: 2,
+      headerState: "indeterminate",
+    });
+  });
+
+  it("R2: preserves visible selection when removing a hidden excluded row in selectAllMode", () => {
+    const runRemoveHiddenTest = (prebuildIndexMap: boolean) => {
+      const container = createContainer();
+      const grid = createGrid<{ id: number; name: string }>(container, {
+        columns: [
+          { type: "checkbox", title: "", width: 42 },
+          { field: "name", title: "名称", width: 160, filter: true },
+        ],
+        data: [
+          { id: 1, name: "B" },
+          { id: 2, name: "A" },
+        ],
+        rowKey: "id",
+        rowHeight: 40,
+      });
+      activeGrids.push(grid);
+
+      grid.toggleAllSelection(true);
+      grid.toggleRowsSelection([1], false);
+      grid.setFilter("name", { type: "text", text: "A" });
+      if (prebuildIndexMap) {
+        // 触发索引查询以覆盖 lastRowIndexMap 已构建路径
+        grid.toggleRowSelection(999, true);
+      }
+
+      grid.applyTransaction({ remove: [1] });
+      expect(grid.getSelectedRowKeys()).toEqual([2]);
+      expect(grid.getSelectionState()).toMatchObject({
+        selectAllMode: true,
+        selectedCount: 1,
+        headerState: "all",
+      });
+    };
+
+    runRemoveHiddenTest(false);
+    runRemoveHiddenTest(true);
+  });
+
+  it("R17: multi-row paste on primary key preserves original targets under asc/desc sort and filter", () => {
+    const dispatchPaste = (rootEl: HTMLElement, cellEl: HTMLElement, text: string) => {
+      rootEl.focus();
+      cellEl.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }),
+      );
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      const evt = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+      Object.defineProperty(evt, "clipboardData", {
+        value: { getData: (type: string) => (type === "text/plain" ? text : "") },
+      });
+      document.dispatchEvent(evt);
+    };
+
+    // 1. 升序排序下多行粘贴主键，每个原始目标仅写入一次，撤销/重做完整还原
+    const cAsc = createContainer();
+    const gAsc = createGrid<{ id: number; name: string }>(cAsc, {
+      columns: [
+        { field: "id", title: "ID", width: 80, sortable: true },
+        { field: "name", title: "名称", width: 120 },
+      ],
+      data: [
+        { id: 1, name: "A" },
+        { id: 2, name: "B" },
+      ],
+      rowKey: "id",
+      rangeSelection: true,
+      clipboard: true,
+      undoRedo: true,
+      height: 200,
+    });
+    activeGrids.push(gAsc);
+
+    const sortBtnAsc = cAsc.querySelector<HTMLElement>('.ut-header-cell[data-col-id="id"] [data-ut-sort]')!;
+    sortBtnAsc.click();
+    expect(gAsc.getSorts()).toEqual([{ colId: "id", order: "asc" }]);
+
+    const ascEvents: Array<{ name: string; rowKey: unknown; source: string }> = [];
+    gAsc.on("row-change", (p) => {
+      ascEvents.push({ name: p.row.name, rowKey: p.rowKey, source: p.source });
+    });
+
+    const firstIdCellAsc = cAsc.querySelector<HTMLElement>(
+      '.ut-row[data-row-index="0"] .ut-cell[data-col-id="id"]',
+    )!;
+    dispatchPaste(cAsc.querySelector<HTMLElement>(".ut-root")!, firstIdCellAsc, "3\n4");
+
+    expect(ascEvents).toEqual([
+      { name: "A", rowKey: 3, source: "paste" },
+      { name: "B", rowKey: 4, source: "paste" },
+    ]);
+    expect(gAsc.getData().find((r) => r.name === "A")?.id).toBe(3);
+    expect(gAsc.getData().find((r) => r.name === "B")?.id).toBe(4);
+
+    expect(gAsc.undo()).toBe(true);
+    expect(gAsc.getData().find((r) => r.name === "A")?.id).toBe(1);
+    expect(gAsc.getData().find((r) => r.name === "B")?.id).toBe(2);
+
+    expect(gAsc.redo()).toBe(true);
+    expect(gAsc.getData().find((r) => r.name === "A")?.id).toBe(3);
+    expect(gAsc.getData().find((r) => r.name === "B")?.id).toBe(4);
+
+    // 2. 降序排序下多行粘贴主键（首行为 B=2，次行为 A=1）
+    const cDesc = createContainer();
+    const gDesc = createGrid<{ id: number; name: string }>(cDesc, {
+      columns: [
+        { field: "id", title: "ID", width: 80, sortable: true },
+        { field: "name", title: "名称", width: 120 },
+      ],
+      data: [
+        { id: 1, name: "A" },
+        { id: 2, name: "B" },
+      ],
+      rowKey: "id",
+      rangeSelection: true,
+      clipboard: true,
+      undoRedo: true,
+      height: 200,
+    });
+    activeGrids.push(gDesc);
+
+    const sortBtnDesc = cDesc.querySelector<HTMLElement>('.ut-header-cell[data-col-id="id"] [data-ut-sort]')!;
+    sortBtnDesc.click(); // asc
+    sortBtnDesc.click(); // desc
+    expect(gDesc.getSorts()).toEqual([{ colId: "id", order: "desc" }]);
+    expect(gDesc.getDisplayData().map((r) => r.name)).toEqual(["B", "A"]);
+
+    const descEvents: Array<{ name: string; rowKey: unknown }> = [];
+    gDesc.on("row-change", (p) => {
+      descEvents.push({ name: p.row.name, rowKey: p.rowKey });
+    });
+    const firstIdCellDesc = cDesc.querySelector<HTMLElement>(
+      '.ut-row[data-row-index="0"] .ut-cell[data-col-id="id"]',
+    )!;
+    dispatchPaste(cDesc.querySelector<HTMLElement>(".ut-root")!, firstIdCellDesc, "0\n5");
+
+    expect(descEvents).toEqual([
+      { name: "B", rowKey: 0 },
+      { name: "A", rowKey: 5 },
+    ]);
+    expect(gDesc.getData().find((r) => r.name === "B")?.id).toBe(0);
+    expect(gDesc.getData().find((r) => r.name === "A")?.id).toBe(5);
+    expect(gDesc.undo()).toBe(true);
+    expect(gDesc.getData().find((r) => r.name === "B")?.id).toBe(2);
+    expect(gDesc.getData().find((r) => r.name === "A")?.id).toBe(1);
+    expect(gDesc.redo()).toBe(true);
+    expect(gDesc.getData().find((r) => r.name === "B")?.id).toBe(0);
+    expect(gDesc.getData().find((r) => r.name === "A")?.id).toBe(5);
+
+    // 3. 筛选条件下首行写入后离开视图，次行仍被正确写入且撤销/重做可还原视图
+    const cFilter = createContainer();
+    const gFilter = createGrid<{ id: number; name: string }>(cFilter, {
+      columns: [
+        { field: "id", title: "ID", width: 80, filter: true },
+        { field: "name", title: "名称", width: 120 },
+      ],
+      data: [
+        { id: 1, name: "A" },
+        { id: 2, name: "B" },
+      ],
+      rowKey: "id",
+      rangeSelection: true,
+      clipboard: true,
+      undoRedo: true,
+      height: 200,
+    });
+    activeGrids.push(gFilter);
+
+    gFilter.setFilter("id", { type: "number", max: 2 });
+    expect(gFilter.getDisplayData().map((r) => r.id)).toEqual([1, 2]);
+
+    const firstIdCellFilter = cFilter.querySelector<HTMLElement>(
+      '.ut-row[data-row-index="0"] .ut-cell[data-col-id="id"]',
+    )!;
+    dispatchPaste(cFilter.querySelector<HTMLElement>(".ut-root")!, firstIdCellFilter, "3\n4");
+
+    expect(gFilter.getData().find((r) => r.name === "A")?.id).toBe(3);
+    expect(gFilter.getData().find((r) => r.name === "B")?.id).toBe(4);
+    expect(gFilter.getDisplayData()).toHaveLength(0);
+
+    expect(gFilter.undo()).toBe(true);
+    expect(gFilter.getData().find((r) => r.name === "A")?.id).toBe(1);
+    expect(gFilter.getData().find((r) => r.name === "B")?.id).toBe(2);
+    expect(gFilter.getDisplayData().map((r) => r.id)).toEqual([1, 2]);
+
+    expect(gFilter.redo()).toBe(true);
+    expect(gFilter.getData().find((r) => r.name === "A")?.id).toBe(3);
+    expect(gFilter.getData().find((r) => r.name === "B")?.id).toBe(4);
+    expect(gFilter.getDisplayData()).toHaveLength(0);
+  });
+
+  it("R18: undo/redo restores all fields regardless of primary key column position or multi-row batches", () => {
+    const dispatchPaste = (rootEl: HTMLElement, cellEl: HTMLElement, text: string) => {
+      rootEl.focus();
+      cellEl.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }),
+      );
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      const evt = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+      Object.defineProperty(evt, "clipboardData", {
+        value: { getData: (type: string) => (type === "text/plain" ? text : "") },
+      });
+      document.dispatchEvent(evt);
+    };
+
+    const cases: Array<{
+      label: string;
+      cols: Array<{ field: "id" | "name" | "dept"; title: string; width: number }>;
+      pasteText: string;
+    }> = [
+      {
+        label: "pk-last",
+        cols: [
+          { field: "name", title: "名称", width: 100 },
+          { field: "dept", title: "部门", width: 100 },
+          { field: "id", title: "ID", width: 80 },
+        ],
+        pasteText: "Z\tOps\t3",
+      },
+      {
+        label: "pk-middle",
+        cols: [
+          { field: "name", title: "名称", width: 100 },
+          { field: "id", title: "ID", width: 80 },
+          { field: "dept", title: "部门", width: 100 },
+        ],
+        pasteText: "Z\t3\tOps",
+      },
+      {
+        label: "pk-first",
+        cols: [
+          { field: "id", title: "ID", width: 80 },
+          { field: "name", title: "名称", width: 100 },
+          { field: "dept", title: "部门", width: 100 },
+        ],
+        pasteText: "3\tZ\tOps",
+      },
+    ];
+
+    for (const testCase of cases) {
+      const container = createContainer();
+      const grid = createGrid<{ id: number; name: string; dept: string }>(container, {
+        columns: testCase.cols,
+        data: [
+          { id: 1, name: "A", dept: "Dev" },
+          { id: 2, name: "B", dept: "QA" },
+        ],
+        rowKey: "id",
+        rangeSelection: true,
+        clipboard: true,
+        undoRedo: true,
+        height: 200,
+      });
+      activeGrids.push(grid);
+
+      const firstColId = testCase.cols[0]!.field;
+      const startCell = container.querySelector<HTMLElement>(
+        `.ut-row[data-row-index="0"] .ut-cell[data-col-id="${firstColId}"]`,
+      )!;
+      dispatchPaste(container.querySelector<HTMLElement>(".ut-root")!, startCell, testCase.pasteText);
+
+      expect(grid.getData()[0]).toEqual({ id: 3, name: "Z", dept: "Ops" });
+
+      // 连续两轮撤销、重做均完整还原全部字段
+      for (let round = 0; round < 2; round++) {
+        expect(grid.undo()).toBe(true);
+        expect(grid.getData()[0]).toEqual({ id: 1, name: "A", dept: "Dev" });
+        expect(grid.redo()).toBe(true);
+        expect(grid.getData()[0]).toEqual({ id: 3, name: "Z", dept: "Ops" });
+      }
+    }
+
+    // 批量修改多行（主键列在末列），核对各行数据与事件互不干扰
+    const cMulti = createContainer();
+    const gMulti = createGrid<{ id: number; name: string }>(cMulti, {
+      columns: [
+        { field: "name", title: "名称", width: 100 },
+        { field: "id", title: "ID", width: 80 },
+      ],
+      data: [
+        { id: 1, name: "A" },
+        { id: 2, name: "B" },
+      ],
+      rowKey: "id",
+      rangeSelection: true,
+      clipboard: true,
+      undoRedo: true,
+      height: 200,
+    });
+    activeGrids.push(gMulti);
+
+    const startCellMulti = cMulti.querySelector<HTMLElement>(
+      '.ut-row[data-row-index="0"] .ut-cell[data-col-id="name"]',
+    )!;
+    dispatchPaste(cMulti.querySelector<HTMLElement>(".ut-root")!, startCellMulti, "Z\t3\nY\t4");
+    expect(gMulti.getData()).toEqual([
+      { id: 3, name: "Z" },
+      { id: 4, name: "Y" },
+    ]);
+
+    const replayEvents: Array<{ rowKey: unknown; row: { id: number; name: string }; source: string }> =
+      [];
+    gMulti.on("row-change", (p) => {
+      replayEvents.push({ rowKey: p.rowKey, row: { ...p.row }, source: p.source });
+    });
+
+    expect(gMulti.undo()).toBe(true);
+    expect(gMulti.getData()).toEqual([
+      { id: 1, name: "A" },
+      { id: 2, name: "B" },
+    ]);
+    expect(gMulti.redo()).toBe(true);
+    expect(gMulti.getData()).toEqual([
+      { id: 3, name: "Z" },
+      { id: 4, name: "Y" },
+    ]);
+    expect(replayEvents).toEqual([
+      { rowKey: 1, row: { id: 1, name: "A" }, source: "undo" },
+      { rowKey: 2, row: { id: 2, name: "B" }, source: "undo" },
+      { rowKey: 3, row: { id: 3, name: "Z" }, source: "redo" },
+      { rowKey: 4, row: { id: 4, name: "Y" }, source: "redo" },
+    ]);
+  });
+
+  it("R19: revertData([key]) and revertData() restore selection keys, radio key, and row index after primary key change", () => {
+    const runRevertCase = (mode: "single" | "full") => {
+      const container = createContainer();
+      const grid = createGrid<{ id: number; name: string }>(container, {
+        columns: [
+          { type: "checkbox", title: "", width: 42 },
+          { type: "radio", title: "", width: 42 },
+          { field: "id", title: "ID", width: 80 },
+          { field: "name", title: "名称", width: 120 },
+        ],
+        data: [
+          { id: 1, name: "A" },
+          { id: 2, name: "B" },
+        ],
+        rowKey: "id",
+        rangeSelection: true,
+        clipboard: true,
+        undoRedo: true,
+        height: 200,
+      });
+      activeGrids.push(grid);
+
+      grid.setSelectedRowKeys([1]);
+      grid.setRadioRowKey(1);
+
+      const rootEl = container.querySelector<HTMLElement>(".ut-root")!;
+      const idCell = container.querySelector<HTMLElement>(
+        '.ut-row[data-row-index="0"] .ut-cell[data-col-id="id"]',
+      )!;
+      rootEl.focus();
+      idCell.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }),
+      );
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      const evt = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+      Object.defineProperty(evt, "clipboardData", {
+        value: { getData: (type: string) => (type === "text/plain" ? "3" : "") },
+      });
+      document.dispatchEvent(evt);
+
+      expect(grid.getSelectedRowKeys()).toEqual([3]);
+      expect(grid.getRadioRowKey()).toBe(3);
+
+      if (mode === "single") {
+        grid.revertData([3]);
+      } else {
+        grid.revertData();
+      }
+
+      expect(grid.getData().find((r) => r.name === "A")?.id).toBe(1);
+      expect(grid.getSelectedRowKeys()).toEqual([1]);
+      expect(grid.getRadioRowKey()).toBe(1);
+      expect(grid.getSelectedRows().map((r) => r.id)).toEqual([1]);
+      expect(grid.getRadioRow()?.id).toBe(1);
+      expect(grid.getRecordset().updateRecords).toHaveLength(0);
+      expect(grid.getHistoryState().canUndo).toBe(false);
+
+      const updateEvents: Array<{ rowKey: unknown; name: string }> = [];
+      grid.on("row-change", (p) => {
+        updateEvents.push({ rowKey: p.rowKey, name: p.row.name });
+      });
+
+      // 按旧修改后主键 3 更新不得误改 A
+      grid.updateRow(3, { name: "Wrong" });
+      expect(grid.getData().find((r) => r.id === 1)?.name).toBe("A");
+      expect(updateEvents).toHaveLength(0);
+
+      // 按恢复后的主键 1 更新成功
+      grid.updateRow(1, { name: "Changed" });
+      expect(grid.getData().find((r) => r.id === 1)?.name).toBe("Changed");
+      expect(updateEvents).toEqual([{ rowKey: 1, name: "Changed" }]);
+    };
+
+    runRevertCase("single");
+    runRevertCase("full");
+  });
+
+  it("R20: setValue, setValues, replaceActive, and replaceAll emit updated rowKey and support full undo/redo", () => {
+    // 1. 单字段编辑 params.setValue
+    {
+      let capturedSetValue: ((field: string, value: unknown) => void) | null = null;
+      const container = createContainer();
+      const grid = createGrid<{ id: string; name: string }>(container, {
+        columns: [
+          {
+            field: "id",
+            title: "ID",
+            width: 100,
+            cellRenderer: {
+              mount(el, params) {
+                if (params.rowIndex === 0) capturedSetValue = params.setValue;
+                el.textContent = params.row.id;
+              },
+            },
+          },
+          { field: "name", title: "名称", width: 120 },
+        ],
+        data: [
+          { id: "key1", name: "A" },
+          { id: "key2", name: "B" },
+        ],
+        rowKey: "id",
+        undoRedo: true,
+        height: 200,
+      });
+      activeGrids.push(grid);
+
+      const events: Array<{ rowKey: unknown; id: string; name: string; source: string }> = [];
+      grid.on("row-change", (p) => {
+        events.push({ rowKey: p.rowKey, id: p.row.id, name: p.row.name, source: p.source });
+      });
+
+      capturedSetValue!("id", "key3");
+      expect(events[0]).toEqual({ rowKey: "key3", id: "key3", name: "A", source: "user" });
+      expect(grid.getData()[0]).toEqual({ id: "key3", name: "A" });
+
+      expect(grid.undo()).toBe(true);
+      expect(grid.getData()[0]).toEqual({ id: "key1", name: "A" });
+      expect(events[1]).toEqual({ rowKey: "key1", id: "key1", name: "A", source: "undo" });
+
+      expect(grid.redo()).toBe(true);
+      expect(grid.getData()[0]).toEqual({ id: "key3", name: "A" });
+      expect(events[2]).toEqual({ rowKey: "key3", id: "key3", name: "A", source: "redo" });
+    }
+
+    // 2. 多字段编辑 params.setValues
+    {
+      let capturedSetValues: ((patch: Partial<{ id: string; name: string }>) => void) | null = null;
+      const container = createContainer();
+      const grid = createGrid<{ id: string; name: string }>(container, {
+        columns: [
+          {
+            field: "id",
+            title: "ID",
+            width: 100,
+            cellRenderer: {
+              mount(el, params) {
+                if (params.rowIndex === 0) capturedSetValues = params.setValues;
+                el.textContent = params.row.id;
+              },
+            },
+          },
+          { field: "name", title: "名称", width: 120 },
+        ],
+        data: [
+          { id: "key1", name: "A" },
+          { id: "key2", name: "B" },
+        ],
+        rowKey: "id",
+        undoRedo: true,
+        height: 200,
+      });
+      activeGrids.push(grid);
+
+      const events: Array<{ rowKey: unknown; id: string; name: string; source: string }> = [];
+      grid.on("row-change", (p) => {
+        events.push({ rowKey: p.rowKey, id: p.row.id, name: p.row.name, source: p.source });
+      });
+
+      capturedSetValues!({ id: "key3", name: "Z" });
+      expect(events[0]).toEqual({ rowKey: "key3", id: "key3", name: "Z", source: "user" });
+      expect(grid.getData()[0]).toEqual({ id: "key3", name: "Z" });
+
+      expect(grid.undo()).toBe(true);
+      expect(grid.getData()[0]).toEqual({ id: "key1", name: "A" });
+      expect(events[1]).toEqual({ rowKey: "key1", id: "key1", name: "A", source: "undo" });
+
+      expect(grid.redo()).toBe(true);
+      expect(grid.getData()[0]).toEqual({ id: "key3", name: "Z" });
+      expect(events[2]).toEqual({ rowKey: "key3", id: "key3", name: "Z", source: "redo" });
+    }
+
+    // 3. 查找替换当前匹配 replaceActive & 4. 查找替换全部 replaceAll
+    for (const mode of ["active", "all"] as const) {
+      const container = createContainer();
+      const grid = createGrid<{ id: string; name: string }>(container, {
+        columns: [
+          { field: "id", title: "ID", width: 100 },
+          { field: "name", title: "名称", width: 120 },
+        ],
+        data: [
+          { id: "key1", name: "A" },
+          { id: "key2", name: "B" },
+        ],
+        rowKey: "id",
+        search: true,
+        undoRedo: true,
+        height: 200,
+      });
+      activeGrids.push(grid);
+
+      const events: Array<{ rowKey: unknown; id: string; name: string; source: string }> = [];
+      grid.on("row-change", (p) => {
+        events.push({ rowKey: p.rowKey, id: p.row.id, name: p.row.name, source: p.source });
+      });
+
+      grid.find("key1");
+      if (mode === "active") {
+        expect(grid.replaceActive("key3")).toBe(true);
+      } else {
+        expect(grid.replaceAll("key3")).toBe(1);
+      }
+
+      expect(events[0]).toEqual({ rowKey: "key3", id: "key3", name: "A", source: "api" });
+      expect(grid.getData()[0]).toEqual({ id: "key3", name: "A" });
+
+      expect(grid.undo()).toBe(true);
+      expect(grid.getData()[0]).toEqual({ id: "key1", name: "A" });
+      expect(events[1]).toEqual({ rowKey: "key1", id: "key1", name: "A", source: "undo" });
+
+      expect(grid.redo()).toBe(true);
+      expect(grid.getData()[0]).toEqual({ id: "key3", name: "A" });
+      expect(events[2]).toEqual({ rowKey: "key3", id: "key3", name: "A", source: "redo" });
+    }
+  });
 });

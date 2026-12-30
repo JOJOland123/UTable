@@ -80,4 +80,57 @@ describe("ValidationModel", () => {
     expect(full.errors?.size).toBe(1);
     expect(full.errors?.get(20)).toEqual({ name: "必填", amount: "需为正数" });
   });
+
+  it("B1/B2/B3: cleans rowVersions on sync throw, aborts stale async validator on epoch bump, and marks validateRows result stale", async () => {
+    const rows: SampleRow[] = [
+      { id: 1, name: "A", amount: 10, cost: 5 },
+      { id: 2, name: "B", amount: 20, cost: 5 },
+    ];
+
+    // B3: 校验器同步抛错时应清理 rowVersions，不留永久泄漏
+    const throwingModel = new ValidationModel<SampleRow>((row) => {
+      if (row.id === 1) throw new Error("boom");
+      return null;
+    });
+    expect(() => throwingModel.validateSingleRowFast(rows[0]!, 0, 1)).toThrow("boom");
+    expect((throwingModel as unknown as { rowVersions: Map<number, number> }).rowVersions.size).toBe(0);
+    await expect(throwingModel.validateRows(rows, (r) => r.id)).rejects.toThrow("boom");
+    expect((throwingModel as unknown as { rowVersions: Map<number, number> }).rowVersions.size).toBe(0);
+
+    // B1 + B2: 校验器内部同步触发 clear() 推进代际时，不污染 pending 表、立刻中断循环并返回 stale: true
+    let calls = 0;
+    let rejectStale!: (reason?: unknown) => void;
+    const staleModel = new ValidationModel<SampleRow>((row) => {
+      calls += 1;
+      if (row.id === 1) {
+        staleModel.clear();
+        return new Promise((_res, rej) => {
+          rejectStale = rej;
+        });
+      }
+      return { name: "should not run" };
+    });
+
+    const staleRes = await staleModel.validateRows(rows, (r) => r.id);
+    expect(calls).toBe(1);
+    expect(staleRes).toEqual({ errors: null, changedKeys: [], stale: true });
+    expect(staleModel.hasPendingRow(1)).toBe(false);
+    expect(staleModel.hasRowErrors(2)).toBe(false);
+    // 确认已附着 catch 防止未处理的 rejection
+    rejectStale(new Error("late stale error"));
+    await Promise.resolve();
+
+    // B1: validateSingleRowFast 同步推进代际时不写入新代际 pending 表也不清掉新代际数据
+    let rejectFastStale!: (reason?: unknown) => void;
+    const fastStaleModel = new ValidationModel<SampleRow>(() => {
+      fastStaleModel.clear();
+      return new Promise((_res, rej) => {
+        rejectFastStale = rej;
+      });
+    });
+    expect(fastStaleModel.validateSingleRowFast(rows[0]!, 0, 1)).toBe(false);
+    expect(fastStaleModel.hasPendingRow(1)).toBe(false);
+    rejectFastStale(new Error("late fast stale error"));
+    await Promise.resolve();
+  });
 });

@@ -1,18 +1,12 @@
-import { ref, shallowRef, toValue, type Ref, type ShallowRef } from "vue";
+import { computed, ref, shallowRef, toValue, type ComputedRef, type Ref, type ShallowRef } from "vue";
 import type {
   ColumnDefaults,
   ColumnFilterMap,
   ColumnFilterValue,
   ColumnStateSnapshot,
   ExportMatrix,
-  GridBorderMode,
-  GridDensity,
   GridInstance,
-  GridLocale,
   GridTheme,
-  GridThemeTokens,
-  GroupConfig,
-  OverflowMode,
   PaginationConfig,
   PaginationResetConfig,
   PaginationState,
@@ -20,21 +14,25 @@ import type {
   RowKey,
   SelectionState,
   SortItem,
-  StickyHeaderConfig,
   ValidationErrorMap,
 } from "../core";
 import {
   getOrCreateAutoRowKey,
   getValueByPath,
   isArray,
+  isBoolean,
   isFunction,
   isObject,
   isRowKey,
 } from "../core/utils";
+import { COLUMN_DEFAULT_KEYS } from "./helpers";
 import type {
   UTableApiCallbacks,
+  UTableColumnsInput,
+  UTableDataInput,
   UTableFetchParams,
   UTableProps,
+  UTablePropsPatch,
   VueColumnDef,
 } from "./types";
 
@@ -149,6 +147,58 @@ function buildInitialPaginationState(
   };
 }
 
+/** UTable 内部与 UTableApi 协作的私有桥接协议（不从包入口对外暴露） */
+export interface UTableApiInternalBridge<Row> {
+  mount(grid: GridInstance<Row>, callbacks?: UTableApiCallbacks<Row>): void;
+  unmount(expectedGrid?: GridInstance<Row>): void;
+  patchState(patch: Partial<UTableProps<Row>>): void;
+  refreshPagination(): void;
+  invalidateSelection(change?: { keys?: boolean; rows?: boolean }): void;
+}
+
+const internalBridgeMap = new WeakMap<UTableApi<never>, UTableApiInternalBridge<never>>();
+
+/** 获取 UTableApi 对应的内部桥接通道（仅限 UTable 组件与单测内部使用） */
+export function getTableApiInternal<Row>(api: UTableApi<Row>): UTableApiInternalBridge<Row> {
+  return internalBridgeMap.get(api as unknown as UTableApi<never>) as unknown as UTableApiInternalBridge<Row>;
+}
+
+/** 脱离 UTable 宿主直接挂载 GridInstance 时，将 setProps 补丁透传到底层表格实例 */
+function updateGridProps<Row>(
+  grid: GridInstance<Row>,
+  patch: UTablePropsPatch<Row>,
+): void {
+  if (patch.theme !== undefined) grid.setTheme?.(patch.theme);
+  if (patch.density !== undefined) grid.setDensity?.(patch.density);
+  if ("themeTokens" in patch) grid.setThemeTokens?.(patch.themeTokens ?? null);
+  if (patch.loading !== undefined) grid.setLoading?.(patch.loading);
+  if ("height" in patch) grid.setHeight?.(patch.height);
+  if ("stickyHeader" in patch) grid.setStickyHeader?.(patch.stickyHeader);
+  if ("showOverflow" in patch) grid.setShowOverflow?.(patch.showOverflow);
+  if ("showHeaderOverflow" in patch) grid.setShowHeaderOverflow?.(patch.showHeaderOverflow);
+  if (patch.showHeader !== undefined) grid.setShowHeader?.(patch.showHeader);
+  if (patch.showErrorTooltip !== undefined) grid.setShowErrorTooltip?.(patch.showErrorTooltip);
+  const colDefaultsPatch: Partial<ColumnDefaults<Row>> = {};
+  let hasColDefaults = false;
+  for (let i = 0; i < COLUMN_DEFAULT_KEYS.length; i++) {
+    const key = COLUMN_DEFAULT_KEYS[i]!;
+    if (key in patch) {
+      (colDefaultsPatch as Record<string, unknown>)[key] = (patch as Record<string, unknown>)[key];
+      hasColDefaults = true;
+    }
+  }
+  if (hasColDefaults) grid.setColumnDefaults?.(colDefaultsPatch);
+  if (patch.stripe !== undefined) grid.setStripe?.(patch.stripe);
+  if (patch.border !== undefined) grid.setBorder?.(patch.border);
+  if (patch.highlightCrosshair !== undefined) grid.setHighlightCrosshair?.(patch.highlightCrosshair);
+  if (patch.scrollbarXPosition !== undefined) grid.setScrollbarXPosition?.(patch.scrollbarXPosition);
+  if (patch.alwaysShowScrollbar !== undefined) grid.setAlwaysShowScrollbar?.(patch.alwaysShowScrollbar);
+  if ("grouping" in patch) grid.setGrouping?.(patch.grouping ?? null);
+  if (patch.locale !== undefined) grid.setLocale?.(patch.locale);
+  if (patch.pinnedTopRows !== undefined) grid.setPinnedTopRows?.(patch.pinnedTopRows);
+  if (patch.pinnedBottomRows !== undefined) grid.setPinnedBottomRows?.(patch.pinnedBottomRows);
+}
+
 /**
  * UTable Vue 控制器实例（TableApi 别名同步导出）。
  * 由 `useTable(options)` / `UseTable(options)` 返回，可在挂载前或组件任意生命周期中调用。
@@ -160,47 +210,76 @@ export class UTableApi<Row = Record<string, unknown>> {
   public readonly loading = ref(false);
   /** 是否已完成过至少一次成功的远程请求 */
   public readonly loaded: Ref<boolean> = ref(false);
-  /** 当前已勾选行主键镜像 */
-  public readonly selectedKeys = shallowRef<RowKey[]>([]);
-  /** 当前已勾选行数据镜像 */
-  public readonly selectedRows = shallowRef<Row[]>([]);
-  /** 当前单选选中行主键镜像 */
-  public readonly radioRowKey: Ref<RowKey | null> = ref<RowKey | null>(null);
-  /** 当前单选选中行数据镜像 */
-  public readonly radioRow: ShallowRef<Row | null> = shallowRef<Row | null>(null);
   /** 当前分页状态响应式镜像 */
   public readonly pagination: ShallowRef<PaginationState>;
 
+  private readonly selectionKeyVersion = ref(0);
+  private readonly selectionRowVersion = ref(0);
   private grid: GridInstance<Row> | null = null;
   private callbacks: UTableApiCallbacks<Row> | null = null;
   private requestSeq = 0;
-  private pendingSyncedDataRef: Row[] | null = null;
 
-  /** 消费并清空 reload() 刚刚同步下发给 grid 的数据数组引用，防止 watch 重复调用 setData */
-  consumeSyncedDataRef(): Row[] | null {
-    const refVal = this.pendingSyncedDataRef;
-    this.pendingSyncedDataRef = null;
-    return refVal;
-  }
+  /** 当前已勾选行数量镜像 */
+  public readonly selectedCount: ComputedRef<number> = computed(() => {
+    if (this.selectionKeyVersion.value < 0) return 0;
+    return this.grid?.getSelectedCount() ?? 0;
+  });
+
+  /** 当前已勾选行主键镜像（只读，运行期冻结防原地修改） */
+  public readonly selectedKeys: ComputedRef<readonly RowKey[]> = computed(() => {
+    if (this.selectionKeyVersion.value < 0) return Object.freeze([]);
+    return Object.freeze(this.grid ? this.grid.getSelectedRowKeys() : []);
+  });
+
+  /** 当前已勾选行数据镜像（只读，运行期冻结防原地修改） */
+  public readonly selectedRows: ComputedRef<readonly Row[]> = computed(() => {
+    if (this.selectionKeyVersion.value + this.selectionRowVersion.value < 0) {
+      return Object.freeze([]);
+    }
+    return Object.freeze(this.grid?.getSelectedRows() ?? []);
+  });
+
+  /** 当前单选选中行主键镜像 */
+  public readonly radioRowKey: ComputedRef<RowKey | null> = computed(() => {
+    if (this.selectionKeyVersion.value < 0) return null;
+    return this.grid?.getRadioRowKey() ?? null;
+  });
+
+  /** 当前单选选中行数据镜像 */
+  public readonly radioRow: ComputedRef<Row | null> = computed(() => {
+    if (this.selectionKeyVersion.value + this.selectionRowVersion.value < 0) return null;
+    return this.grid?.getRadioRow() ?? null;
+  });
 
   constructor(options: UTableProps<Row> = {}) {
     this.state = shallowRef<UTableProps<Row>>({ ...options });
     this.loading.value = Boolean(options.loading);
     this.pagination = shallowRef<PaginationState>(buildInitialPaginationState(options.pagination));
+    const bridge: UTableApiInternalBridge<Row> = {
+      mount: (grid, callbacks) => this.attachHost(grid, callbacks),
+      unmount: (expectedGrid) => this.detachHost(expectedGrid),
+      patchState: (patch) => this.patchState(patch),
+      refreshPagination: () => this.refreshPaginationSnapshot(),
+      invalidateSelection: (change) => this.notifySelectionChanged(change),
+    };
+    internalBridgeMap.set(
+      this as unknown as UTableApi<never>,
+      bridge as unknown as UTableApiInternalBridge<never>,
+    );
   }
 
-  /** 组件挂载时注入底层 GridInstance 与桥接回调 */
-  mount(grid: GridInstance<Row>, callbacks?: UTableApiCallbacks<Row>): void {
+  private attachHost(grid: GridInstance<Row>, callbacks?: UTableApiCallbacks<Row>): void {
     this.grid = grid;
     this.callbacks = callbacks ?? null;
-    this.syncSelectionFromGrid();
-    this.syncPaginationFromGrid();
+    this.notifySelectionChanged();
+    this.refreshPaginationSnapshot();
   }
 
-  /** 组件卸载时释放底层引用 */
-  unmount(): void {
+  private detachHost(expectedGrid?: GridInstance<Row>): void {
+    if (expectedGrid && this.grid !== expectedGrid) return;
     this.grid = null;
     this.callbacks = null;
+    this.notifySelectionChanged();
   }
 
   /** 获取底层原生 GridInstance */
@@ -208,35 +287,31 @@ export class UTableApi<Row = Record<string, unknown>> {
     return this.grid;
   }
 
-  /** 获取底层表格实例（兼容 TableApi.getTableInstance 命名） */
-  getTableInstance(): GridInstance<Row> | null {
-    return this.grid;
+  /** 内部静默更新配置快照（不触发外部同步回调） */
+  private patchState(patch: Partial<UTableProps<Row>>): void {
+    this.state.value = { ...this.state.value, ...patch };
   }
 
-  /** 更新内部配置状态 */
-  setState(
-    stateOrFn:
-      | Partial<UTableProps<Row>>
-      | ((prev: UTableProps<Row>) => Partial<UTableProps<Row>>),
+  /** 更新表格配置并同步已挂载实例（支持局部对象补丁或函数式更新 `(prev) => patch`） */
+  setProps(
+    propsOrFn: UTablePropsPatch<Row> | ((prev: UTableProps<Row>) => UTablePropsPatch<Row>),
   ): void {
-    const prev = this.state.value;
-    const patch = isFunction(stateOrFn) ? stateOrFn(prev) : stateOrFn;
-    this.state.value = { ...prev, ...patch };
-  }
-
-  /** 更新表格 props 并同步已挂载实例 */
-  setProps(props: Partial<UTableProps<Row>>): void {
-    this.setState(props);
-    if (props.loading !== undefined) {
-      this.loading.value = props.loading;
+    const patch = isFunction(propsOrFn) ? propsOrFn(this.state.value) : propsOrFn;
+    this.patchState(patch);
+    if (patch.loading !== undefined) {
+      this.loading.value = patch.loading;
     }
-    this.callbacks?.applyProps(props);
+    if (this.callbacks) {
+      this.callbacks.updateProps(patch);
+    } else if (this.grid) {
+      updateGridProps(this.grid, patch);
+    }
   }
 
-  /** 显式同步加载态到底层表格实例（优先尊重外部 loading prop） */
-  private syncLoadingToGrid(next: boolean): void {
-    if (this.callbacks?.syncLoading) {
-      this.callbacks.syncLoading(next);
+  /** 显式更新底层表格加载态（优先尊重外部 loading prop） */
+  private updateGridLoading(next: boolean): void {
+    if (this.callbacks?.setLoading) {
+      this.callbacks.setLoading(next);
     } else if (this.grid && isFunction(this.grid.setLoading)) {
       this.grid.setLoading(next);
     }
@@ -245,7 +320,7 @@ export class UTableApi<Row = Record<string, unknown>> {
   /** 设置加载状态 */
   setLoading(loading: boolean): void {
     this.loading.value = loading;
-    this.setState({ loading });
+    this.patchState({ loading });
     this.grid?.setLoading(loading);
   }
 
@@ -265,13 +340,13 @@ export class UTableApi<Row = Record<string, unknown>> {
     const curPg = this.getPagination();
     if (curPg.enabled && shouldReset && curPg.currentPage !== 1) {
       this.grid?.setPagination({ currentPage: 1 });
-      this.syncPaginationFromGrid();
+      this.refreshPaginationSnapshot();
     }
 
     const activePg = this.getPagination();
     const seq = ++this.requestSeq;
     this.loading.value = true;
-    this.syncLoadingToGrid(true);
+    this.updateGridLoading(true);
     let requestParams: UTableFetchParams = {};
     let fetchSucceeded = false;
     let fetchedRows: Row[] | undefined;
@@ -326,16 +401,19 @@ export class UTableApi<Row = Record<string, unknown>> {
           this.grid?.setPagination({ total: extractedTotal });
         }
       }
-      this.pendingSyncedDataRef = rows;
-      this.setState({ data: rows });
+      this.patchState({ data: rows });
       // 在 setData 前清空选中，确保无论新数据是否包含旧主键都一致派发清空事件，且让 setData 内交集协调 O(1) 短路
       if (!fetchCfg.selection?.reserveSelection) {
         this.grid?.clearSelection?.();
         this.grid?.clearRadio?.();
       }
-      this.grid?.setData(rows);
-      this.syncSelectionFromGrid();
-      this.syncPaginationFromGrid();
+      if (this.callbacks?.setData) {
+        this.callbacks.setData(rows);
+      } else {
+        this.grid?.setData(rows);
+      }
+      this.notifySelectionChangedIfStandalone();
+      this.refreshPaginationSnapshot();
       this.loaded.value = true;
       fetchSucceeded = true;
       fetchedRows = rows;
@@ -349,7 +427,7 @@ export class UTableApi<Row = Record<string, unknown>> {
     } finally {
       if (seq === this.requestSeq) {
         this.loading.value = false;
-        this.syncLoadingToGrid(false);
+        this.updateGridLoading(false);
       }
     }
 
@@ -371,7 +449,7 @@ export class UTableApi<Row = Record<string, unknown>> {
   }
 
   /** 同步分页状态镜像 */
-  syncPaginationFromGrid(): void {
+  private refreshPaginationSnapshot(): void {
     if (!this.grid || !isFunction(this.grid.getPagination)) return;
     const next = this.grid.getPagination();
     const prev = this.pagination.value;
@@ -398,37 +476,39 @@ export class UTableApi<Row = Record<string, unknown>> {
   /** 动态更新分页配置或页码/条数/总数 */
   setPagination(patch: boolean | Partial<PaginationConfig>): void {
     if (patch === false || patch === true) {
-      this.setState({ pagination: patch });
+      this.patchState({ pagination: patch });
     } else {
       const prevPg = this.state.value.pagination;
       const mergedPg: PaginationConfig = {
         ...(isObject(prevPg) ? prevPg : {}),
         ...patch,
       };
-      this.setState({ pagination: mergedPg });
+      this.patchState({ pagination: mergedPg });
     }
     if (this.grid && isFunction(this.grid.setPagination)) {
       this.grid.setPagination(patch);
-      this.syncPaginationFromGrid();
+      this.refreshPaginationSnapshot();
     } else {
       this.pagination.value = buildInitialPaginationState(this.state.value.pagination);
     }
   }
 
-  /** 同步选中态镜像（由 UTable 在 checkbox-change / radio-change 时触发） */
-  syncSelectionFromGrid(): void {
-    if (!this.grid) return;
-    this.radioRowKey.value = this.grid.getRadioRowKey();
-    this.radioRow.value = this.grid.getRadioRow();
-    const state = this.grid.getSelectionState();
-    if (state.selectAllMode) {
-      const rows = this.grid.getSelectedRows();
-      this.selectedRows.value = rows;
-      this.selectedKeys.value = rows.map((row, idx) => this.grid!.getRowKey(row, idx));
-      return;
+  /** O(1) 按维度递增选区版本号，驱动惰性 computed 选区镜像按需重算 */
+  private notifySelectionChanged(change?: { keys?: boolean; rows?: boolean }): void {
+    const keys = change?.keys ?? true;
+    const rows = change?.rows ?? true;
+    if (keys) {
+      this.selectionKeyVersion.value += 1;
+    } else if (rows) {
+      this.selectionRowVersion.value += 1;
     }
-    this.selectedKeys.value = state.selectedKeys.slice();
-    this.selectedRows.value = this.grid.getSelectedRows();
+  }
+
+  /** 仅在脱离 UTable 宿主直接挂载 GridInstance 时兜底递增选区版本号；宿主模式下由 GridRenderer 去重通道统一驱动 */
+  private notifySelectionChangedIfStandalone(): void {
+    if (!this.callbacks) {
+      this.notifySelectionChanged();
+    }
   }
 
   /**
@@ -462,33 +542,62 @@ export class UTableApi<Row = Record<string, unknown>> {
     return raw ? raw.slice() : [];
   }
 
-  /** 整体替换表格数据 */
-  setData(rows: Row[]): void {
-    this.setState({ data: rows });
-    this.grid?.setData(rows);
-    this.syncSelectionFromGrid();
+  private getCurrentColumns(): VueColumnDef<Row>[] {
+    const fromHost = this.callbacks?.getColumns?.();
+    if (fromHost) return fromHost.slice();
+    const raw = this.state.value.columns;
+    return raw ? toValue(raw).slice() : [];
+  }
+
+  /** 整体替换或绑定表格数据源（支持数组、Ref、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑；替换数据时作废在途 reload 请求并复位加载态） */
+  setData(data: UTableDataInput<Row> | undefined): void {
+    if (data === undefined) {
+      this.patchState({ data: undefined });
+      this.callbacks?.setData?.(undefined);
+      return;
+    }
+    const nextData: NonNullable<UTableProps<Row>["data"]> =
+      isFunction(data) && data.length > 0
+        ? data(this.getData())
+        : (data as NonNullable<UTableProps<Row>["data"]>);
+    this.requestSeq += 1;
+    if (this.loading.value) {
+      this.loading.value = false;
+      this.updateGridLoading(false);
+    }
+    this.patchState({ data: nextData });
+    if (this.callbacks?.setData) {
+      this.callbacks.setData(nextData);
+    } else if (this.grid) {
+      this.grid.setData(toValue(nextData));
+    }
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 增量新增行 */
   insert(records: Row | Row[]): void {
     const list = isArray(records) ? records : [records];
     this.grid?.applyTransaction({ add: list });
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 删除指定行（按当前行主键） */
   remove(rowKeys: RowKey | RowKey[]): void {
     const keys = isArray(rowKeys) ? rowKeys : [rowKeys];
     this.grid?.applyTransaction({ remove: keys });
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 按行主键增量更新字段 */
   updateRow(rowKey: RowKey, patch: Partial<Row>, source?: RowChangeSource): void {
     this.grid?.updateRow(rowKey, patch, source);
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 应用增量事务变更 */
   applyTransaction(tx: { add?: Row[]; update?: Row[]; remove?: RowKey[] }): void {
     this.grid?.applyTransaction(tx);
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 获取 CRUD 差量记录集 */
@@ -505,6 +614,7 @@ export class UTableApi<Row = Record<string, unknown>> {
   /** 回滚指定行或整表未保存修改 */
   revertData(rowKeys?: RowKey[]): void {
     this.grid?.revertData(rowKeys);
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 主动刷新可见行视图 */
@@ -512,10 +622,19 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.grid?.refreshRows(rowKeys);
   }
 
-  /** 设置表格列定义（支持 Vue 列插槽配置） */
-  setTableColumns(columns: VueColumnDef<Row>[]): void {
-    this.setState({ columns });
-    this.callbacks?.setColumns(columns);
+  /** 设置或绑定表格列定义（支持数组、Ref、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑） */
+  setColumns(columns: UTableColumnsInput<Row> | undefined): void {
+    if (columns === undefined) {
+      this.patchState({ columns: undefined });
+      this.callbacks?.setColumns(undefined);
+      return;
+    }
+    const nextColumns: NonNullable<UTableProps<Row>["columns"]> =
+      isFunction(columns) && columns.length > 0
+        ? columns(this.getCurrentColumns())
+        : (columns as NonNullable<UTableProps<Row>["columns"]>);
+    this.patchState({ columns: nextColumns });
+    this.callbacks?.setColumns(nextColumns);
   }
 
   /** 获取当前列状态快照 */
@@ -528,14 +647,14 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.grid?.applyColumnState(state);
   }
 
-  /** 获取已勾选行主键列表 */
+  /** 获取已勾选行主键列表快照 */
   getSelectedRowKeys(): RowKey[] {
-    return this.selectedKeys.value;
+    return this.selectedKeys.value.slice();
   }
 
-  /** 获取已勾选行数据列表 */
+  /** 获取已勾选行数据列表快照 */
   getSelectedRows(): Row[] {
-    return this.grid?.getSelectedRows() ?? [];
+    return this.selectedRows.value.slice();
   }
 
   /** 获取多选状态快照 */
@@ -543,41 +662,53 @@ export class UTableApi<Row = Record<string, unknown>> {
     return this.grid?.getSelectionState() ?? null;
   }
 
-  /** 设置指定行勾选状态 */
-  setSelectedRowKeys(keys: RowKey[], checked = true): void {
-    if (!this.grid) return;
-    for (let i = 0; i < keys.length; i++) {
-      this.grid.toggleRowSelection(keys[i]!, checked);
+  /** 设置已勾选行主键集合（默认全量覆盖，传 `{ clearSelection: false }` 时保留已有选中并增量追加） */
+  setSelectedRowKeys(keys: readonly RowKey[], options?: { clearSelection?: boolean }): void {
+    // 兼容旧版 JS 调用 setSelectedRowKeys(keys, boolean)，防止静默覆盖导致选中相反的行
+    if (isBoolean(options)) {
+      console.warn(
+        "[UTable] setSelectedRowKeys(keys, boolean) 已废弃并已自动转发至 toggleRowsSelection(keys, checked)。" +
+          "请迁移为 toggleRowsSelection(keys, checked) 或 setSelectedRowKeys(keys, { clearSelection: false })。",
+      );
+      this.toggleRowsSelection(keys, options);
+      return;
     }
-    this.syncSelectionFromGrid();
+    this.grid?.setSelectedRowKeys(keys, options);
+    this.notifySelectionChangedIfStandalone();
+  }
+
+  /** 批量增量勾选、取消或取反指定行 */
+  toggleRowsSelection(keys: readonly RowKey[], checked?: boolean): void {
+    this.grid?.toggleRowsSelection(keys, checked);
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 清空全部勾选状态 */
-  clearSelectedRowKeys(): void {
+  clearSelection(): void {
     this.grid?.clearSelection();
-    this.syncSelectionFromGrid();
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 全选 / 取消全选 */
   toggleAllSelection(checked?: boolean): void {
     this.grid?.toggleAllSelection(checked);
-    this.syncSelectionFromGrid();
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 获取单选选中行主键 */
   getRadioRowKey(): RowKey | null {
-    return this.grid?.getRadioRowKey() ?? null;
+    return this.radioRowKey.value;
   }
 
   /** 获取单选选中行数据 */
   getRadioRow(): Row | null {
-    return this.grid?.getRadioRow() ?? null;
+    return this.radioRow.value;
   }
 
   /** 设置单选选中行 */
   setRadioRowKey(rowKey: RowKey | null): void {
     this.grid?.setRadioRowKey(rowKey);
-    this.syncSelectionFromGrid();
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 清空单选选中状态 */
@@ -588,16 +719,19 @@ export class UTableApi<Row = Record<string, unknown>> {
   /** 设置指定列筛选条件 */
   setFilter(colId: string, value: ColumnFilterValue | null): void {
     this.grid?.setFilter(colId, value);
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 整体替换全部列筛选条件 */
   setFilters(filters: ColumnFilterMap): void {
     this.grid?.setFilters(filters);
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 清除列筛选条件 */
   clearFilters(colId?: string): void {
     this.grid?.clearFilters(colId);
+    this.notifySelectionChangedIfStandalone();
   }
 
   /** 读取当前激活筛选条件快照 */
@@ -619,21 +753,9 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.grid?.clearValidation(rowKeys);
   }
 
-  /** 动态开关校验失败后自动弹出首个错误提示气泡 */
-  setShowErrorTooltip(show: boolean): void {
-    this.setState({ showErrorTooltip: show });
-    this.grid?.setShowErrorTooltip(show);
-  }
-
   /** 读取当前校验错误映射 */
   getValidationErrors(): ValidationErrorMap {
     return this.grid?.getValidationErrors() ?? new Map<RowKey, Record<string, string>>();
-  }
-
-  /** 切换浅色 / 暗黑主题 */
-  setTheme(theme: GridTheme): void {
-    this.setState({ theme });
-    this.grid?.setTheme(theme);
   }
 
   /** 获取当前主题 */
@@ -644,12 +766,16 @@ export class UTableApi<Row = Record<string, unknown>> {
 
   /** 撤销最近修改 */
   undo(): boolean {
-    return this.grid?.undo() ?? false;
+    const ok = this.grid?.undo() ?? false;
+    if (ok) this.notifySelectionChangedIfStandalone();
+    return ok;
   }
 
   /** 重做最近被撤销修改 */
   redo(): boolean {
-    return this.grid?.redo() ?? false;
+    const ok = this.grid?.redo() ?? false;
+    if (ok) this.notifySelectionChangedIfStandalone();
+    return ok;
   }
 
   /** 打开查找面板 */
@@ -710,122 +836,6 @@ export class UTableApi<Row = Record<string, unknown>> {
   /** 获取当前生效的排序条件 */
   getSorts(): SortItem[] {
     return this.grid?.getSorts() ?? [];
-  }
-
-  /** 动态更新容器高度模式 */
-  setHeight(height: number | "auto" | undefined): void {
-    if (this.callbacks) {
-      this.setProps({ height });
-      return;
-    }
-    this.setState({ height });
-    this.grid?.setHeight(height);
-  }
-
-  /** 动态更新整页粘性表头配置 */
-  setStickyHeader(stickyHeader?: boolean | StickyHeaderConfig): void {
-    if (this.callbacks) {
-      this.setProps({ stickyHeader });
-      return;
-    }
-    this.setState({ stickyHeader });
-    this.grid?.setStickyHeader(stickyHeader);
-  }
-
-  /** 动态显示或隐藏表头 */
-  setShowHeader(show: boolean): void {
-    this.setState({ showHeader: show });
-    this.grid?.setShowHeader(show);
-  }
-
-  /** 动态更新表格级表头可编辑图标开关（true/"文案"/false/undefined） */
-  setEditIcon(editIcon: boolean | string | undefined): void {
-    this.setState({ editIcon });
-    this.grid?.setEditIcon(editIcon);
-  }
-
-  /** 动态批量更新表格级全局列默认配置（align / resizable / sortable / minWidth / filter / editIcon） */
-  setColumnDefaults(defaults: Partial<ColumnDefaults<Row>>): void {
-    this.setState(defaults as Partial<UTableProps<Row>>);
-    this.grid?.setColumnDefaults(defaults);
-  }
-
-  /** 动态切换数据单元格溢出与多行省略模式 */
-  setShowOverflow(mode: OverflowMode | undefined): void {
-    this.setState({ showOverflow: mode });
-    this.grid?.setShowOverflow(mode);
-  }
-
-  /** 动态切换表头溢出与多行省略模式 */
-  setShowHeaderOverflow(mode: OverflowMode | undefined): void {
-    this.setState({ showHeaderOverflow: mode });
-    this.grid?.setShowHeaderOverflow(mode);
-  }
-
-  /** 动态开关斑马纹 */
-  setStripe(enabled: boolean): void {
-    this.setState({ stripe: enabled });
-    this.grid?.setStripe(enabled);
-  }
-
-  /** 动态切换边框展示模式 */
-  setBorder(border: GridBorderMode): void {
-    this.setState({ border });
-    this.grid?.setBorder(border);
-  }
-
-  /** 动态更新国际化文案 */
-  setLocale(locale: Partial<GridLocale>): void {
-    this.setState((prev) => ({ locale: { ...prev.locale, ...locale } }));
-    this.grid?.setLocale(locale);
-  }
-
-  /** 动态开关十字交叉高亮 */
-  setHighlightCrosshair(enabled: boolean): void {
-    this.setState({ highlightCrosshair: enabled });
-    this.grid?.setHighlightCrosshair(enabled);
-  }
-
-  /** 动态切换横向滚动条位置 */
-  setScrollbarXPosition(pos: "bottom" | "top"): void {
-    this.setState({ scrollbarXPosition: pos });
-    this.grid?.setScrollbarXPosition(pos);
-  }
-
-  /** 动态切换是否默认常驻显示滚动条 */
-  setAlwaysShowScrollbar(always: boolean): void {
-    this.setState({ alwaysShowScrollbar: always });
-    this.grid?.setAlwaysShowScrollbar(always);
-  }
-
-  /** 动态设置多级分组聚合配置 */
-  setGrouping(config: GroupConfig<Row> | null): void {
-    this.setState({ grouping: config ?? undefined });
-    this.grid?.setGrouping(config);
-  }
-
-  /** 动态更新置顶行 */
-  setPinnedTopRows(rows: Row[]): void {
-    this.setState({ pinnedTopRows: rows });
-    this.grid?.setPinnedTopRows(rows);
-  }
-
-  /** 动态更新置底行 */
-  setPinnedBottomRows(rows: Row[]): void {
-    this.setState({ pinnedBottomRows: rows });
-    this.grid?.setPinnedBottomRows(rows);
-  }
-
-  /** 动态切换布局密度预设 */
-  setDensity(density: GridDensity): void {
-    this.setState({ density });
-    this.grid?.setDensity(density);
-  }
-
-  /** 动态更新可配置化 CSS 变量 Token */
-  setThemeTokens(tokens: GridThemeTokens | null): void {
-    this.setState({ themeTokens: tokens ?? undefined });
-    this.grid?.setThemeTokens(tokens);
   }
 }
 

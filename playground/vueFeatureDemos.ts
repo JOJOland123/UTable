@@ -77,15 +77,15 @@ const VueCheckboxSelectionScene = defineComponent({
       h("div", { class: "vue-scene-stack" }, [
         h("div", { class: "gal-toolbar" }, [
           vBtn(
-            `一键全选 / 反选（当前已选 ${tableApi.selectedKeys.value.length} 行）`,
+            `一键全选 / 反选（当前已选 ${tableApi.selectedCount.value} 行）`,
             () => {
               tableApi.toggleAllSelection();
-              emit("log", `已勾选 ${tableApi.selectedKeys.value.length} 行`);
+              emit("log", `已勾选 ${tableApi.selectedCount.value} 行`);
             },
             { primary: true },
           ),
           vBtn("清空当前勾选", () => {
-            tableApi.clearSelectedRowKeys();
+            tableApi.clearSelection();
             emit("log", "已清空勾选");
           }),
           vBtn(`切至第 ${page.value === 1 ? 2 : 1} 页（验证跨页保留）`, () => {
@@ -93,7 +93,7 @@ const VueCheckboxSelectionScene = defineComponent({
             const nextRows = page.value === 1 ? allRows.slice(0, 20) : allRows.slice(20, 40);
             rows.value = nextRows;
             tableApi.setData(nextRows);
-            emit("log", `切换至第 ${page.value} 页，记住主键数=${tableApi.selectedKeys.value.length}`);
+            emit("log", `切换至第 ${page.value} 页，记住主键数=${tableApi.selectedCount.value}`);
           }),
         ]),
         h("div", { class: "vue-table-host" }, [h(Table, { theme: props.theme })]),
@@ -201,7 +201,7 @@ const VueSeqColumnScene = defineComponent({
             () => {
               seqStart.value = seqStart.value === 1 ? 21 : seqStart.value === 21 ? 101 : 1;
               const pageIdx = seqStart.value === 1 ? 0 : seqStart.value === 21 ? 1 : 2;
-              tableApi.setTableColumns(makeCols(seqStart.value));
+              tableApi.setColumns(makeCols(seqStart.value));
               tableApi.setData(allRows.slice(pageIdx * 20, pageIdx * 20 + 20));
               emit("log", `seqStartIndex 已更新为 ${seqStart.value}`);
             },
@@ -288,7 +288,7 @@ const VueHeadersFixedScene = defineComponent({
             tableApi.getGrid()?.applyColumnState(savedSnapshot);
             emit("log", "已恢复列快照");
           }),
-          vBtn("重置默认列", () => tableApi.setTableColumns(buildCols())),
+          vBtn("重置默认列", () => tableApi.setColumns(buildCols())),
         ]),
         h("div", { class: "vue-table-host" }, [h(Table, { theme: props.theme })]),
       ]);
@@ -1023,7 +1023,7 @@ const VueRangeClipboardScene = defineComponent({
           }),
           vBtn(`横滚条位置：${scrollbarPos.value}`, () => {
             scrollbarPos.value = scrollbarPos.value === "bottom" ? "top" : "bottom";
-            tableApi.setScrollbarXPosition(scrollbarPos.value);
+            tableApi.setProps({ scrollbarXPosition: scrollbarPos.value });
           }),
         ]),
         h("div", { class: "vue-table-host" }, [h(Table, { theme: props.theme })]),
@@ -1231,7 +1231,7 @@ const VueHideHeaderScene = defineComponent({
             showHeader.value ? "隐藏表头 (当前显示)" : "显示表头 (当前隐藏)",
             () => {
               showHeader.value = !showHeader.value;
-              tableApi.setShowHeader(showHeader.value);
+              tableApi.setProps({ showHeader: showHeader.value });
               emit("log", `showHeader 已切换为：${showHeader.value}`);
             },
             { primary: true },
@@ -1280,16 +1280,16 @@ const VueThemeTokensScene = defineComponent({
             `密度：${density.value}`,
             () => {
               density.value = density.value === "default" ? "compact" : density.value === "compact" ? "comfortable" : "default";
-              tableApi.setDensity(density.value);
+              tableApi.setProps({ density: density.value });
             },
             { primary: true },
           ),
-          vBtn("翡翠绿主题", () => tableApi.setThemeTokens({ primaryColor: "#059669", radius: 10 })),
-          vBtn("商务紫主题", () => tableApi.setThemeTokens({ primaryColor: "#7c3aed", radius: 8 })),
-          vBtn("重置默认配色", () => tableApi.setThemeTokens(null)),
+          vBtn("翡翠绿主题", () => tableApi.setProps({ themeTokens: { primaryColor: "#059669", radius: 10 } })),
+          vBtn("商务紫主题", () => tableApi.setProps({ themeTokens: { primaryColor: "#7c3aed", radius: 8 } })),
+          vBtn("重置默认配色", () => tableApi.setProps({ themeTokens: undefined })),
           vBtn(isEn.value ? "切回简体中文" : "切换 English 文案", () => {
             isEn.value = !isEn.value;
-            tableApi.setLocale(isEn.value ? EN_US_LOCALE : ZH_CN_LOCALE);
+            tableApi.setProps({ locale: isEn.value ? EN_US_LOCALE : ZH_CN_LOCALE });
           }),
         ]),
         h("div", { class: "vue-table-host" }, [h(Table, { theme: props.theme })]),
@@ -1405,7 +1405,7 @@ const VueDensityBorderScene = defineComponent({
                   : density.value === "compact"
                     ? "comfortable"
                     : "default";
-              tableApi.setDensity(density.value);
+              tableApi.setProps({ density: density.value });
               emit("log", `密度已切换为：${density.value}`);
             },
             { primary: true },
@@ -1414,14 +1414,14 @@ const VueDensityBorderScene = defineComponent({
             const nextOrder = ["full", "inner", "outer", "none"] as const;
             const next = nextOrder[(nextOrder.indexOf(border.value) + 1) % nextOrder.length]!;
             border.value = next;
-            tableApi.setBorder(next);
+            tableApi.setProps({ border: next });
             emit("log", `边框模式已切换为：${next}`);
           }),
           vBtn(
             stripe.value ? "关闭斑马纹" : "开启斑马纹",
             () => {
               stripe.value = !stripe.value;
-              tableApi.setStripe(stripe.value);
+              tableApi.setProps({ stripe: stripe.value });
               emit("log", `斑马纹已${stripe.value ? "开启" : "关闭"}`);
             },
             { active: stripe.value },
@@ -1430,7 +1430,7 @@ const VueDensityBorderScene = defineComponent({
             crosshair.value ? "关闭十字高亮" : "开启十字高亮",
             () => {
               crosshair.value = !crosshair.value;
-              tableApi.setHighlightCrosshair(crosshair.value);
+              tableApi.setProps({ highlightCrosshair: crosshair.value });
               emit("log", `十字准星高亮已${crosshair.value ? "开启" : "关闭"}`);
             },
             { active: crosshair.value },
@@ -1550,7 +1550,7 @@ const VuePaginationScene = defineComponent({
           }
         : undefined;
 
-      const selectedCount = tableRef.value?.tableApi.selectedKeys.value.length ?? 0;
+      const selectedCount = tableRef.value?.tableApi.selectedCount.value ?? 0;
 
       return h("div", { class: "vue-scene-stack" }, [
         h("div", { class: "gal-toolbar" }, [
@@ -1867,9 +1867,9 @@ flashChanges: { enabled: true }`,
     category: "vue-interaction",
     badge: "隐藏表头",
     title: "无表头模式与动态显隐 (showHeader)",
-    description: "通过 `showHeader: false` 隐藏表头并自动扣减高度，支持调用 `tableApi.setShowHeader()` 实时切换。",
+    description: "通过 `showHeader: false` 隐藏表头并自动扣减高度，支持调用 `tableApi.setProps({ showHeader })` 实时切换。",
     tips: ["适合纯列表、卡片清单等无需列头的展示场景"],
-    code: `tableApi.setShowHeader(true)`,
+    code: `tableApi.setProps({ showHeader: true })`,
     component: VueHideHeaderScene,
   },
   {
@@ -1879,7 +1879,7 @@ flashChanges: { enabled: true }`,
     title: "主题配色 Token · 密度与中英国际化",
     description: "支持运行时动态切换三档布局密度、CSS 变量配色方案与中英文语言包。",
     tips: ["切到英文后点列头筛选图标可看到全套英文弹窗文案"],
-    code: `tableApi.setThemeTokens({ primaryColor: "#059669", radius: 10 })`,
+    code: `tableApi.setProps({ themeTokens: { primaryColor: "#059669", radius: 10 } })`,
     component: VueThemeTokensScene,
   },
   {
@@ -1889,9 +1889,7 @@ flashChanges: { enabled: true }`,
     title: "密度 · 边框 · 斑马纹 · 十字高亮与调高",
     description: "一键切换 compact / default / comfortable 三档密度与 4 种边框模式，配合斑马纹、十字高亮与拖拽行高。",
     tips: ["hover 单元格即可查看十字行/列交叉高亮，拖动行底边可手动调整行高"],
-    code: `tableApi.setDensity("compact");
-tableApi.setBorder("inner");
-tableApi.setHighlightCrosshair(true);`,
+    code: `tableApi.setProps({ density: "compact", border: "inner", highlightCrosshair: true });`,
     component: VueDensityBorderScene,
   },
   {

@@ -1,6 +1,7 @@
 import type {
   Component,
   DefineSetupFnComponent,
+  MaybeRef,
   MaybeRefOrGetter,
   SlotsType,
   VNodeChild,
@@ -248,10 +249,27 @@ export interface UTableExposed<Row = Record<string, unknown>> {
   getGrid: () => GridInstance<Row> | null;
 }
 
+/** `setProps` 接收的配置补丁（数据源与列定义请使用 `setData` / `setColumns`） */
+export type UTablePropsPatch<Row = Record<string, unknown>> = Partial<
+  Omit<UTableProps<Row>, "data" | "columns">
+>;
+
+/** `setData` 入参（支持数组、Ref、无参响应式 getter 或基于上次数据的函数式更新） */
+export type UTableDataInput<Row = Record<string, unknown>> =
+  | MaybeRef<Row[]>
+  | ((prev: Row[]) => Row[]);
+
+/** `setColumns` 入参（支持数组、Ref、无参响应式 getter 或基于上次列定义的函数式更新） */
+export type UTableColumnsInput<Row = Record<string, unknown>> =
+  | MaybeRef<VueColumnDef<Row>[]>
+  | ((prev: VueColumnDef<Row>[]) => VueColumnDef<Row>[]);
+
 /** `useTable` 回调桥接内部接口 */
 export interface UTableApiCallbacks<Row = Record<string, unknown>> {
-  applyProps: (patch: Partial<UTableProps<Row>>) => void;
-  setColumns: (cols: VueColumnDef<Row>[]) => void;
+  updateProps: (patch: UTablePropsPatch<Row>) => void;
+  setColumns: (cols: UTableProps<Row>["columns"]) => void;
+  getColumns?: () => VueColumnDef<Row>[] | undefined;
+  setData?: (data: UTableProps<Row>["data"]) => void;
   getFetchOptions?: () => Pick<
     UTableProps<Row>,
     | "api"
@@ -264,7 +282,7 @@ export interface UTableApiCallbacks<Row = Record<string, unknown>> {
     | "remoteSort"
     | "remoteFilter"
   >;
-  syncLoading?: (internalLoading: boolean) => void;
+  setLoading?: (internalLoading: boolean) => void;
   onFetchEnd?: (payload: UTableFetchEndPayload<Row>) => void;
 }
 

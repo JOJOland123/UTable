@@ -212,7 +212,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | :------------------------- | :----------------------------- | :-------- | :-------------------- |
 | `checkable`              | `(row, rowIndex) => boolean` | 全部可选  | 判断某行能否勾选/单选 |
 | `selectOnRowClick`       | `boolean`                    | `false` | 点击整行时切换勾选    |
-| `reserveSelection`       | `boolean`                    | `false` | 跨页/刷新时保留已消失主键的勾选态，表头三态仅按当前页统计 |
+| `reserveSelection`       | `boolean`                    | `false` | 跨页/刷新时保留已消失主键的勾选态，表头三态仅按当前页统计。为 `false` 时：`setData()` 仅保留新数据中仍存活的键（并在后续 `setData`/`reload` 清理已禁用单选行），`reload()` 请求成功后会先清空多选与单选；筛选口径上，常规模式（非全选态）`selectedRows` 返回与 `selectedKeys` 对应的全量源/树行，全选模式（`selectAllMode`）按当前筛选可见视图统计 |
 | `defaultSelectedRowKeys` | `RowKey[]`                   | —        | 默认多选的行主键      |
 | `defaultRadioRowKey`     | `RowKey \| null`              | —        | 默认单选的行主键      |
 
@@ -537,21 +537,38 @@ createGrid(el, { columns, data, rowKey: "id" });
 | :--- | :--- |
 | `loading` | `Ref<boolean>`，加载状态 |
 | `pagination` | `ShallowRef<PaginationState>`，当前分页状态镜像，自动同步 |
-| `selectedKeys` | `ShallowRef<RowKey[]>`，多选勾选主键镜像，选中变化时自动同步 |
-| `selectedRows` | `ShallowRef<Row[]>`，多选勾选行数据镜像，选中变化时自动同步 |
-| `radioRowKey` | `Ref<RowKey \| null>`，单选选中主键镜像，自动同步 |
-| `radioRow` | `ShallowRef<Row \| null>`，单选选中行数据镜像，自动同步 |
-| `reload(params?, opts?)` | 配置了 `api` 时重新请求（仅在开启 `remoteSort` / `remoteFilter` 且存在激活条件时附带 `sorts` / `filters`），请求成功后默认在更新数据前清空多选与单选选中态（开启 `selection.reserveSelection: true` 时保留勾选）；未配置 `api` 时仅刷新可见行 |
-| `setProps(props)` | 增量更新配置并同步到表格 |
-| `setState(patch)` | 更新控制器内部状态 `state`，不主动向底层表格下发配置（仅 `data`、`columns` 等部分配置在未传模板 prop 时会通过响应式监听同步；需要主动同步配置请使用 `setProps`） |
+| `selectedCount` | `ComputedRef<number>`，当前已勾选行数量镜像 |
+| `selectedKeys` | `ComputedRef<readonly RowKey[]>`，多选勾选主键只读镜像（运行期 `Object.freeze` 冻结防原地修改） |
+| `selectedRows` | `ComputedRef<readonly Row[]>`，多选勾选行数据只读镜像（运行期 `Object.freeze` 冻结防原地修改）。筛选下常规模式（非全选态）返回与 `selectedKeys` 对应的全量源/树行，全选模式（`selectAllMode`）按当前筛选可见视图统计 |
+| `radioRowKey` | `ComputedRef<RowKey \| null>`，单选选中主键镜像 |
+| `radioRow` | `ComputedRef<Row \| null>`，单选选中行数据镜像（仅匹配当前已渲染/可见视图行；分页翻页、树折叠、分组折叠或筛选隐藏时返回 `null`，同时保留 `radioRowKey`） |
+| `reload(params?, opts?)` | 配置了 `api` 时重新请求（仅在开启 `remoteSort` / `remoteFilter` 且存在激活条件时附带 `sorts` / `filters`），请求成功后默认在更新数据前清空多选与单选选中态（开启 `selection.reserveSelection: true` 时保留勾选）；未配置 `api` 时仅刷新可见行。调用 `setData(data)` 会作废在途 `reload()` 并复位其加载态 |
+| `setProps(propsOrFn)` | 增量更新配置并同步到表格，支持局部对象补丁或函数式更新 `(prev) => patch`（不含 `data` / `columns`，数据源与列定义请分别使用 `setData` / `setColumns`；统一替代 `setState` 及各类外观/开关单属性 setter，与模板 prop 统一遵循「最后一次写入生效」） |
 | `insert(records)` | 增量新增一条或多条行数据 |
 | `remove(rowKeys)` | 按主键增量删除行数据 |
-| `setTableColumns(columns)` | 更新列定义（支持 Vue 插槽配置） |
-| `getSelectedRowKeys()` | 读取当前勾选主键数组 |
-| `setSelectedRowKeys(keys, checked?)` | 批量设置勾选主键 |
-| `clearSelectedRowKeys()` | 清空全部多选勾选态 |
+| `setData(data)` | 整体替换或绑定表格数据源（支持数组、`Ref`、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑；推荐优先级 `api` > `props` > `setData` > `useTable({ data })`，详见 [数据源使用方式与优先级](./vue-use-table.md#数据源使用方式与优先级)；替换数据时作废在途 `reload()` 并复位其加载态；行级增删改请直接使用 `updateRow` / `insert` / `remove` / `applyTransaction`） |
+| `setColumns(columns)` | 更新或绑定列定义（支持 Vue 插槽配置、数组、`Ref`、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑；推荐优先级 `props` > `setColumns` > `useTable({ columns })`，详见 [数据源使用方式与优先级](./vue-use-table.md#数据源使用方式与优先级)） |
+| `getSelectedRowKeys()` | 返回当前勾选主键浅拷贝数组（可变副本，不会污染 `selectedKeys` 缓存） |
+| `getSelectedRows()` | 返回当前勾选行数据浅拷贝数组（可变副本，不会污染 `selectedRows` 缓存；筛选口径同 `selectedRows`） |
+| `setSelectedRowKeys(keys, options?)` | 设置已勾选行主键集合（默认 `clearSelection: true` 全量覆盖；传 `{ clearSelection: false }` 增量追加） |
+| `toggleRowsSelection(keys, checked?)` | 批量增量勾选、取消或逐行取反指定行 |
+| `clearSelection()` | 清空全部多选勾选态 |
 | `clearRadio()` | 清空单选选中态 |
 | `getGrid()` | 获取底层原生 `GridInstance` 实例 |
+
+**`UTableApi` 破坏性变更迁移对照表**：
+
+| 旧用法 | 新用法 / 说明 |
+| :--- | :--- |
+| `getTableInstance()` | `getGrid()` |
+| `clearSelectedRowKeys()` | `clearSelection()` |
+| `setSelectedRowKeys(keys, checked)` | `setSelectedRowKeys(keys, { clearSelection? })`（覆盖/增量）或 `toggleRowsSelection(keys, checked)`（批量勾/取消/取反） |
+| `setState(patchOrFn)` | 统一收拢为 `setProps(patchOrFn)`（支持对象补丁与函数式更新 `(prev) => patch`，且所有配置均会同步下发至底层表格） |
+| `setTableColumns(columns)` | 更名为 `setColumns(columns)`（支持数组、`Ref`、无参响应式 getter、函数式更新 `(prev) => next` 及 `undefined` 解绑） |
+| `setProps({ data, columns })` | `setProps` 不再接收 `data` / `columns`，请分别调用 `setData(data)` / `setColumns(columns)` |
+| `setTheme` / `setDensity` / `setThemeTokens` / `setHeight` / `setStickyHeader` / `setShowHeader` / `setEditIcon` / `setColumnDefaults` / `setShowOverflow` / `setShowHeaderOverflow` / `setStripe` / `setBorder` / `setLocale` / `setHighlightCrosshair` / `setScrollbarXPosition` / `setAlwaysShowScrollbar` / `setGrouping` / `setPinnedTopRows` / `setPinnedBottomRows` / `setShowErrorTooltip` | 统一收拢为 `setProps({ ... })`（原生 `GridInstance` 仍保留对应方法） |
+| `syncPaginationFromGrid()` / `syncSelectionFromGrid()` / `mount()` / `unmount()` / `consumeSyncedDataRef()` | 内部桥接已私有化，业务代码无需调用 |
+| 可变 `selectedKeys.value` / `selectedRows.value` | 类型收紧为 `readonly RowKey[]` / `readonly Row[]` 且运行期 `Object.freeze` 冻结；如需修改副本请调用 `getSelectedRowKeys()` / `getSelectedRows()` |
 
 ### 7.2 数据与事务
 
@@ -582,12 +599,16 @@ createGrid(el, { columns, data, rowKey: "id" });
 | :--- | :--- |
 | `isRowSelected(rowKey)` | 判断指定行是否已勾选 |
 | `toggleRowSelection(rowKey, checked?)` | 切换指定行勾选状态 |
+| `toggleRowsSelection(rowKeys, checked?)` | 批量增量勾选、取消或逐行取反指定行 |
+| `setSelectedRowKeys(rowKeys, options?)` | 设置已勾选行主键集合（默认 `clearSelection: true` 全量覆盖；传 `{ clearSelection: false }` 增量追加） |
 | `toggleAllSelection(checked?)` | 一键全选或取消全选 |
 | `clearSelection()` | 清空全部勾选状态 |
 | `getSelectionState()` | 获取选择状态快照 |
-| `getSelectedRows()` | 读取已选行数据数组 |
+| `getSelectedCount()` | O(1) 读取当前已勾选行数（零对象与零数组分配） |
+| `getSelectedRowKeys()` | 读取已选行主键数组（非全选态 O(K)，全选态单次遍历） |
+| `getSelectedRows()` | 读取已选行数据数组（筛选下常规模式返回与 `selectedKeys` 对应的全量源/树行，全选模式按当前筛选可见视图统计） |
 | `getRadioRowKey()` | 读取当前单选行主键 |
-| `getRadioRow()` | 读取当前单选行数据对象 |
+| `getRadioRow()` | 读取当前单选行数据对象（仅匹配当前已渲染/可见视图行；分页翻页、树折叠、分组折叠或筛选隐藏时返回 `null`，同时保留 `radioRowKey`） |
 | `setRadioRowKey(rowKey)` | 设置当前单选选中行 |
 | `getSelectedRange()` | 获取当前框选区域范围 |
 | `setSelectedRange(range)` | 设置当前框选区域范围 |

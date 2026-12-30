@@ -15,6 +15,7 @@ import {
   type LayoutColumn,
   type PaginationConfig,
   type RowKey,
+  type SelectionState,
 } from "../core";
 import { buildGridBodyPipeline } from "./GridBodyPipeline";
 import type { GridContext } from "./GridContext";
@@ -39,6 +40,7 @@ export interface GridDataCoordinatorDeps<Row> {
   reconcileRangeAfterRowsChange: () => void;
   closeFocusExpand: () => void;
   clearHeaderMinHeightLock: () => void;
+  onDataReplaced: () => void;
   anchorScrollAfterRebuild: (
     beforeIdx: number | undefined,
     runRebuild: () => void,
@@ -59,26 +61,42 @@ export interface GridDataCoordinatorDeps<Row> {
 export class GridDataCoordinator<Row> {
   private readonly ctx: GridContext<Row>;
   private readonly deps: GridDataCoordinatorDeps<Row>;
+  private lastSelectableEmpty = true;
+  private lastHeaderState: SelectionState["headerState"] = "none";
+  private lastSelectedCount = 0;
 
   constructor(ctx: GridContext<Row>, deps: GridDataCoordinatorDeps<Row>) {
     this.ctx = ctx;
     this.deps = deps;
   }
 
+  private bumpSelectionVersion(): void {
+    this.ctx.selectionVersion += 1;
+    this.lastSelectableEmpty = this.ctx.selectionModel.getSelectableCount() === 0;
+    this.lastHeaderState = this.ctx.selectionModel.getHeaderState();
+    this.lastSelectedCount = this.ctx.selectionModel.getSelectedCount();
+  }
+
   /** 派发行变更事件并在配置了 selection.checkable 时 O(1) 增量同步单行禁用态 */
   readonly notifyRowChange = (payload: Parameters<GridEventMap<Row>["row-change"]>[0]): void => {
     const { ctx } = this;
     let selectionChanged = false;
+    let radioChanged = false;
     if (ctx.options.selection?.checkable) {
+      const prevRadioKey = ctx.selectionModel.getRadioKey();
       const synced = ctx.selectionModel.syncRowCheckable(payload.rowKey, payload.row);
       if (synced.changed) {
-        ctx.selectionVersion += 1;
+        this.bumpSelectionVersion();
       }
       selectionChanged = synced.selectionChanged;
+      radioChanged = ctx.selectionModel.getRadioKey() !== prevRadioKey;
     }
     ctx.emit("row-change", payload);
     if (selectionChanged) {
       this.emitCheckboxChange();
+    }
+    if (radioChanged) {
+      this.emitRadioChange();
     }
   };
 
@@ -150,7 +168,17 @@ export class GridDataCoordinator<Row> {
     ctx.forceRender = true;
   }
 
-  applySortAndRebuild(preserveDefaultHeight = false, prevDataRows?: readonly Row[]): void {
+  /** 当前是否存在生效的本地筛选或插件筛选变换 */
+  isFilterActive(): boolean {
+    const useFilter = this.ctx.filterModel.hasActiveFilters() && !this.ctx.remoteFilterEnabled;
+    return useFilter || this.deps.pluginRuntime.hasStageTransforms("filter");
+  }
+
+  applySortAndRebuild(
+    preserveDefaultHeight = false,
+    prevDataRows?: readonly Row[],
+    syncOpts?: { pruneDisabledRadio?: boolean },
+  ): { selectionChanged: boolean; radioChanged: boolean } {
     const { ctx, deps } = this;
     deps.dataStore.rebuildSourceIndexMap();
     const sortComparator = ctx.remoteSortEnabled
@@ -159,6 +187,11 @@ export class GridDataCoordinator<Row> {
     const hasFilterTransforms = deps.pluginRuntime.hasStageTransforms("filter");
     const hasSortTransforms = deps.pluginRuntime.hasStageTransforms("sort");
     const useFilter = ctx.filterModel.hasActiveFilters() && !ctx.remoteFilterEnabled;
+    const isFiltered = useFilter || hasFilterTransforms;
+    const effectiveSyncOpts = syncOpts
+      ? { ...syncOpts, isFiltered }
+      : { isFiltered };
+    let syncResult = { selectionChanged: false, radioChanged: false };
 
     if (ctx.treeModel.isActive()) {
       let treeInput = useFilter
@@ -180,7 +213,7 @@ export class GridDataCoordinator<Row> {
       if (prevDataRows !== undefined) {
         ctx.selectionModel.reconcileOnDataReplace(prevDataRows, rebuilt.allNodes, ctx.getRowKey);
       }
-      ctx.selectionModel.syncRows(rebuilt.allNodes, ctx.getRowKey);
+      syncResult = ctx.selectionModel.syncRows(rebuilt.allNodes, ctx.getRowKey, effectiveSyncOpts);
     } else {
       let baseRows = useFilter
         ? ctx.filterModel.filterRows(ctx.sourceRows, (id) => ctx.columnModel.getColumn(id))
@@ -196,12 +229,28 @@ export class GridDataCoordinator<Row> {
       if (prevDataRows !== undefined) {
         ctx.selectionModel.reconcileOnDataReplace(prevDataRows, ctx.sourceRows, ctx.getRowKey);
       }
-      ctx.selectionModel.syncRows(ctx.displayRows, ctx.getRowKey);
+      syncResult = ctx.selectionModel.syncRows(ctx.displayRows, ctx.getRowKey, effectiveSyncOpts);
     }
 
     this.syncPaginationSlice();
     this.rebuildBodyEntries(preserveDefaultHeight);
-    ctx.selectionVersion += 1;
+    const nextSelectableEmpty = ctx.selectionModel.getSelectableCount() === 0;
+    const nextHeaderState = ctx.selectionModel.getHeaderState();
+    const nextSelectedCount = ctx.selectionModel.getSelectedCount();
+    const headerStateChanged =
+      nextSelectableEmpty !== this.lastSelectableEmpty ||
+      nextHeaderState !== this.lastHeaderState ||
+      nextSelectedCount !== this.lastSelectedCount;
+    if (
+      syncResult.selectionChanged ||
+      syncResult.radioChanged ||
+      prevDataRows !== undefined ||
+      headerStateChanged ||
+      (ctx.selectionModel.isSelectAllMode() && (isFiltered || ctx.sorts.length > 0))
+    ) {
+      this.bumpSelectionVersion();
+    }
+    return syncResult;
   }
 
   getDistinctFilterOptions(col: LayoutColumn<Row>): ColumnFilterOption[] {
@@ -273,6 +322,7 @@ export class GridDataCoordinator<Row> {
   setData(nextRows: Row[]): void {
     const { ctx, deps } = this;
     if (ctx.destroyed) return;
+    deps.onDataReplaced();
     const prevRowsForSelection = ctx.treeModel.isActive() ? ctx.lastTreeAllNodes : ctx.sourceRows;
     deps.closeFocusExpand();
 
@@ -318,7 +368,7 @@ export class GridDataCoordinator<Row> {
         ctx.expandedRowKeys.add(ctx.options.expandable.defaultExpandedRowKeys[i]!);
       }
     }
-    this.applySortAndRebuild(false, prevRowsForSelection);
+    this.applySortAndRebuild(false, prevRowsForSelection, { pruneDisabledRadio: true });
     this.initDefaultExpandedRows();
     if (ctx.expandedRowKeys.size > 0) {
       this.rebuildBodyEntries(false);
@@ -403,6 +453,34 @@ export class GridDataCoordinator<Row> {
       .map((s) => (s.id === colId ? { ...s, visible: false } : s));
     this.applyColumnState(next);
   };
+
+  /**
+   * 批量原子迁移详情展开行主键集合，安全支持主键互换与链式改键且防止复用旧键继承展开态
+   * @param pairs 主键变更映射列表
+   * @returns 展开主键集合是否发生变更
+   */
+  rekeyExpandedRows(pairs: ReadonlyArray<{ prevKey: RowKey; nextKey: RowKey }>): boolean {
+    const { expandedRowKeys } = this.ctx;
+    if (expandedRowKeys.size === 0 || pairs.length === 0) return false;
+    const nextExpanded: RowKey[] = [];
+    for (let i = 0; i < pairs.length; i++) {
+      const { prevKey, nextKey } = pairs[i]!;
+      if (prevKey !== nextKey && expandedRowKeys.has(prevKey)) {
+        nextExpanded.push(nextKey);
+      }
+    }
+    if (nextExpanded.length === 0) return false;
+    for (let i = 0; i < pairs.length; i++) {
+      const { prevKey, nextKey } = pairs[i]!;
+      if (prevKey !== nextKey) {
+        expandedRowKeys.delete(prevKey);
+      }
+    }
+    for (let i = 0; i < nextExpanded.length; i++) {
+      expandedRowKeys.add(nextExpanded[i]!);
+    }
+    return true;
+  }
 
   toggleRowExpand(rowKey: RowKey, expanded?: boolean): void {
     const { ctx, deps } = this;
@@ -564,6 +642,7 @@ export class GridDataCoordinator<Row> {
   toggleRowSelection(rowKey: RowKey, checked?: boolean): void {
     const { ctx, deps } = this;
     if (ctx.treeModel.isActive() && ctx.options.tree?.cascadeSelection !== false) {
+      if (!ctx.selectionModel.isKeyCheckable(rowKey)) return;
       const nextChecked = checked ?? !ctx.selectionModel.isSelected(rowKey);
       const descendants = ctx.treeModel.getDescendantKeys(rowKey);
       const changed = ctx.selectionModel.setKeysSelected([rowKey, ...descendants], nextChecked);
@@ -575,7 +654,7 @@ export class GridDataCoordinator<Row> {
       if (!ctx.selectionModel.toggleRow(rowKey, checked)) return;
       deps.rowPool.markRowDirty(rowKey);
     }
-    ctx.selectionVersion += 1;
+    this.bumpSelectionVersion();
     ctx.forceRender = true;
     const nextChecked = ctx.selectionModel.isSelected(rowKey);
     const idx = ctx.rowIndexMap.get(rowKey);
@@ -584,11 +663,113 @@ export class GridDataCoordinator<Row> {
     deps.renderSync();
   }
 
+  /** 批量增量勾选、取消或取反指定行（单次事件与单次渲染） */
+  toggleRowsSelection(rowKeys: readonly RowKey[], checked?: boolean): void {
+    if (rowKeys.length === 0) return;
+    const { ctx, deps } = this;
+    const uniqueKeys: RowKey[] = [];
+    const seen = new Set<RowKey>();
+    for (let i = 0; i < rowKeys.length; i++) {
+      const key = rowKeys[i]!;
+      if (!seen.has(key)) {
+        seen.add(key);
+        uniqueKeys.push(key);
+      }
+    }
+
+    const cascade = ctx.treeModel.isActive() && ctx.options.tree?.cascadeSelection !== false;
+    const changed: RowKey[] = [];
+    if (cascade) {
+      const targetStates = new Map<RowKey, boolean>();
+      if (checked !== undefined) {
+        for (let i = 0; i < uniqueKeys.length; i++) {
+          const key = uniqueKeys[i]!;
+          if (!ctx.selectionModel.isKeyCheckable(key)) continue;
+          targetStates.set(key, checked);
+          const descendants = ctx.treeModel.getDescendantKeys(key);
+          for (let j = 0; j < descendants.length; j++) {
+            targetStates.set(descendants[j]!, checked);
+          }
+        }
+      } else {
+        // 按操作前选中状态快照计算每个显式输入键的目标值，并按树层级从浅到深合并，消除父子重叠输入顺序差异
+        const entries = uniqueKeys.map((key) => ({
+          key,
+          nextChecked: !ctx.selectionModel.isSelected(key),
+          level: ctx.treeModel.getMeta(key)?.level ?? 0,
+        }));
+        entries.sort((a, b) => a.level - b.level);
+        for (let i = 0; i < entries.length; i++) {
+          const { key, nextChecked } = entries[i]!;
+          if (!ctx.selectionModel.isKeyCheckable(key)) continue;
+          targetStates.set(key, nextChecked);
+          const descendants = ctx.treeModel.getDescendantKeys(key);
+          for (let j = 0; j < descendants.length; j++) {
+            targetStates.set(descendants[j]!, nextChecked);
+          }
+        }
+      }
+      for (const [key, nextChecked] of targetStates) {
+        if (ctx.selectionModel.toggleRow(key, nextChecked)) {
+          changed.push(key);
+        }
+      }
+    } else {
+      for (let i = 0; i < uniqueKeys.length; i++) {
+        const key = uniqueKeys[i]!;
+        const nextChecked = checked ?? !ctx.selectionModel.isSelected(key);
+        if (ctx.selectionModel.toggleRow(key, nextChecked)) {
+          changed.push(key);
+        }
+      }
+    }
+    if (changed.length === 0) return;
+    for (let i = 0; i < changed.length; i++) {
+      deps.rowPool.markRowDirty(changed[i]!);
+    }
+    this.bumpSelectionVersion();
+    ctx.forceRender = true;
+    this.emitCheckboxChange(checked !== undefined ? { checked } : undefined);
+    deps.renderSync();
+  }
+
+  /** 设置已勾选行主键集合（默认全量覆盖，传 `{ clearSelection: false }` 时保留已有选中并增量追加） */
+  setSelectedRowKeys(
+    rowKeys: readonly RowKey[],
+    options?: { clearSelection?: boolean },
+  ): void {
+    if (options?.clearSelection === false) {
+      this.toggleRowsSelection(rowKeys, true);
+      return;
+    }
+    const { ctx, deps } = this;
+    let targetKeys: readonly RowKey[] = rowKeys;
+    if (ctx.treeModel.isActive() && ctx.options.tree?.cascadeSelection !== false) {
+      const expanded: RowKey[] = [];
+      for (let i = 0; i < rowKeys.length; i++) {
+        const key = rowKeys[i]!;
+        if (!ctx.selectionModel.isKeyCheckable(key)) continue;
+        expanded.push(key);
+        const descendants = ctx.treeModel.getDescendantKeys(key);
+        for (let j = 0; j < descendants.length; j++) {
+          expanded.push(descendants[j]!);
+        }
+      }
+      targetKeys = expanded;
+    }
+    if (!ctx.selectionModel.replaceSelectedKeys(targetKeys)) return;
+    deps.rowPool.markAllDirty();
+    this.bumpSelectionVersion();
+    ctx.forceRender = true;
+    this.emitCheckboxChange();
+    deps.renderSync();
+  }
+
   toggleAllSelection(checked?: boolean): void {
     const { ctx, deps } = this;
     if (!ctx.selectionModel.toggleAll(checked)) return;
     deps.rowPool.markAllDirty();
-    ctx.selectionVersion += 1;
+    this.bumpSelectionVersion();
     ctx.forceRender = true;
     const st = ctx.selectionModel.getState();
     const nextChecked = st.selectAllMode || st.headerState === "all";
@@ -600,7 +781,7 @@ export class GridDataCoordinator<Row> {
     const { ctx, deps } = this;
     if (!ctx.selectionModel.clearSelection()) return;
     deps.rowPool.markAllDirty();
-    ctx.selectionVersion += 1;
+    this.bumpSelectionVersion();
     ctx.forceRender = true;
     this.emitCheckboxChange({ checked: false });
     deps.renderSync();
@@ -738,6 +919,9 @@ export class GridDataCoordinator<Row> {
       (deps.paginationController.isClientMode() || ctx.remoteFilterEnabled) &&
       deps.paginationController.resetPageIfNeeded("filter");
     this.applySortAndRebuild(true);
+    if (ctx.selectionModel.isSelectAllMode()) {
+      this.bumpSelectionVersion();
+    }
     deps.renderSync();
     deps.refreshStatusBar();
     const filters = ctx.filterModel.getFilters();

@@ -87,6 +87,7 @@ export type {
   GroupRenderRow,
   HeaderRenderParams,
   HistoryFieldChange,
+  HistoryPathAnchor,
   HistorySnapshot,
   OverflowConfig,
   OverflowMode,

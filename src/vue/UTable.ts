@@ -1,4 +1,5 @@
 import {
+  computed,
   defineComponent,
   h,
   inject,
@@ -6,6 +7,7 @@ import {
   onMounted,
   provide,
   ref,
+  shallowRef,
   Teleport,
   toValue,
   watch,
@@ -45,7 +47,7 @@ import {
   withHideBuiltinPagination,
 } from "./helpers";
 import { createVuePortalPool, VuePortalLayer } from "./portal";
-import { UTableApi } from "./tableApi";
+import { getTableApiInternal, UTableApi } from "./tableApi";
 import type {
   UTableFetchFn,
   UTableFetchParams,
@@ -330,17 +332,62 @@ export const UTable = defineComponent({
     const portalPool = createVuePortalPool();
     const tooltipPortalPool = createVuePortalPool();
     const activeApi = props.tableApi ?? new UTableApi<Record<string, unknown>>();
+    const apiInternal = getTableApiInternal(activeApi);
     provide(UTABLE_CONTEXT_KEY, activeApi);
 
     let grid: ReturnType<typeof createGrid<Record<string, unknown>>> | null = null;
     const eventCleanups: Array<() => void> = [];
+    const apiDataSource = shallowRef<UTableProps<Record<string, unknown>>["data"]>();
+    apiDataSource.value = activeApi.state.value.data;
+    const apiColumnsSource = shallowRef<UTableProps<Record<string, unknown>>["columns"]>();
+    apiColumnsSource.value = activeApi.state.value.columns;
+    const activeDataChannel = ref<"prop" | "api">(props.data !== undefined ? "prop" : "api");
+    const activeColumnsChannel = ref<"prop" | "api">(props.columns !== undefined ? "prop" : "api");
+    const propDataValue = computed(() =>
+      props.data !== undefined ? toValue(props.data) : undefined,
+    );
+    const propColumnsValue = computed(() =>
+      props.columns !== undefined ? toValue(props.columns) : undefined,
+    );
+    const dataPushVersion = ref(0);
+    const columnsPushVersion = ref(0);
+    const effectiveData = computed(() =>
+      activeDataChannel.value === "prop" && propDataValue.value !== undefined
+        ? propDataValue.value
+        : apiDataSource.value !== undefined
+          ? toValue(apiDataSource.value)
+          : undefined,
+    );
+    const effectiveColumns = computed(() =>
+      activeColumnsChannel.value === "prop" && propColumnsValue.value !== undefined
+        ? propColumnsValue.value
+        : apiColumnsSource.value !== undefined
+          ? toValue(apiColumnsSource.value)
+          : undefined,
+    );
+    watch(
+      propDataValue,
+      (next) => {
+        activeDataChannel.value = next !== undefined ? "prop" : "api";
+      },
+      { flush: "sync" },
+    );
+    watch(
+      propColumnsValue,
+      (next) => {
+        activeColumnsChannel.value = next !== undefined ? "prop" : "api";
+      },
+      { flush: "sync" },
+    );
+    let lastAppliedData: Record<string, unknown>[] | undefined;
+    let lastAppliedCols: VueColumnDef<Record<string, unknown>>[] | undefined;
     let lastPropPagination = clonePaginationProp(props.pagination);
     let latestHeight: number | "auto" | undefined;
     let latestStickyHeader: boolean | StickyHeaderConfig | undefined;
     const effectiveFillHeight = ref(false);
 
     /** 同步外层容器是否占满父高（与内核 getEffectiveHeight 策略一致，同时响应 prop 与 tableApi 命令式更新） */
-    const syncEffectiveFillHeight = (
+    const updateFillHeight = (
       nextHeight: number | "auto" | undefined,
       nextSticky: boolean | StickyHeaderConfig | undefined,
     ): void => {
@@ -408,7 +455,7 @@ export const UTable = defineComponent({
     };
 
     const initOpts = getMergedOptions();
-    syncEffectiveFillHeight(initOpts.height, initOpts.stickyHeader);
+    updateFillHeight(initOpts.height, initOpts.stickyHeader);
 
     const getPropsRows = (opts: UTableProps<Record<string, unknown>>): Record<string, unknown>[] => {
       if (opts.data !== undefined) return toValue(opts.data);
@@ -432,6 +479,8 @@ export const UTable = defineComponent({
 
     const buildGridOptions = (
       opts: UTableProps<Record<string, unknown>>,
+      initialRows?: Record<string, unknown>[],
+      initialCols?: VueColumnDef<Record<string, unknown>>[],
     ): GridOptions<Record<string, unknown>> => {
       const {
         rowKey: _rk,
@@ -456,7 +505,7 @@ export const UTable = defineComponent({
         ...restOpts
       } = opts;
 
-      const vueCols = rawCols ? toValue(rawCols) : [];
+      const vueCols = initialCols ?? (rawCols ? toValue(rawCols) : []);
       const effectiveCols = mergeUtilityColumns(vueCols, opts);
       const columns = convertVueColumns(effectiveCols, portalPool, slots, tooltipPortalPool);
 
@@ -554,7 +603,7 @@ export const UTable = defineComponent({
       return {
         ...restOpts,
         columns,
-        data: getPropsRows(opts),
+        data: initialRows ?? getPropsRows(opts),
         getRowKey: buildRowKeyGetter(opts),
         loading: Boolean(opts.loading ?? activeApi.loading.value),
         expandable,
@@ -572,55 +621,80 @@ export const UTable = defineComponent({
     }): void => {
       if (!grid) return;
       grid.setRemoteMode?.(remotePatch);
-      activeApi.syncPaginationFromGrid();
+      apiInternal.refreshPagination();
     };
 
-    const applyVueColumns = (
+    const pushDataToGrid = (rows: Record<string, unknown>[]): void => {
+      if (!grid) return;
+      lastAppliedData = rows;
+      grid.setData(rows);
+    };
+
+    const updateVueColumns = (
       rawCols?: VueColumnDef<Record<string, unknown>>[],
     ): void => {
       if (!grid) return;
-      const opts = getMergedOptions();
-      if (rawCols === undefined && !opts.columns) return;
-      const baseCols = rawCols ?? (opts.columns ? toValue(opts.columns) : []);
-      const effectiveCols = mergeUtilityColumns(baseCols, opts);
+      const baseCols = rawCols ?? effectiveColumns.value;
+      if (baseCols === undefined) return;
+      lastAppliedCols = baseCols;
+      const effectiveCols = mergeUtilityColumns(baseCols, activeApi.state.value);
       grid.setColumns(convertVueColumns(effectiveCols, portalPool, slots, tooltipPortalPool));
     };
 
     onMounted(() => {
       if (!hostEl.value) return;
+      const initialApiData = activeApi.state.value.data;
+      const initialApiColumns = activeApi.state.value.columns;
+      apiDataSource.value = initialApiData;
+      apiColumnsSource.value = initialApiColumns;
       const merged = getMergedOptions();
-      activeApi.setState(merged);
-      const gridOpts = buildGridOptions(merged);
+      apiInternal.patchState({
+        ...merged,
+        data: initialApiData,
+        columns: initialApiColumns,
+      });
+      const initialRows = effectiveData.value;
+      const initialCols = effectiveColumns.value;
+      const gridOpts = buildGridOptions(merged, initialRows, initialCols);
       const instance = createGrid(hostEl.value, gridOpts);
       grid = instance;
+      lastAppliedData = initialRows;
+      lastAppliedCols = initialCols;
+      if (instance.onSelectionInvalidated) {
+        eventCleanups.push(
+          instance.onSelectionInvalidated((change) => {
+            apiInternal.invalidateSelection(change);
+          }),
+        );
+      }
       if (slots.pagination) {
         paginationSlotHost.value = instance.getPaginationSlotHost?.() ?? null;
       }
 
       bindForwardEvent(instance, "row-click");
       bindForwardEvent(instance, "cell-click");
-      bindForwardEvent(instance, "checkbox-change", () => activeApi.syncSelectionFromGrid());
-      bindForwardEvent(instance, "radio-change", () => activeApi.syncSelectionFromGrid());
+      bindForwardEvent(instance, "checkbox-change");
+      bindForwardEvent(instance, "radio-change");
       bindForwardEvent(instance, "row-change");
       bindForwardEvent(instance, "sort-change", () => {
-        activeApi.syncPaginationFromGrid();
-        const curApi = props.api ?? activeApi.state.value.api;
-        const curRemoteSort = props.remoteSort ?? activeApi.state.value.remoteSort;
+        apiInternal.refreshPagination();
+        const curApi = activeApi.state.value.api;
+        const curRemoteSort = activeApi.state.value.remoteSort;
         if (curApi && curRemoteSort) {
-          void activeApi.reload(undefined, { resetPage: false });
+          activeApi.reload(undefined, { resetPage: false });
         }
       });
       bindForwardEvent(instance, "filter-change", () => {
-        activeApi.syncPaginationFromGrid();
-        const curApi = props.api ?? activeApi.state.value.api;
-        const curRemoteFilter = props.remoteFilter ?? activeApi.state.value.remoteFilter;
+        apiInternal.refreshPagination();
+        const curApi = activeApi.state.value.api;
+        const curRemoteFilter = activeApi.state.value.remoteFilter;
         if (curApi && curRemoteFilter) {
-          void activeApi.reload(undefined, { resetPage: false });
+          activeApi.reload(undefined, { resetPage: false });
         }
       });
       bindForwardEvent(instance, "page-change", (payload) => {
-        activeApi.syncPaginationFromGrid();
-        const curApi = props.api ?? activeApi.state.value.api;
+        apiInternal.refreshPagination();
+        const curApi = activeApi.state.value.api;
         const pg = activeApi.getPagination();
         if (
           curApi &&
@@ -628,7 +702,7 @@ export const UTable = defineComponent({
           pg.mode === "server" &&
           (payload.reason === "page" || payload.reason === "page-size")
         ) {
-          void activeApi.reload(undefined, { resetPage: false });
+          activeApi.reload(undefined, { resetPage: false });
         }
       });
       bindForwardEvent(instance, "scroll");
@@ -642,23 +716,19 @@ export const UTable = defineComponent({
       bindForwardEvent(instance, "row-drag-end");
       bindForwardEvent(instance, "row-resize");
       bindForwardEvent(instance, "group-expand-change");
-      bindForwardEvent(instance, "history-change");
+      bindForwardEvent(instance, "history-change", () => {
+        apiInternal.invalidateSelection({ keys: false, rows: true });
+      });
       bindForwardEvent(instance, "search-change");
       bindForwardEvent(instance, "destroy");
 
-      activeApi.mount(instance, {
-        applyProps(patch) {
+      apiInternal.mount(instance, {
+        updateProps(patch) {
           if (!grid) return;
           const hasShortcutPatch =
             "showAction" in patch || UTILITY_SHORTCUT_SPECS.some((spec) => spec.key in patch);
-          if (patch.columns !== undefined || hasShortcutPatch) {
-            applyVueColumns(
-              patch.columns !== undefined ? toValue(patch.columns) : undefined,
-            );
-          }
-          if (patch.data !== undefined) {
-            grid.setData(toValue(patch.data));
-            activeApi.syncSelectionFromGrid();
+          if (hasShortcutPatch) {
+            updateVueColumns(undefined);
           }
           if (patch.theme !== undefined) {
             grid.setTheme(patch.theme);
@@ -674,7 +744,7 @@ export const UTable = defineComponent({
           }
           if ("height" in patch) {
             grid.setHeight(patch.height);
-            syncEffectiveFillHeight(patch.height, latestStickyHeader);
+            updateFillHeight(patch.height, latestStickyHeader);
           }
           if ("showOverflow" in patch) {
             grid.setShowOverflow(patch.showOverflow);
@@ -717,8 +787,8 @@ export const UTable = defineComponent({
           if (patch.alwaysShowScrollbar !== undefined) {
             grid.setAlwaysShowScrollbar(patch.alwaysShowScrollbar);
           }
-          if (patch.grouping !== undefined) {
-            grid.setGrouping(patch.grouping);
+          if ("grouping" in patch) {
+            grid.setGrouping(patch.grouping ?? null);
           }
           if (patch.locale !== undefined) {
             grid.setLocale(patch.locale);
@@ -733,17 +803,17 @@ export const UTable = defineComponent({
             grid.setPagination(
               withHideBuiltinPagination(patch.pagination, Boolean(slots.pagination)) ?? false,
             );
-            activeApi.syncPaginationFromGrid();
+            apiInternal.refreshPagination();
           }
           if ("stickyHeader" in patch) {
             grid.setStickyHeader(patch.stickyHeader);
-            syncEffectiveFillHeight(latestHeight, patch.stickyHeader);
+            updateFillHeight(latestHeight, patch.stickyHeader);
           }
           const remotePatch: { remoteFilter?: boolean; remoteSort?: boolean } = {};
-          if ("remoteFilter" in patch && props.remoteFilter === undefined) {
+          if ("remoteFilter" in patch) {
             remotePatch.remoteFilter = Boolean(patch.remoteFilter);
           }
-          if ("remoteSort" in patch && props.remoteSort === undefined) {
+          if ("remoteSort" in patch) {
             remotePatch.remoteSort = Boolean(patch.remoteSort);
           }
           if (remotePatch.remoteFilter !== undefined || remotePatch.remoteSort !== undefined) {
@@ -751,24 +821,46 @@ export const UTable = defineComponent({
           }
         },
         setColumns(cols) {
-          applyVueColumns(cols);
+          apiColumnsSource.value = cols;
+          if (cols !== undefined) {
+            activeColumnsChannel.value = "api";
+            const nextCols = effectiveColumns.value;
+            if (nextCols !== undefined) {
+              updateVueColumns(nextCols);
+              columnsPushVersion.value += 1;
+            }
+          }
+        },
+        getColumns() {
+          return effectiveColumns.value ?? lastAppliedCols;
+        },
+        setData(data) {
+          apiDataSource.value = data;
+          if (data !== undefined) {
+            activeDataChannel.value = "api";
+            const nextRows = effectiveData.value;
+            if (nextRows !== undefined) {
+              pushDataToGrid(nextRows);
+              dataPushVersion.value += 1;
+            }
+          }
         },
         getFetchOptions() {
           const s = activeApi.state.value;
           return {
-            api: props.api ?? s.api,
-            searchInfo: props.searchInfo ?? s.searchInfo,
-            beforeFetch: props.beforeFetch ?? s.beforeFetch,
-            afterFetch: props.afterFetch ?? s.afterFetch,
-            fetchField: props.fetchField ?? s.fetchField,
-            totalField: props.totalField ?? s.totalField,
-            selection: (attrs.selection as typeof s.selection) ?? s.selection,
-            remoteSort: props.remoteSort ?? s.remoteSort,
-            remoteFilter: props.remoteFilter ?? s.remoteFilter,
+            api: s.api,
+            searchInfo: s.searchInfo,
+            beforeFetch: s.beforeFetch,
+            afterFetch: s.afterFetch,
+            fetchField: s.fetchField,
+            totalField: s.totalField,
+            selection: s.selection ?? (attrs.selection as typeof s.selection),
+            remoteSort: s.remoteSort,
+            remoteFilter: s.remoteFilter,
           };
         },
-        syncLoading(internalLoading) {
-          grid?.setLoading(Boolean(props.loading ?? internalLoading));
+        setLoading(internalLoading) {
+          grid?.setLoading(internalLoading);
         },
         onFetchEnd(payload) {
           emit("fetch-end", payload);
@@ -776,39 +868,64 @@ export const UTable = defineComponent({
       });
 
       if (merged.api && merged.immediate !== false) {
-        void activeApi.reload();
+        activeApi.reload();
       }
     });
 
-    // 纯单向数据流：仅追踪数据数组引用或 getter 返回值（O(1)，无 deep 遍历），内部变更通过 tableApi / getRecordset 读取
-    watch(
-      () => {
-        const d = props.data ?? activeApi.state.value.data;
-        return d ? toValue(d) : undefined;
-      },
-      (nextRows) => {
-        if (!grid || nextRows === undefined) return;
-        if (nextRows === activeApi.consumeSyncedDataRef()) return;
-        grid.setData(nextRows);
-        activeApi.syncSelectionFromGrid();
-      },
-    );
+    // 统一监听有效数据源（模板 props.data 与 setData 最后写入生效；感知同步下发版本变化并按实际已下发引用去重）
+    watch([effectiveData, dataPushVersion], ([nextRows]) => {
+      if (!grid || nextRows === undefined || nextRows === lastAppliedData) return;
+      lastAppliedData = nextRows;
+      grid.setData(nextRows);
+    });
 
+    // 统一监听有效列源与快捷列开关（模板 props.columns 与 setColumns/setProps 最后写入生效；感知同步下发版本变化并去重）
     watch(
-      () => {
-        const c = props.columns ?? activeApi.state.value.columns;
-        return [
-          c ? toValue(c) : undefined,
-          props.showDrag,
-          props.showExpand,
-          props.showCheckbox,
-          props.showRadio,
-          props.showSeq,
-          props.showAction,
-        ] as const;
-      },
-      ([nextCols]) => {
-        applyVueColumns(nextCols);
+      [
+        effectiveColumns,
+        columnsPushVersion,
+        () => props.showDrag,
+        () => props.showExpand,
+        () => props.showCheckbox,
+        () => props.showRadio,
+        () => props.showSeq,
+        () => props.showAction,
+      ],
+      (
+        [nextCols, , showDrag, showExpand, showCheckbox, showRadio, showSeq, showAction],
+        [, , prevDrag, prevExpand, prevCheckbox, prevRadio, prevSeq, prevAction],
+      ) => {
+        const flagPatch: Partial<UTableProps<Record<string, unknown>>> = {};
+        let flagsChanged = false;
+        if (showDrag !== prevDrag) {
+          flagPatch.showDrag = showDrag;
+          flagsChanged = true;
+        }
+        if (showExpand !== prevExpand) {
+          flagPatch.showExpand = showExpand;
+          flagsChanged = true;
+        }
+        if (showCheckbox !== prevCheckbox) {
+          flagPatch.showCheckbox = showCheckbox;
+          flagsChanged = true;
+        }
+        if (showRadio !== prevRadio) {
+          flagPatch.showRadio = showRadio;
+          flagsChanged = true;
+        }
+        if (showSeq !== prevSeq) {
+          flagPatch.showSeq = showSeq;
+          flagsChanged = true;
+        }
+        if (showAction !== prevAction) {
+          flagPatch.showAction = showAction;
+          flagsChanged = true;
+        }
+        if (flagsChanged) {
+          apiInternal.patchState(flagPatch);
+        }
+        if (!flagsChanged && nextCols === lastAppliedCols) return;
+        updateVueColumns(nextCols);
       },
     );
 
@@ -844,6 +961,12 @@ export const UTable = defineComponent({
           props.pagination,
           props.stickyHeader,
           props.alwaysShowScrollbar,
+          props.api,
+          props.searchInfo,
+          props.beforeFetch,
+          props.afterFetch,
+          props.fetchField,
+          props.totalField,
         ] as const,
       (next, prev) => {
         if (!grid) return;
@@ -876,13 +999,22 @@ export const UTable = defineComponent({
           pagination,
           stickyHeader,
           alwaysShowScrollbar,
+          api,
+          searchInfo,
+          beforeFetch,
+          afterFetch,
+          fetchField,
+          totalField,
         ] = next;
-        if (theme !== prev[0] && theme) grid.setTheme(theme);
+        if (theme !== prev[0] && theme) {
+          apiInternal.patchState({ theme });
+          grid.setTheme(theme);
+        }
         if (density !== prev[1] && density) grid.setDensity(density);
         if (themeTokens !== prev[2]) grid.setThemeTokens(themeTokens ?? null);
         if (height !== prev[3]) {
           grid.setHeight(height);
-          syncEffectiveFillHeight(height, latestStickyHeader);
+          updateFillHeight(height, latestStickyHeader);
         }
         if (showHeader !== prev[4] && showHeader !== undefined) grid.setShowHeader(showHeader);
         if (showOverflow !== prev[5]) grid.setShowOverflow(showOverflow);
@@ -946,21 +1078,27 @@ export const UTable = defineComponent({
             statePatch.remoteSort = remoteSort;
             gridPatch.remoteSort = Boolean(remoteSort);
           }
-          activeApi.setState(statePatch);
+          apiInternal.patchState(statePatch);
           setGridRemoteMode(gridPatch);
         }
         if (loading !== prev[24]) {
-          grid.setLoading(Boolean(loading ?? activeApi.loading.value));
+          apiInternal.patchState({ loading });
+          if (loading !== undefined) {
+            activeApi.loading.value = loading;
+            grid.setLoading(loading);
+          } else {
+            grid.setLoading(activeApi.loading.value);
+          }
         }
         if (pagination !== prev[25] && pagination !== undefined) {
           const diff = diffPaginationProp(lastPropPagination, pagination);
           lastPropPagination = clonePaginationProp(pagination);
           if (diff !== null) {
             if (typeof diff === "boolean") {
-              activeApi.setState({ pagination: diff });
+              apiInternal.patchState({ pagination: diff });
             } else {
               const prevStatePg = activeApi.state.value.pagination;
-              activeApi.setState({
+              apiInternal.patchState({
                 pagination: {
                   ...(isObject(prevStatePg) ? prevStatePg : {}),
                   ...diff,
@@ -973,15 +1111,44 @@ export const UTable = defineComponent({
             grid.setPagination(
               withHideBuiltinPagination(diff, Boolean(slots.pagination)) ?? false,
             );
-            activeApi.syncPaginationFromGrid();
+            apiInternal.refreshPagination();
           }
         }
         if (stickyHeader !== prev[26]) {
           grid.setStickyHeader(stickyHeader);
-          syncEffectiveFillHeight(latestHeight, stickyHeader);
+          updateFillHeight(latestHeight, stickyHeader);
         }
         if (alwaysShowScrollbar !== prev[27] && alwaysShowScrollbar !== undefined) {
           grid.setAlwaysShowScrollbar(alwaysShowScrollbar);
+        }
+        const fetchPatch: Partial<UTableProps<Record<string, unknown>>> = {};
+        let hasFetchChange = false;
+        if (api !== prev[28]) {
+          fetchPatch.api = api;
+          hasFetchChange = true;
+        }
+        if (searchInfo !== prev[29]) {
+          fetchPatch.searchInfo = searchInfo;
+          hasFetchChange = true;
+        }
+        if (beforeFetch !== prev[30]) {
+          fetchPatch.beforeFetch = beforeFetch;
+          hasFetchChange = true;
+        }
+        if (afterFetch !== prev[31]) {
+          fetchPatch.afterFetch = afterFetch;
+          hasFetchChange = true;
+        }
+        if (fetchField !== prev[32]) {
+          fetchPatch.fetchField = fetchField;
+          hasFetchChange = true;
+        }
+        if (totalField !== prev[33]) {
+          fetchPatch.totalField = totalField;
+          hasFetchChange = true;
+        }
+        if (hasFetchChange) {
+          apiInternal.patchState(fetchPatch);
         }
       },
     );
@@ -993,7 +1160,7 @@ export const UTable = defineComponent({
       const clamped = Math.max(1, Math.min(before.pageCount, Math.floor(nextPage)));
       if (clamped === before.currentPage) return;
       grid.setPagination({ currentPage: clamped });
-      activeApi.syncPaginationFromGrid();
+      apiInternal.refreshPagination();
       const after = grid.getPagination();
       emit("page-change", {
         currentPage: after.currentPage,
@@ -1002,8 +1169,8 @@ export const UTable = defineComponent({
         pageCount: after.pageCount,
         reason: "page",
       });
-      if ((props.api ?? activeApi.state.value.api) && after.mode === "server") {
-        void activeApi.reload(undefined, { resetPage: false });
+      if (activeApi.state.value.api && after.mode === "server") {
+        activeApi.reload(undefined, { resetPage: false });
       }
     };
 
@@ -1020,7 +1187,7 @@ export const UTable = defineComponent({
       grid.setPagination(
         resetOnSize ? { pageSize: validSize, currentPage: 1 } : { pageSize: validSize },
       );
-      activeApi.syncPaginationFromGrid();
+      apiInternal.refreshPagination();
       const after = grid.getPagination();
       emit("page-change", {
         currentPage: after.currentPage,
@@ -1029,19 +1196,20 @@ export const UTable = defineComponent({
         pageCount: after.pageCount,
         reason: "page-size",
       });
-      if ((props.api ?? activeApi.state.value.api) && after.mode === "server") {
-        void activeApi.reload(undefined, { resetPage: false });
+      if (activeApi.state.value.api && after.mode === "server") {
+        activeApi.reload(undefined, { resetPage: false });
       }
     };
 
     onBeforeUnmount(() => {
+      const currentGrid = grid;
+      paginationSlotHost.value = null;
+      currentGrid?.destroy();
       for (let i = 0; i < eventCleanups.length; i++) {
         eventCleanups[i]!();
       }
       eventCleanups.length = 0;
-      paginationSlotHost.value = null;
-      activeApi.unmount();
-      grid?.destroy();
+      apiInternal.unmount(currentGrid ?? undefined);
       grid = null;
       portalPool.clear();
       tooltipPortalPool.clear();
@@ -1053,9 +1221,8 @@ export const UTable = defineComponent({
     });
 
     return () => {
-      const mergedOpts = getMergedOptions();
       const fillHeight = effectiveFillHeight.value;
-      const themeVal = mergedOpts.theme ?? activeApi.state.value.theme ?? "light";
+      const themeVal = activeApi.state.value.theme ?? props.theme ?? "light";
       return h(
         "div",
         {

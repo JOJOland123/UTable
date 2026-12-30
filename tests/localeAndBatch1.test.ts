@@ -8,6 +8,7 @@ import {
   type GridLocale,
 } from "../src/core";
 import { UTableApi } from "../src/vue";
+import { getTableApiInternal } from "../src/vue/tableApi";
 
 interface SampleRow {
   id: number;
@@ -68,7 +69,7 @@ describe("Locale presets & Batch 1 Vue UTableApi enhancements", () => {
       },
     } as unknown as GridInstance<SampleRow>;
 
-    api.mount(stubGrid);
+    getTableApiInternal(api).mount(stubGrid);
     await api.reload({ pageSize: 50 });
 
     expect(receivedCalls).toHaveLength(1);
@@ -84,12 +85,14 @@ describe("Locale presets & Batch 1 Vue UTableApi enhancements", () => {
     expect(receivedCalls[1]!.sorts).toEqual([{ colId: "name", order: "asc" }]);
     expect(receivedCalls[1]!.filters).toEqual({ name: { type: "text", text: "Ali" } });
 
-    api.setHeight(520);
-    api.setStripe(false);
-    api.setBorder("inner");
-    api.setHighlightCrosshair(true);
-    api.setScrollbarXPosition("top");
-    api.setLocale(EN_US_LOCALE);
+    api.setProps({
+      height: 520,
+      stripe: false,
+      border: "inner",
+      highlightCrosshair: true,
+      scrollbarXPosition: "top",
+      locale: EN_US_LOCALE,
+    });
 
     expect(calls).toContain("setHeight:520");
     expect(calls).toContain("setStripe:false");

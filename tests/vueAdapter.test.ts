@@ -75,8 +75,10 @@ describe("vue glue layer (useTable / UseTable / UTableApi / portalPool)", () => 
     expect(fieldApi.getDisplayData()).toEqual([{ id: 11, name: "载入", amount: 110 }]);
     fieldApi.setData([{ id: 12, name: "重载", amount: 120 }]);
     expect(fieldApi.getData()).toEqual([{ id: 12, name: "重载", amount: 120 }]);
-    fieldApi.setPinnedTopRows([{ id: 0, name: "置顶", amount: 0 }]);
-    fieldApi.setPinnedBottomRows([{ id: 99, name: "置底", amount: 999 }]);
+    fieldApi.setProps({
+      pinnedTopRows: [{ id: 0, name: "置顶", amount: 0 }],
+      pinnedBottomRows: [{ id: 99, name: "置底", amount: 999 }],
+    });
     expect(fieldApi.state.value.pinnedTopRows).toHaveLength(1);
     expect(fieldApi.state.value.pinnedBottomRows).toHaveLength(1);
     expect(fieldApi.getRecordset()).toEqual({
@@ -86,7 +88,7 @@ describe("vue glue layer (useTable / UseTable / UTableApi / portalPool)", () => 
     });
     expect(fieldApi.getColumnState()).toEqual([]);
     expect(fieldApi.getValidationErrors().size).toBe(0);
-    expect(fieldApi.getTableInstance()).toBeNull();
+    expect(fieldApi.getGrid()).toBeNull();
   });
 
   it("createVuePortalPool 支持节点复用更新、批量清理与基础适配器包装", () => {

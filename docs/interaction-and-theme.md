@@ -31,7 +31,7 @@
 
 <!-- framework:vue -->
 - **空状态占位**：当原始数据为空或筛选后无匹配行时，表体自动展示 `.ut-empty` 居中提示（区分 `emptyText` 与 `emptyFilteredText`），并支持通过 `#empty="{ filtered }"` 插槽完全自定义空态视图。
-- **完整国际化 (`locale`)**：内置导出 `ZH_CN_LOCALE` 与 `EN_US_LOCALE`，覆盖空状态、加载提示、表头排序/筛选弹窗、查找替换条、状态栏统计及全屏退出按钮全部文案，支持初始化传入 `locale`、响应式 `:locale` 或调用 `tableApi.setLocale(...)` 动态切换。
+- **完整国际化 (`locale`)**：内置导出 `ZH_CN_LOCALE` 与 `EN_US_LOCALE`，覆盖空状态、加载提示、表头排序/筛选弹窗、查找替换条、状态栏统计及全屏退出按钮全部文案，支持初始化传入 `locale`、响应式 `:locale` 或调用 `tableApi.setProps({ locale })` 动态切换。
 <!-- /framework -->
 
 <!-- framework:native -->

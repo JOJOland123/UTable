@@ -10,12 +10,15 @@ export {
 } from "./portal";
 export type {
   UTableApiCallbacks,
+  UTableColumnsInput,
+  UTableDataInput,
   UTableEventPayloadMap,
   UTableExposed,
   UTableFetchEndPayload,
   UTableFetchFn,
   UTableFetchParams,
   UTableProps,
+  UTablePropsPatch,
   UTableRenderEmits,
   UTableRenderProps,
   UTableSlots,

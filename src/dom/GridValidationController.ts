@@ -1,4 +1,5 @@
 import {
+  isBoolean,
   ValidationModel,
   type LayoutColumn,
   type RowKey,
@@ -6,6 +7,7 @@ import {
   type ValidationErrorLocation,
   type ValidationErrorMap,
 } from "../core";
+import type { ValidationRekeyResult } from "../core/ValidationModel";
 
 /** 校验变更事件载荷 */
 export interface ValidationChangePayload {
@@ -31,6 +33,8 @@ export interface GridValidationControllerOptions<Row> {
   bodyEl: HTMLElement;
   isDestroyed: () => boolean;
   getDisplayRows: () => readonly Row[];
+  getValidationRows?: () => readonly Row[];
+  expandRowAncestors?: (rowKey: RowKey) => void;
   getRowKey: (row: Row, index: number) => RowKey;
   getColumns: () => readonly LayoutColumn<Row>[];
   getRowIndexMap: () => ReadonlyMap<RowKey, number>;
@@ -55,6 +59,8 @@ export interface GridValidationControllerOptions<Row> {
 export class GridValidationController<Row> {
   private readonly model: ValidationModel<Row>;
   private readonly opts: GridValidationControllerOptions<Row>;
+  /** 合并批量单行复检触发的 validation-change 快照通知 */
+  private pendingValidationChangeEmit = false;
 
   /**
    * 创建校验控制器实例
@@ -142,11 +148,41 @@ export class GridValidationController<Row> {
   }
 
   /**
+   * 批量原子迁移校验错误映射中的行主键，避免改键、交换、撤销/重做或回滚后校验错误错挂到旧键，
+   * 并在存在实际错误迁移时默认派发 validation-change 事件。
+   * @param pairs 主键变更映射列表
+   * @param opts 可选控制项（emit 为 false 时由调用方在渲染同步后统一派发事件）
+   * @returns 错误映射是否发生迁移以及改键前处于在途异步校验的新主键列表
+   */
+  rekeyBatch(
+    pairs: ReadonlyArray<{ prevKey: RowKey; nextKey: RowKey }>,
+    opts?: { emit?: boolean },
+  ): ValidationRekeyResult {
+    const result = this.model.rekeyBatch(pairs);
+    if (result.changed) {
+      for (let i = 0; i < pairs.length; i++) {
+        const { prevKey, nextKey } = pairs[i]!;
+        if (prevKey !== nextKey) {
+          this.opts.markRowDirty(prevKey);
+          this.opts.markRowDirty(nextKey);
+        }
+      }
+      if (opts?.emit !== false) {
+        this.emitValidationChange();
+      }
+    }
+    return result;
+  }
+
+  /**
    * 直接清理模型中的校验错误状态（不触发重绘与事件，供数据重置或销毁时使用）
    * @param rowKeys 指定清理的行主键列表，不传则清空全表
    * @returns 实际被清理的行主键列表
    */
   clear(rowKeys?: RowKey[]): RowKey[] {
+    if (!rowKeys) {
+      this.pendingValidationChangeEmit = false;
+    }
     return this.model.clear(rowKeys);
   }
 
@@ -197,33 +233,80 @@ export class GridValidationController<Row> {
   }
 
   /**
-   * 派发校验状态变更事件
+   * 派发校验状态变更事件（同步触发并取消待执行的微任务合并通知）
    */
   emitValidationChange(): void {
+    this.pendingValidationChangeEmit = false;
     this.opts.emitValidationChange({
       errors: this.model.getErrorMap(),
       errorCount: this.model.getErrorCount(),
     });
   }
 
+  /** 将批量单行复检触发的校验快照拷贝与事件派发合并至当前微任务末尾 */
+  private scheduleValidationChangeEmit(): void {
+    if (this.pendingValidationChangeEmit) return;
+    this.pendingValidationChangeEmit = true;
+    queueMicrotask(() => {
+      if (!this.pendingValidationChangeEmit) return;
+      this.pendingValidationChangeEmit = false;
+      if (this.opts.isDestroyed()) return;
+      this.emitValidationChange();
+    });
+  }
+
+  private applySingleRowRevalidationResult(rowKey: RowKey, changed: boolean): void {
+    if (this.opts.isDestroyed()) {
+      this.model.clear();
+      return;
+    }
+    if (!changed) return;
+    this.opts.markRowDirty(rowKey);
+    this.opts.scheduleRender();
+    this.scheduleValidationChangeEmit();
+  }
+
   /**
-   * 若指定行当前存在错误且配置了校验器，则异步复检该行并在状态变化时局部刷新
+   * 复检指定行（即使该行当前尚无已落盘错误，供改键前存在在途异步校验的场景按最新行数据重跑）
+   * @param row 目标行数据
+   * @param dataIndex 行在展示数据中的下标
+   * @param rowKey 行唯一主键
+   */
+  revalidateRow(row: Row, dataIndex: number, rowKey: RowKey): void {
+    if (!this.model.hasValidator()) return;
+    const res = this.model.validateSingleRowFast(row, dataIndex, rowKey);
+    if (isBoolean(res)) {
+      this.applySingleRowRevalidationResult(rowKey, res);
+      return;
+    }
+    res.then(
+      (changed) => {
+        this.applySingleRowRevalidationResult(rowKey, changed);
+      },
+      () => {
+        // Rejection is already propagated to any active validate() session via trackedTask;
+        // absorb here to prevent unhandled rejection from background auto-revalidation.
+      },
+    );
+  }
+
+  /**
+   * 若指定行当前存在错误、在途异步校验或处于进行中校验会话范围且配置了校验器，则复检该行并在状态变化时局部刷新
    * @param row 目标行数据
    * @param dataIndex 行在展示数据中的下标
    * @param rowKey 行唯一主键
    */
   revalidateRowIfNeeded(row: Row, dataIndex: number, rowKey: RowKey): void {
-    if (!this.model.hasRowErrors(rowKey) || !this.model.hasValidator()) return;
-    void this.model.validateSingleRow(row, dataIndex, rowKey).then((changed) => {
-      if (this.opts.isDestroyed()) {
-        this.model.clear();
-        return;
-      }
-      if (!changed) return;
-      this.opts.markRowDirty(rowKey);
-      this.opts.scheduleRender();
-      this.emitValidationChange();
-    });
+    if (!this.model.hasValidator()) return;
+    if (this.model.isPendingForRow(rowKey, row)) return;
+    if (
+      !this.model.hasRowErrors(rowKey) &&
+      !this.model.hasPendingRow(rowKey) &&
+      !this.model.isTrackedByActiveSession(rowKey)
+    ) {
+      return;
+    }
+    this.revalidateRow(row, dataIndex, rowKey);
   }
 
   /**
@@ -236,11 +319,14 @@ export class GridValidationController<Row> {
     location?: ValidationErrorLocation | null,
     opts?: ScrollToErrorOptions,
   ): ValidationErrorLocation | null {
+    const validationRows = this.opts.getValidationRows
+      ? this.opts.getValidationRows()
+      : this.opts.getDisplayRows();
     const loc =
       location !== undefined
         ? location
         : this.model.findFirstError(
-            this.opts.getDisplayRows(),
+            validationRows,
             this.opts.getRowKey,
             this.opts.getColumns(),
           );
@@ -249,6 +335,9 @@ export class GridValidationController<Row> {
     const shouldScroll = opts?.scroll ?? true;
     const shouldShowTooltip = opts?.showTooltip ?? this.opts.isShowErrorTooltipEnabled();
 
+    if (shouldScroll && this.opts.getRowIndexMap().get(loc.rowKey) === undefined) {
+      this.opts.expandRowAncestors?.(loc.rowKey);
+    }
     if (
       this.opts.isClientPagination() &&
       this.opts.getRowIndexMap().get(loc.rowKey) === undefined
@@ -257,7 +346,12 @@ export class GridValidationController<Row> {
       const dispIdx = displayRows.findIndex(
         (r, i) => this.opts.getRowKey(r, i) === loc.rowKey,
       );
-      this.opts.jumpToClientRowIndex(dispIdx);
+      if (dispIdx >= 0) {
+        this.opts.jumpToClientRowIndex(dispIdx);
+      }
+    }
+    if (this.opts.getRowIndexMap().get(loc.rowKey) === undefined) {
+      return loc;
     }
     if (shouldScroll) {
       this.opts.scrollToCell(loc.rowKey, loc.colId ?? undefined);
@@ -282,14 +376,19 @@ export class GridValidationController<Row> {
     validateOpts?: GridValidateOptions,
   ): Promise<ValidationErrorMap | null> {
     if (this.opts.isDestroyed()) return null;
-    const displayRows = this.opts.getDisplayRows();
+    const validationRows = this.opts.getValidationRows
+      ? this.opts.getValidationRows()
+      : this.opts.getDisplayRows();
     const result = await this.model.validateRows(
-      displayRows,
+      validationRows,
       this.opts.getRowKey,
       rowKeys,
     );
     if (this.opts.isDestroyed()) {
       this.model.clear();
+      return null;
+    }
+    if (result.stale) {
       return null;
     }
 
@@ -314,8 +413,11 @@ export class GridValidationController<Row> {
     const shouldShowTooltip =
       validateOpts?.showTooltip ?? this.opts.isShowErrorTooltipEnabled();
     if (shouldScroll || shouldShowTooltip) {
+      const latestRows = this.opts.getValidationRows
+        ? this.opts.getValidationRows()
+        : this.opts.getDisplayRows();
       const loc = this.model.findFirstError(
-        displayRows,
+        latestRows,
         this.opts.getRowKey,
         this.opts.getColumns(),
         rowKeys,

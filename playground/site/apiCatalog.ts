@@ -99,7 +99,6 @@ function inferFramework(
     name === "showDrag" ||
     name === "showAction" ||
     name === "showErrorTooltip" ||
-    name === "setShowErrorTooltip" ||
     description.includes("仅 Vue") ||
     description.includes("Vue 专属")
   ) {

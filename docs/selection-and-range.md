@@ -30,12 +30,16 @@ const [Table, tableApi] = useTable<OrderRow>({
 ### 常用多选 / 单选 API（Vue）
 
 - `tableApi.toggleAllSelection(checked?)`：瞬间全选 / 取消全选
-- `tableApi.toggleRowSelection(rowKey, checked?)`：单行切换
+- `tableApi.toggleRowsSelection(keys, checked?)`：批量增量勾选、取消或取反指定行
 - `tableApi.getSelectionState()`：返回 `{ selectAllMode, selectedKeys, excludedKeys, selectedCount, headerState }`
-- `tableApi.getSelectedRows()` / `tableApi.getSelectedRowKeys()`：读取已选业务行与主键
+- `tableApi.getSelectedRows()` / `tableApi.getSelectedRowKeys()`：返回已选业务行与主键的可变浅拷贝（响应式镜像 `tableApi.selectedKeys` / `tableApi.selectedRows` 为 `readonly` 且运行期冻结）
 - `tableApi.setRadioRowKey(rowKey)` / `tableApi.clearRadio()` / `tableApi.getRadioRowKey()` / `tableApi.getRadioRow()`
 - 事件监听：`@checkbox-change`、`@radio-change`
 - 支持 `Shift + 点击` 连选，以及树形模式下父子节点级联勾选（`tree.cascadeSelection`）。
+- **语义边界**：
+  - `reserveSelection: false` 时：`setData()` 保留新数据中仍存活的选中键（后续 `setData`/`reload` 会清理已禁用单选行），`reload()` 请求成功后清空多选与单选；
+  - 筛选下口径：常规模式（`!selectAllMode`）`selectedRows` 返回与 `selectedKeys` 对应的全量源/树行；全选模式（`selectAllMode`）按当前筛选可见视图统计；
+  - 单选 `radioRow` / `getRadioRow()` 仅匹配当前已渲染/可见视图行；分页翻页、树折叠、分组折叠或筛选隐藏时返回 `null`，同时保留 `radioRowKey`。
 <!-- /framework -->
 
 <!-- framework:native -->
@@ -65,6 +69,7 @@ const grid = createGrid(container, {
 - `grid.getSelectionState()`：返回 `{ selectAllMode, selectedKeys, excludedKeys, selectedCount, headerState }`
 - `grid.getSelectedRows()`：读取已选业务行对象数组
 - `grid.setRadioRowKey(rowKey)` / `grid.clearRadio()` / `grid.getRadioRowKey()` / `grid.getRadioRow()`
+- `grid.getRadioRow()` 仅匹配当前已渲染/可见视图行（翻页/折叠/筛选隐藏时返回 `null` 并保留 `radioRowKey`）；筛选下常规模式 `selectedRows` 与 `selectedKeys` 对应全量源/树行，全选模式按筛选可见视图统计。
 - 事件监听：`grid.on("checkbox-change", ...)`、`grid.on("radio-change", ...)`
 - 支持 `Shift + 点击` 连选，以及树形模式下父子节点级联勾选（`tree.cascadeSelection`）。
 <!-- /framework -->

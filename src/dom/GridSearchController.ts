@@ -1,11 +1,14 @@
 import {
   getValueByPath,
+  inheritAutoRowKey,
   isNumber,
   isObject,
   SearchModel,
+  setValueByPathImmutable,
   type FieldChange,
   type GridLocale,
   type HistoryFieldChange,
+  type HistoryPathAnchor,
   type LayoutColumn,
   type RowKey,
   type SearchConfig,
@@ -13,6 +16,17 @@ import {
   type SearchMatch,
   type SearchResult,
 } from "../core";
+import {
+  extractTreePathAnchors,
+  mapDisplayPathToSourcePath,
+  type GridDataRenderItem,
+  type GridRowPatchResult,
+  type GridRowRekeyBatchEntry,
+  type GridRowRekeyEntry,
+  type GridTreeStructureBatchResult,
+  type GridTreeStructurePatch,
+  type SourceArrayKeyIndexCache,
+} from "./GridDataStore";
 import { SearchBarController } from "./SearchBarController";
 import { SearchTextHighlighter } from "./SearchTextHighlighter";
 
@@ -29,22 +43,67 @@ export interface GridSearchControllerOptions<Row> {
   searchConfig: boolean | SearchConfig | undefined;
   getLocale: () => GridLocale;
   isDestroyed: () => boolean;
+  getRowKey: (row: Row, index: number) => RowKey;
+  getSourceIndex: (rowKey: RowKey) => number | undefined;
   getRenderCount: () => number;
   getItemAtRenderIndex: (renderIndex: number) => {
     row: Row;
     rowKey: RowKey;
     dataIndex: number;
   } | null;
+  getRowByKey: (rowKey: RowKey) => GridDataRenderItem<Row> | null;
   getDisplayColumns: () => readonly LayoutColumn<Row>[];
   scrollToCell: (rowKey: RowKey, colId: string) => void;
   syncAllVisualHighlights: () => void;
   emitSearchChange: (res: SearchResult) => void;
-  applyCellPatch: (rowKey: RowKey, row: Row, field: string, oldValue: unknown, newValue: unknown) => Row;
-  commitReplacements: (params: {
-    histBatch: HistoryFieldChange[];
-    grouped: Map<RowKey, SearchReplacementRowBucket<Row>>;
-    singleRenderIndex?: number;
+  recordOriginalField: (
+    rowKey: RowKey,
+    field: string,
+    oldValue: unknown,
+    baseRow?: Row,
+    afterRow?: Row,
+    precomputedAnchors?: ReadonlyArray<HistoryPathAnchor>,
+  ) => void;
+  applyCellPatch: (
+    rowKey: RowKey,
+    row: Row,
+    field: string,
+    oldValue: unknown,
+    newValue: unknown,
+  ) => GridRowPatchResult<Row>;
+  applyRowPatch: (
+    rowKey: RowKey,
+    row: Row,
+    entries: ReadonlyArray<readonly [string, unknown]>,
+    deferRekey?: boolean,
+  ) => GridRowPatchResult<Row>;
+  markRowUpdated: (rowKey: RowKey, row: Row) => void;
+  hasKeyCollision: (plannedRekeys: ReadonlyArray<GridRowRekeyEntry>) => boolean;
+  validateBatchRowPatches?: (
+    patches: ReadonlyArray<{
+      prevKey: RowKey;
+      nextKey: RowKey;
+      baseRow: Row;
+      nextRow: Row;
+    }>,
+  ) => boolean;
+  isTreeActive?: () => boolean;
+  getTreeChildrenField?: () => string;
+  applyTreeStructureBatch?: (
+    patches: ReadonlyArray<GridTreeStructurePatch>,
+    options?: { skipMissingOnAncestorReplace?: boolean; isHistoryReplay?: boolean },
+  ) => GridTreeStructureBatchResult<Row> | null;
+  commitRekeyBatch: (pairs: ReadonlyArray<GridRowRekeyBatchEntry<Row>>) => void;
+  recordHistory: (histBatch: HistoryFieldChange[]) => void;
+  markRowChanged: (rowKey: RowKey, singleRenderIndex?: number) => void;
+  emitRowChange: (payload: {
+    row: Row;
+    rowKey: RowKey;
+    rowIndex: number;
+    changes: FieldChange[];
+    source: "api";
   }) => void;
+  revalidateRowIfNeeded: (row: Row, dataIndex: number, rowKey: RowKey) => void;
   afterReplaceRender: (flashTargets: ReadonlyArray<{ rowKey: RowKey; colId: string }>) => void;
 }
 
@@ -89,6 +148,11 @@ export class GridSearchController<Row> {
   private readonly textHighlighter: SearchTextHighlighter | null;
   private readonly opts: GridSearchControllerOptions<Row>;
   private cancelActiveAsync: (() => void) | null = null;
+  private readonly activeReplaceFrames: Array<{
+    targets: Array<{ rowKey: RowKey; removed: boolean }>;
+    startIndex: number;
+    aborted: boolean;
+  }> = [];
 
   constructor(opts: GridSearchControllerOptions<Row>) {
     this.opts = opts;
@@ -133,6 +197,143 @@ export class GridSearchController<Row> {
     if (this.cancelActiveAsync) {
       this.cancelActiveAsync();
       this.cancelActiveAsync = null;
+    }
+  }
+
+  /**
+   * 替换事件派发期间标记被外部回调删除的目标行，防止向复用主键的新增替代行派发旧变更事件
+   * @param keys 本次被移除的行主键列表
+   */
+  notifyRowsRemoved(keys: readonly RowKey[]): void {
+    if (this.activeReplaceFrames.length === 0 || keys.length === 0) return;
+    const removedSet = keys.length === 1 ? null : new Set<RowKey>(keys);
+    const singleKey = keys.length === 1 ? keys[0]! : undefined;
+    for (let f = 0; f < this.activeReplaceFrames.length; f++) {
+      const frame = this.activeReplaceFrames[f]!;
+      for (let i = frame.startIndex; i < frame.targets.length; i++) {
+        const target = frame.targets[i]!;
+        if (target.removed) continue;
+        if (removedSet ? removedSet.has(target.rowKey) : target.rowKey === singleKey) {
+          target.removed = true;
+        }
+      }
+    }
+  }
+
+  /**
+   * 替换事件派发期间同步迁移尚未派发目标行的主键，防止跳过或误命中复用旧键的新行
+   * @param prevKey 变更前的行主键
+   * @param nextKey 变更后的行主键
+   */
+  notifyRowKeyChanged(prevKey: RowKey, nextKey: RowKey): void {
+    if (this.activeReplaceFrames.length === 0 || prevKey === nextKey) return;
+    for (let f = 0; f < this.activeReplaceFrames.length; f++) {
+      const frame = this.activeReplaceFrames[f]!;
+      for (let i = frame.startIndex; i < frame.targets.length; i++) {
+        const target = frame.targets[i]!;
+        if (!target.removed && target.rowKey === prevKey) {
+          target.rowKey = nextKey;
+        }
+      }
+    }
+  }
+
+  /**
+   * 替换事件派发期间按单次原子映射批量迁移尚未派发目标行的主键，避免互换或链式改键冲突
+   * @param pairs 主键变更映射列表
+   */
+  notifyBatchRowKeysChanged(pairs: ReadonlyArray<{ prevKey: RowKey; nextKey: RowKey }>): void {
+    if (this.activeReplaceFrames.length === 0 || pairs.length === 0) return;
+    const keyMap = new Map<RowKey, RowKey>();
+    for (let i = 0; i < pairs.length; i++) {
+      const { prevKey, nextKey } = pairs[i]!;
+      if (prevKey !== nextKey) {
+        keyMap.set(prevKey, nextKey);
+      }
+    }
+    if (keyMap.size === 0) return;
+    for (let f = 0; f < this.activeReplaceFrames.length; f++) {
+      const frame = this.activeReplaceFrames[f]!;
+      for (let i = frame.startIndex; i < frame.targets.length; i++) {
+        const target = frame.targets[i]!;
+        if (target.removed) continue;
+        const nextKey = keyMap.get(target.rowKey);
+        if (nextKey !== undefined) {
+          target.rowKey = nextKey;
+        }
+      }
+    }
+  }
+
+  /**
+   * 数据源整体替换时立即中止进行中的替换事件派发与收尾动作，防止旧事件落到新数据集
+   */
+  notifyDataReplaced(): void {
+    for (let f = 0; f < this.activeReplaceFrames.length; f++) {
+      this.activeReplaceFrames[f]!.aborted = true;
+    }
+  }
+
+  /**
+   * 统一记录替换历史并在目标栈保护下逐行派发 row-change 与复检
+   * @param histBatch 本次替换的历史变更批次
+   * @param targets 待派发事件的目标行列表
+   * @param singleRenderIndex 单行替换时的已知渲染下标
+   * @returns 派发期间是否因外部换源而中止
+   */
+  private commitAndEmitReplacements(
+    histBatch: HistoryFieldChange[],
+    targets: Array<{
+      rowKey: RowKey;
+      removed: boolean;
+      changes: FieldChange[];
+    }>,
+    singleRenderIndex?: number,
+  ): boolean {
+    for (let i = 0; i < targets.length; i++) {
+      this.opts.markRowChanged(targets[i]!.rowKey, singleRenderIndex);
+    }
+    const replaceFrame = {
+      targets,
+      startIndex: 0,
+      aborted: false,
+    };
+    this.activeReplaceFrames.push(replaceFrame);
+    try {
+      this.opts.recordHistory(histBatch);
+      if (replaceFrame.aborted) return true;
+      for (let i = 0; i < targets.length; i++) {
+        if (replaceFrame.aborted) break;
+        replaceFrame.startIndex = i;
+        const target = targets[i]!;
+        if (target.removed) continue;
+        const latestBeforeEmit = this.opts.getRowByKey(target.rowKey);
+        if (!latestBeforeEmit) continue;
+        this.opts.emitRowChange({
+          row: latestBeforeEmit.row,
+          rowKey: target.rowKey,
+          rowIndex: latestBeforeEmit.dataIndex,
+          changes: target.changes,
+          source: "api",
+        });
+        if (replaceFrame.aborted) break;
+        if (!target.removed) {
+          const latestAfterEmit = this.opts.getRowByKey(target.rowKey);
+          if (latestAfterEmit) {
+            this.opts.revalidateRowIfNeeded(
+              latestAfterEmit.row,
+              latestAfterEmit.dataIndex,
+              target.rowKey,
+            );
+          }
+        }
+      }
+      return replaceFrame.aborted;
+    } finally {
+      const frameIdx = this.activeReplaceFrames.lastIndexOf(replaceFrame);
+      if (frameIdx >= 0) {
+        this.activeReplaceFrames.splice(frameIdx, 1);
+      }
     }
   }
 
@@ -336,7 +537,16 @@ export class GridSearchController<Row> {
     }
     const item = this.opts.getItemAtRenderIndex(match.renderIndex);
     if (!item) return false;
-    const oldValue = getValueByPath(item.row, match.field);
+    const sourceItem = this.opts.getRowByKey(item.rowKey);
+    if (!sourceItem) return false;
+    const sourceField = mapDisplayPathToSourcePath(
+      item.row,
+      sourceItem.row,
+      match.field,
+      this.opts.getRowKey,
+    );
+    if (sourceField === null) return false;
+    const oldValue = getValueByPath(sourceItem.row, sourceField);
     const newValue = replaceCellQueryValue(
       oldValue,
       snapshot.query,
@@ -345,30 +555,62 @@ export class GridSearchController<Row> {
     );
     if (Object.is(oldValue, newValue)) return false;
 
-    const nextRow = this.opts.applyCellPatch(
-      item.rowKey,
-      item.row,
-      match.field,
-      oldValue,
-      newValue,
-    );
-    const grouped = new Map<RowKey, SearchReplacementRowBucket<Row>>([
-      [
+    const replaceFrame = {
+      targets: [] as Array<{ rowKey: RowKey; removed: boolean }>,
+      startIndex: 0,
+      aborted: false,
+    };
+    this.activeReplaceFrames.push(replaceFrame);
+    let effectiveRowKey: RowKey;
+    try {
+      const patched = this.opts.applyCellPatch(
         item.rowKey,
-        {
-          row: nextRow,
-          dataIndex: item.dataIndex,
-          changes: [{ field: match.field, oldValue, newValue, colId: match.colId }],
-        },
-      ],
-    ]);
-    this.opts.commitReplacements({
-      histBatch: [
-        { rowKey: item.rowKey, colId: match.colId, field: match.field, oldValue, newValue },
-      ],
-      grouped,
-      singleRenderIndex: match.renderIndex,
-    });
+        sourceItem.row,
+        sourceField,
+        oldValue,
+        newValue,
+      );
+      if (replaceFrame.aborted || patched.aborted) return true;
+      if (patched.rejected) return false;
+      effectiveRowKey = patched.rowKey;
+      const isTree = this.opts.isTreeActive?.() ?? false;
+      const childrenField = isTree ? (this.opts.getTreeChildrenField?.() ?? "children") : "";
+      const pathAnchors = isTree
+        ? extractTreePathAnchors(
+            sourceItem.row,
+            patched.row,
+            sourceField,
+            childrenField,
+            this.opts.getRowKey,
+          )
+        : undefined;
+      const aborted = this.commitAndEmitReplacements(
+        [
+          {
+            rowKey: effectiveRowKey,
+            colId: match.colId,
+            field: sourceField,
+            oldValue,
+            newValue,
+            pathAnchors,
+          },
+        ],
+        [
+          {
+            rowKey: effectiveRowKey,
+            removed: false,
+            changes: [{ field: sourceField, oldValue, newValue, colId: match.colId }],
+          },
+        ],
+        effectiveRowKey === item.rowKey ? match.renderIndex : undefined,
+      );
+      if (aborted || replaceFrame.aborted) return true;
+    } finally {
+      const frameIdx = this.activeReplaceFrames.lastIndexOf(replaceFrame);
+      if (frameIdx >= 0) {
+        this.activeReplaceFrames.splice(frameIdx, 1);
+      }
+    }
 
     const nextRes = this.model.search({
       query: snapshot.query,
@@ -379,7 +621,7 @@ export class GridSearchController<Row> {
       columns: this.opts.getDisplayColumns(),
     });
     this.bar.syncResult(nextRes);
-    this.opts.afterReplaceRender([{ rowKey: item.rowKey, colId: match.colId }]);
+    this.opts.afterReplaceRender([{ rowKey: effectiveRowKey, colId: match.colId }]);
     this.syncTextHighlights(nextRes);
     this.opts.emitSearchChange(nextRes);
     return true;
@@ -395,10 +637,7 @@ export class GridSearchController<Row> {
     const allMatches = this.model.getMatches();
     if (!snapshot.query.trim() || allMatches.length === 0) return 0;
 
-    const histBatch: HistoryFieldChange[] = [];
-    const flashTargets: Array<{ rowKey: RowKey; colId: string }> = [];
-    const grouped = new Map<RowKey, SearchReplacementRowBucket<Row>>();
-    const seenCell = new Set<string>();
+    const seenRowField = new Map<RowKey, Set<string>>();
     const searchValueColIds = new Set<string>();
     const displayCols = this.opts.getDisplayColumns();
     for (let c = 0; c < displayCols.length; c++) {
@@ -408,60 +647,296 @@ export class GridSearchController<Row> {
       }
     }
 
+    // 按原始行主键预归组所有待替换单元格，每行内按映射后的源字段路径去重，保留原始主键类型并隔离含冒号键值
+    const pathLookupCache: SourceArrayKeyIndexCache = new WeakMap();
+    const isTree = this.opts.isTreeActive?.() ?? false;
+    const childrenField = isTree ? (this.opts.getTreeChildrenField?.() ?? "children") : "";
+    let hasChildrenChange = false;
+    const matchesByRowKey = new Map<RowKey, Array<{ field: string; colId: string }>>();
     for (let i = 0; i < allMatches.length; i++) {
       const match = allMatches[i]!;
       if (!match.field || searchValueColIds.has(match.colId)) continue;
-      const cellToken = `${String(match.rowKey)}:${match.field}`;
-      if (seenCell.has(cellToken)) continue;
-      seenCell.add(cellToken);
-
-      const item = this.opts.getItemAtRenderIndex(match.renderIndex);
-      if (!item) continue;
-      const oldValue = getValueByPath(item.row, match.field);
-      const newValue = replaceCellQueryValue(
-        oldValue,
-        snapshot.query,
-        replacement,
-        snapshot.caseSensitive,
-      );
-      if (Object.is(oldValue, newValue)) continue;
-
-      const nextRow = this.opts.applyCellPatch(
-        item.rowKey,
-        item.row,
-        match.field,
-        oldValue,
-        newValue,
-      );
-      histBatch.push({
-        rowKey: item.rowKey,
-        colId: match.colId,
-        field: match.field,
-        oldValue,
-        newValue,
-      });
-
-      let bucket = grouped.get(item.rowKey);
-      if (!bucket) {
-        bucket = { row: nextRow, dataIndex: item.dataIndex, changes: [] };
-        grouped.set(item.rowKey, bucket);
-      } else {
-        bucket.row = nextRow;
+      const origKey = match.rowKey;
+      const sourceItem = this.opts.getRowByKey(origKey);
+      if (!sourceItem) continue;
+      const viewItem = this.opts.getItemAtRenderIndex(match.renderIndex);
+      const sourceField = viewItem
+        ? mapDisplayPathToSourcePath(
+            viewItem.row,
+            sourceItem.row,
+            match.field,
+            this.opts.getRowKey,
+            pathLookupCache,
+          )
+        : match.field;
+      if (sourceField === null) continue;
+      let seenFields = seenRowField.get(origKey);
+      if (!seenFields) {
+        seenFields = new Set<string>();
+        seenRowField.set(origKey, seenFields);
       }
-      bucket.changes.push({
-        field: match.field,
-        oldValue,
-        newValue,
-        colId: match.colId,
+      if (seenFields.has(sourceField)) continue;
+      seenFields.add(sourceField);
+      let list = matchesByRowKey.get(origKey);
+      if (!list) {
+        list = [];
+        matchesByRowKey.set(origKey, list);
+      }
+      list.push({ field: sourceField, colId: match.colId });
+    }
+
+    const plannedRows: Array<{
+      origKey: RowKey;
+      item: GridDataRenderItem<Row>;
+      fieldUpdates: Array<[string, unknown]>;
+      changes: FieldChange[];
+      previewRow: Row;
+      plannedNextKey: RowKey;
+    }> = [];
+    const plannedRekeys: GridRowRekeyEntry[] = [];
+
+    for (const [origKey, cellList] of matchesByRowKey) {
+      const item = this.opts.getRowByKey(origKey);
+      if (!item) continue;
+      const fieldUpdates: Array<[string, unknown]> = [];
+      const changes: FieldChange[] = [];
+      let previewRow = item.row;
+
+      for (let i = 0; i < cellList.length; i++) {
+        const { field, colId } = cellList[i]!;
+        const oldValue = getValueByPath(item.row, field);
+        const newValue = replaceCellQueryValue(
+          oldValue,
+          snapshot.query,
+          replacement,
+          snapshot.caseSensitive,
+        );
+        if (Object.is(oldValue, newValue)) continue;
+        fieldUpdates.push([field, newValue]);
+        changes.push({ field, oldValue, newValue, colId });
+        previewRow = setValueByPathImmutable(previewRow, field, newValue);
+      }
+
+      if (changes.length === 0) continue;
+      if (
+        isTree &&
+        (item.row as Record<string, unknown>)[childrenField] !==
+          (previewRow as Record<string, unknown>)[childrenField]
+      ) {
+        hasChildrenChange = true;
+      }
+      inheritAutoRowKey(item.row, previewRow);
+      const sourceIdx = this.opts.getSourceIndex(origKey) ?? -1;
+      const plannedNextKey = this.opts.getRowKey(previewRow, sourceIdx);
+      if (plannedNextKey !== origKey) {
+        plannedRekeys.push({ prevKey: origKey, nextKey: plannedNextKey });
+      }
+      plannedRows.push({
+        origKey,
+        item,
+        fieldUpdates,
+        changes,
+        previewRow,
+        plannedNextKey,
       });
-      if (flashTargets.length < 60) {
-        flashTargets.push({ rowKey: item.rowKey, colId: match.colId });
+    }
+
+    if (plannedRows.length === 0) return 0;
+
+    const useTreeStructureBatch = hasChildrenChange && Boolean(this.opts.applyTreeStructureBatch);
+    if (!useTreeStructureBatch) {
+      if (this.opts.validateBatchRowPatches) {
+        if (
+          !this.opts.validateBatchRowPatches(
+            plannedRows.map((p) => ({
+              prevKey: p.origKey,
+              nextKey: p.plannedNextKey,
+              baseRow: p.item.row,
+              nextRow: p.previewRow,
+            })),
+          )
+        ) {
+          return 0;
+        }
+      } else if (plannedRekeys.length > 0 && this.opts.hasKeyCollision(plannedRekeys)) {
+        return 0;
       }
     }
 
-    if (histBatch.length === 0) return 0;
+    const deferRekey = plannedRekeys.length > 0;
+    const histBatch: HistoryFieldChange[] = [];
+    const flashTargets: Array<{ rowKey: RowKey; colId: string }> = [];
+    const rekeyBatchEntries: GridRowRekeyBatchEntry<Row>[] = [];
+    const grouped = new Map<RowKey, SearchReplacementRowBucket<Row>>();
+    const replaceFrame = {
+      targets: [] as Array<{ rowKey: RowKey; removed: boolean }>,
+      startIndex: 0,
+      aborted: false,
+    };
+    this.activeReplaceFrames.push(replaceFrame);
+    let replacedCount = 0;
+    try {
+      if (useTreeStructureBatch) {
+        const batchResult = this.opts.applyTreeStructureBatch!(
+          plannedRows.map((p) => ({
+            prevKey: p.origKey,
+            fieldUpdates: p.fieldUpdates,
+          })),
+        );
+        if (!batchResult) return 0;
+        if (replaceFrame.aborted || batchResult.aborted) {
+          let appliedCells = 0;
+          for (let i = 0; i < batchResult.results.length; i++) {
+            const res = batchResult.results[i]!;
+            if (res.applied) {
+              appliedCells += plannedRows[res.index]!.changes.length;
+            }
+          }
+          return appliedCells;
+        }
+        for (let i = 0; i < batchResult.results.length; i++) {
+          const res = batchResult.results[i]!;
+          if (!res.applied) continue;
+          const plan = plannedRows[res.index]!;
+          const effectiveRowKey = res.nextKey;
+          for (let j = 0; j < plan.changes.length; j++) {
+            const ch = plan.changes[j]!;
+            const pathAnchors = extractTreePathAnchors(
+              plan.item.row,
+              res.row,
+              ch.field,
+              childrenField,
+              this.opts.getRowKey,
+            );
+            this.opts.recordOriginalField(
+              effectiveRowKey,
+              ch.field,
+              ch.oldValue,
+              plan.item.row,
+              res.row,
+              pathAnchors,
+            );
+            const colId = ch.colId ?? "";
+            histBatch.push({
+              rowKey: effectiveRowKey,
+              colId,
+              field: ch.field,
+              oldValue: ch.oldValue,
+              newValue: ch.newValue,
+              pathAnchors,
+            });
+            if (flashTargets.length < 60) {
+              flashTargets.push({ rowKey: effectiveRowKey, colId });
+            }
+          }
+          grouped.set(effectiveRowKey, {
+            row: res.row,
+            dataIndex: plan.item.dataIndex,
+            changes: plan.changes,
+          });
+        }
+      } else {
+        for (let i = 0; i < plannedRows.length; i++) {
+          if (replaceFrame.aborted) break;
+          const plan = plannedRows[i]!;
+          const patched = this.opts.applyRowPatch(
+            plan.origKey,
+            plan.item.row,
+            plan.fieldUpdates,
+            deferRekey,
+          );
+          if (replaceFrame.aborted || patched.aborted) break;
+          if (patched.rejected) continue;
+          const { row: nextRow, rowKey: effectiveRowKey } = patched;
+          const rowAnchors: Array<HistoryPathAnchor[] | undefined> = [];
+          for (let j = 0; j < plan.changes.length; j++) {
+            const ch = plan.changes[j]!;
+            const pathAnchors = isTree
+              ? extractTreePathAnchors(
+                  plan.item.row,
+                  nextRow,
+                  ch.field,
+                  childrenField,
+                  this.opts.getRowKey,
+                )
+              : undefined;
+            if (isTree) rowAnchors.push(pathAnchors);
+            this.opts.recordOriginalField(
+              plan.origKey,
+              ch.field,
+              ch.oldValue,
+              plan.item.row,
+              deferRekey ? undefined : nextRow,
+              pathAnchors,
+            );
+          }
+          if (effectiveRowKey !== plan.origKey) {
+            rekeyBatchEntries.push({
+              prevKey: plan.origKey,
+              nextKey: effectiveRowKey,
+              nextRow,
+            });
+          }
+          grouped.set(effectiveRowKey, {
+            row: nextRow,
+            dataIndex: plan.item.dataIndex,
+            changes: plan.changes,
+          });
+          for (let j = 0; j < plan.changes.length; j++) {
+            const ch = plan.changes[j]!;
+            const colId = ch.colId ?? "";
+            histBatch.push({
+              rowKey: effectiveRowKey,
+              colId,
+              field: ch.field,
+              oldValue: ch.oldValue,
+              newValue: ch.newValue,
+              pathAnchors: isTree ? rowAnchors[j] : undefined,
+            });
+            if (flashTargets.length < 60) {
+              flashTargets.push({ rowKey: effectiveRowKey, colId });
+            }
+          }
+        }
+      }
 
-    this.opts.commitReplacements({ histBatch, grouped });
+      if (replaceFrame.aborted) return histBatch.length;
+      if (histBatch.length === 0) return 0;
+
+      if (rekeyBatchEntries.length > 0) {
+        this.opts.commitRekeyBatch(rekeyBatchEntries);
+        if (replaceFrame.aborted) return histBatch.length;
+      }
+      const targets: Array<{
+        rowKey: RowKey;
+        removed: boolean;
+        changes: FieldChange[];
+      }> = [];
+      for (const [rowKey, bucket] of grouped) {
+        const latestItem = this.opts.getRowByKey(rowKey);
+        if (latestItem) {
+          bucket.row = latestItem.row;
+          bucket.dataIndex = latestItem.dataIndex;
+        }
+        this.opts.markRowUpdated(rowKey, bucket.row);
+        targets.push({
+          rowKey,
+          removed: false,
+          changes: bucket.changes,
+        });
+      }
+
+      replacedCount = histBatch.length;
+      const aborted = this.commitAndEmitReplacements(histBatch, targets);
+      if (aborted || replaceFrame.aborted) {
+        return replacedCount;
+      }
+    } finally {
+      const frameIdx = this.activeReplaceFrames.lastIndexOf(replaceFrame);
+      if (frameIdx >= 0) {
+        this.activeReplaceFrames.splice(frameIdx, 1);
+      }
+    }
 
     const nextRes = this.model.search({
       query: snapshot.query,
@@ -475,7 +950,7 @@ export class GridSearchController<Row> {
     this.opts.afterReplaceRender(flashTargets);
     this.syncTextHighlights(nextRes);
     this.opts.emitSearchChange(nextRes);
-    return histBatch.length;
+    return replacedCount;
   }
 
   /**

@@ -197,8 +197,7 @@ export function createVuePortalPool(): VuePortalPool {
 
   const renderPortals = (): VNode[] => {
     // 订阅 version 变更，新增/移除 Portal 宿主时同步 Teleport 列表
-    void version.value;
-    if (entries.size === 0) return [];
+    if (version.value < 0 || entries.size === 0) return [];
     const nodes: VNode[] = [];
     for (const entry of entries.values()) {
       nodes.push(entry.vnode);

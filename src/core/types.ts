@@ -446,6 +446,16 @@ export interface StatusBarSummary {
   sampled: boolean;
 }
 
+/** 树节点嵌套点路径中的数组位置主键锚点 */
+export interface HistoryPathAnchor {
+  /** 路径段下标（如 children.1.name 中 1 的下标为 1） */
+  segmentIndex: number;
+  /** 变更前目标子节点主键 */
+  beforeKey: RowKey;
+  /** 变更后目标子节点主键 */
+  afterKey: RowKey;
+}
+
 /** 历史撤销栈单字段变更记录 */
 export interface HistoryFieldChange {
   /** 所属行主键 */
@@ -458,6 +468,8 @@ export interface HistoryFieldChange {
   oldValue: unknown;
   /** 变更后新值 */
   newValue: unknown;
+  /** 树形嵌套点路径的主键锚点，用于兄弟行增删或重排后精确定位目标节点 */
+  pathAnchors?: HistoryPathAnchor[];
 }
 
 /** 撤销重做状态快照 */
@@ -1454,15 +1466,31 @@ export interface GridInstance<Row = Record<string, unknown>> {
    */
   toggleRowSelection(rowKey: RowKey, checked?: boolean): void;
   /**
-   * O(1) 全选或取消全选当前全部可选行。
+   * 批量增量切换或强制设置多行的多选勾选状态（单次事件与单次渲染）。
+   * @param rowKeys 目标行主键列表
+   * @param checked 可选显式指定勾选状态，不传则逐行取反
+   */
+  toggleRowsSelection(rowKeys: readonly RowKey[], checked?: boolean): void;
+  /**
+   * 设置已勾选行主键集合（单次事件与单次渲染）。
+   * @param rowKeys 目标已勾选行主键列表
+   * @param options 可选配置：`clearSelection` 默认 `true`（先清空旧选中再全量覆盖，传空数组清空）；设为 `false` 时保留已有选中并增量追加
+   */
+  setSelectedRowKeys(rowKeys: readonly RowKey[], options?: { clearSelection?: boolean }): void;
+  /**
+   * 全选或取消全选当前全部可选行。
    * @param checked 可选显式指定全选/全不选，不传则按表头状态切换
    */
   toggleAllSelection(checked?: boolean): void;
-  /** O(1) 清空全部多选勾选状态 */
+  /** 清空全部多选勾选状态 */
   clearSelection(): void;
-  /** 获取当前 O(1) 多选状态快照 */
+  /** 获取当前多选状态快照 */
   getSelectionState(): SelectionState;
-  /** 获取当前已勾选的全部行数据数组（大数据量全选时会按需遍历） */
+  /** 获取当前已勾选行数 */
+  getSelectedCount(): number;
+  /** 获取当前已勾选的全部行主键数组 */
+  getSelectedRowKeys(): RowKey[];
+  /** 获取当前已勾选的全部行数据数组 */
   getSelectedRows(): Row[];
   /** 获取当前单选选中行主键 */
   getRadioRowKey(): RowKey | null;
