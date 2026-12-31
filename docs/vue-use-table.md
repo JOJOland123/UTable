@@ -88,10 +88,10 @@ const [Table, tableApi] = useTable<EmployeeRow>({
 > **`api` + `immediate`（默认 `true`）大于一切**：推荐优先级 **`api` > `props`（`:data`）> `setData(data)` > `useTable / useGrid({ data })`**。日常开发建议只选一种主通道，避免混用抢控制权。
 
 | 优先级 | 模式 | 典型写法 | 适用场景 | 核心规则 |
-| :---: | :--- | :--- | :--- | :--- |
-| **1（最高）** | **远程 `api` 模式** | `useTable({ api, immediate? })`<br>`<UTable :api="fetchList" />` | 业务列表页（分页、搜索联动、远程排序/筛选） | **只要配置了 `api`，数据源一律以 `api` 为准，不要再传 `:data`**。<br>• `immediate: true`（默认）：挂载即请求并覆盖任何初始 `data`（含 `props.data` 与 `useTable({ data })`）；<br>• `immediate: false`：挂载后不自动请求，待外部回填或点击查询时显式调用 `reload()`（返回结果仍以 `api` 为准）；<br>• 自动管理 `loading`、`pagination.total` 及刷新清勾选；特殊清空场景（如查询前拦截清空）可调 `setData([])`（会作废在途 `reload()` 并复位 `loading`）。 |
-| **2** | **模板 `props` 受控模式** | `<UTable :data="rows" />`<br>`<Table :data="rows" />` | 详情子表、弹窗列表、由父组件 `ref`/`computed` 驱动的视图 | 通过替换数组引用（`rows.value = nextRows`）驱动更新（不做深度监听）；已用 `:data` 时优先改外部数据，不要混调 `setData()`；`:data` 切回 `undefined` 时自动回落到下层数据源。 |
-| **3** | **命令式 `setData`** | `tableApi.setData(rows)`<br>`tableApi.setData(prev => ...)`<br>`tableApi.setData(refRows)` | 手动拉取后灌数、弹窗回填、按钮清空、基于上次数据增量改写 | 覆盖 `useTable({ data })` 初始值；**无论是否传过初始 `data`，挂载前/后都可直接写入，或通过 `(prev) => ...` 在已有数据基础上插入**；支持普通数组、`Ref`、无参响应式 getter 及 `undefined` 解绑。 |
+| :-----------------: | :-------------------------------- | :----------------------------------------------------------------------------------- | :----------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1（最高）** | **远程 `api` 模式** | `useTable({ api, immediate? })<UTable :api="fetchList" />` | 业务列表页（分页、搜索联动、远程排序/筛选） | **只要配置了 `api`，数据源一律以 `api` 为准，不要再传 `:data`**。• `immediate: true`（默认）：挂载即请求并覆盖任何初始 `data`（含 `props.data` 与 `useTable({ data })`）；• `immediate: false`：挂载后不自动请求，待外部回填或点击查询时显式调用 `reload()`（返回结果仍以 `api` 为准）；• 自动管理 `loading`、`pagination.total` 及刷新清勾选；特殊清空场景（如查询前拦截清空）可调 `setData([])`（会作废在途 `reload()` 并复位 `loading`）。 |
+| **2** | **模板 `props` 受控模式** | `<UTable :data="rows" /><Table :data="rows" />` | 详情子表、弹窗列表、由父组件 `ref`/`computed` 驱动的视图 | 通过替换数组引用（`rows.value = nextRows`）驱动更新（不做深度监听）；已用 `:data` 时优先改外部数据，不要混调 `setData()`；`:data` 切回 `undefined` 时自动回落到下层数据源。 |
+| **3** | **命令式 `setData`** | `tableApi.setData(rows)tableApi.setData(prev => ...)``tableApi.setData(refRows)` | 手动拉取后灌数、弹窗回填、按钮清空、基于上次数据增量改写 | 覆盖 `useTable({ data })` 初始值；**无论是否传过初始 `data`，挂载前/后都可直接写入，或通过 `(prev) => ...` 在已有数据基础上插入**；支持普通数组、`Ref`、无参响应式 getter 及 `undefined` 解绑。 |
 | **4（兜底）** | **Hook 初始配置** | `useTable({ data, columns })` | 静态表格、初始默认数据、或配合后续 `setData`/`setColumns` 使用 | 作为默认底座，支持普通数组或 `Ref`/getter；随时可被上层方式覆盖。 |
 
 - **列定义 `columns` 优先级**：`props`（`:columns`）> `setColumns(cols)` > `useTable / useGrid({ columns })`；**`setColumns` 随时可直接写入，或通过 `(prev) => ...` 在已有列基础上插入/调整列**，同样支持普通数组、`Ref`、无参响应式 getter 及 `undefined` 解绑。
@@ -108,6 +108,7 @@ const [Table, tableApi] = useTable<EmployeeRow>({
 > **3. 弹窗 / 异步回调禁止延迟持有 `setValue`**：因虚拟滚动会复用单元格 DOM 槽位（`reuseOnRecycle: true`），跨弹窗选值或异步请求回写时**务必在触发瞬间按值捕获 `rowKey`**，回调完成后调用 `tableApi.updateRow(targetRowKey, patch, "user")` 按主键精准更新，避免滚动后写串行或静默失效。
 
 原生 `<input>` 实时输入防 IME 打断示例：
+
 ```html
 <input
   :value="row.name"
@@ -119,7 +120,9 @@ const [Table, tableApi] = useTable<EmployeeRow>({
   @compositionend="(e) => setValue('name', (e.target as HTMLInputElement).value)"
 />
 ```
+
 弹窗 / 异步回调按 `rowKey` 安全回写示例：
+
 ```ts
 const openUserPicker = (targetRowKey: RowKey) => {
   showDialog({
@@ -163,14 +166,14 @@ Vue 层将复选框、单选框、序号、展开行、行拖拽手柄与右侧�
 
 ## 4. `UTableApi`（别名 `TableApi`）核心方法清单
 
-| 分类 | 方法 / 响应式属性 |
-| :--- | :--- |
-| 响应式状态 | `state`、`loading`、`pagination`、`selectedCount`、`selectedKeys`（`readonly RowKey[]` 运行期冻结）、`selectedRows`（`readonly Row[]` 运行期冻结；常规模式匹配全量源/树行，全选模式按筛选可见视图统计）、`radioRowKey`、`radioRow`（仅匹配当前渲染行，翻页/折叠/筛选隐藏时返回 `null`） |
-| 配置与生命周期 | `setProps(propsOrFn)`（统一批量更新主题、密度、边框、斑马纹、国际化、表头显隐、置顶/置底行、分组、`showErrorTooltip`、`searchInfo`、`remoteSort`/`remoteFilter`、`show*` 等配置，支持对象补丁与函数式更新 `(prev) => patch`，不含 `data` / `columns`；与模板 prop 统一遵循「最后一次写入生效」）、`reload(params?, { resetPage? })`（按需携带 `currentPage` / `pageSize`，仅开启 `remoteSort` / `remoteFilter` 且有条件时附带 `sorts` / `filters`，并内置请求竞态保护；`reserveSelection: false` 时清空选区）、`getPagination()`、`setPagination(patch)`、`setLoading(bool)`、`getGrid()` |
-| 数据与差量 | `getData()`、`getDisplayData()`、`setData(data)`（支持数组、`Ref`、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑；与模板 `:data` 统一遵循「最后一次写入生效」，模板 `:data` 切回 `undefined` 时恢复 API 源；替换数据时会作废在途 `reload()` 并复位其加载态；`reserveSelection: false` 时保留新数据中存活主键并清理已禁用单选行）、`insert()`、`remove()`、`updateRow()`、`applyTransaction()`、`getRecordset()`、`revertData()`、`refreshRows()` |
-| 列配置 | `setColumns(cols)`（支持数组、`Ref`、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑；与模板 `:columns` 统一遵循「最后一次写入生效」，模板 `:columns` 切回 `undefined` 时恢复 API 源）、`getColumnState()`、`applyColumnState()` |
-| 选择态 | `getSelectedRowKeys()` / `getSelectedRows()`（返回可变浅拷贝）、`getSelectionState()`、`setSelectedRowKeys()`、`toggleRowsSelection()`、`clearSelection()`、`toggleAllSelection()`、`getRadioRowKey()`、`getRadioRow()`、`setRadioRowKey()`、`clearRadio()` |
-| 筛选 / 校验 / 交互 | `setFilter()`、`setFilters()`、`clearFilters()`、`getFilters()`、`getSorts()`、`validate()`、`clearValidation()`、`getValidationErrors()`、`getTheme()`、`undo()`、`redo()`、`openSearch()`、`closeSearch()`、`scrollToCell()`、`toggleMaximize()`、`getExportData()`、`toggleRowExpand()`、`expandAllRows()`、`collapseAllRows()`、`toggleTreeNode()`、`expandAllTreeNodes()`、`collapseAllTreeNodes()` |
+| 分类               | 方法 / 响应式属性                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| :----------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 响应式状态         | `loading`、`pagination`、`selectedCount`、`selectedKeys`（`readonly RowKey[]` 运行期冻结）、`selectedRows`（`readonly Row[]` 运行期冻结；常规模式匹配全量源/树行，全选模式按筛选可见视图统计）、`radioRowKey`、`radioRow`（仅匹配当前渲染行，翻页/折叠/筛选隐藏时返回 `null`）                                                                                                                                                                                                                                                                                                                       |
+| 配置与生命周期     | `getProps()`（获取当前配置只读浅冻结快照）、`setProps(propsOrFn)`（统一批量更新主题、密度、边框、斑马纹、国际化、表头显隐、置顶/置底行、分组、`showErrorTooltip`、`searchInfo`、`remoteSort`/`remoteFilter`、`show*` 等配置，支持对象补丁与函数式更新 `(prev) => patch`，不含 `data` / `columns`；与模板 prop 统一遵循「最后一次写入生效」）、`reload(params?, { resetPage? })`（按需携带 `currentPage` / `pageSize`，仅开启 `remoteSort` / `remoteFilter` 且有条件时附带 `sorts` / `filters`，并内置请求竞态保护；`reserveSelection: false` 时清空选区）、`getPagination()`、`setPagination(patch)`、`setLoading(bool)`、`getGrid()` |
+| 数据与差量         | `getData()`、`getDisplayData()`、`setData(data)`（支持数组、`Ref`、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑；与模板 `:data` 统一遵循「最后一次写入生效」，模板 `:data` 切回 `undefined` 时恢复 API 源；替换数据时会作废在途 `reload()` 并复位其加载态；`reserveSelection: false` 时保留新数据中存活主键并清理已禁用单选行）、`insert()`、`remove()`、`updateRow()`、`applyTransaction()`、`getRecordset()`、`revertData()`、`refreshRows()`                                                                                                                         |
+| 列配置             | `setColumns(cols)`（支持数组、`Ref`、无参响应式 getter、函数式更新 `(prev) => next` 或传 `undefined` 解绑；与模板 `:columns` 统一遵循「最后一次写入生效」，模板 `:columns` 切回 `undefined` 时恢复 API 源）、`getColumnState()`、`applyColumnState()`                                                                                                                                                                                                                                                                                                                                                             |
+| 选择态             | `getSelectedRowKeys()` / `getSelectedRows()`（返回可变浅拷贝）、`getSelectionState()`、`setSelectedRowKeys()`、`toggleRowsSelection()`、`clearSelection()`、`toggleAllSelection()`、`getRadioRowKey()`、`getRadioRow()`、`setRadioRowKey()`、`clearRadio()`                                                                                                                                                                                                                                                                                                                                                   |
+| 筛选 / 校验 / 交互 | `setFilter()`、`setFilters()`、`clearFilters()`、`getFilters()`、`getSorts()`、`validate()`、`clearValidation()`、`getValidationErrors()`、`getTheme()`、`undo()`、`redo()`、`openSearch()`、`closeSearch()`、`scrollToCell()`、`toggleMaximize()`、`getExportData()`、`toggleRowExpand()`、`expandAllRows()`、`collapseAllRows()`、`toggleTreeNode()`、`expandAllTreeNodes()`、`collapseAllTreeNodes()`                                                                                                                                                                                |
 
 > 破坏性变更迁移（如旧版 `getTableInstance`、`clearSelectedRowKeys`、各类单属性 `setTheme`/`setShowErrorTooltip` 等收拢为 `setProps`）见 [全量参数与 API 手册 · 7.1](./api-reference.md#71-vue-utableapi-专属)。
 

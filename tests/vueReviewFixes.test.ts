@@ -129,7 +129,7 @@ describe("UTable 审查问题回归测试", () => {
     expect(calls[2]?.filters?.code?.text).toBe("C");
   });
 
-  it("P2-1: props 动态变更全量同步 tableApi.state，且 fit 在 prop 与 setProps 下实时更新列宽布局", async () => {
+  it("P2-1: props 动态变更全量同步 tableApi.getProps()，且 fit 在 prop 与 setProps 下实时更新列宽布局", async () => {
     const density = ref<GridDensity>("compact");
     const border = ref<GridBorderMode>("horizontal");
     const stripe = ref(false);
@@ -180,12 +180,14 @@ describe("UTable 审查问题回归测试", () => {
     await nextTick();
     await flushFrame();
 
-    expect(tableApi.state.value.density).toBe("comfortable");
-    expect(tableApi.state.value.border).toBe("full");
-    expect(tableApi.state.value.stripe).toBe(true);
-    expect(tableApi.state.value.align).toBe("right");
-    expect(tableApi.state.value.stickyHeader).toBe(true);
-    expect(tableApi.state.value.fit).toBe(false);
+    const apiPropsSnap = tableApi.getProps();
+    expect(Object.isFrozen(apiPropsSnap)).toBe(true);
+    expect(apiPropsSnap.density).toBe("comfortable");
+    expect(apiPropsSnap.border).toBe("full");
+    expect(apiPropsSnap.stripe).toBe(true);
+    expect(apiPropsSnap.align).toBe("right");
+    expect(apiPropsSnap.stickyHeader).toBe(true);
+    expect(apiPropsSnap.fit).toBe(false);
 
     // fit=false 后回落到列定义原始固定宽总和 240px
     const fitFalseWidth = tableApi
@@ -205,6 +207,7 @@ describe("UTable 审查问题回归测试", () => {
     // 确认函数式 setProps 能读到同步后的最新 state
     let capturedDensity: GridDensity | undefined;
     tableApi.setProps((prev) => {
+      expect(Object.isFrozen(prev)).toBe(true);
       capturedDensity = prev.density;
       return { density: "compact" };
     });
@@ -496,7 +499,7 @@ describe("UTable 审查问题回归测试", () => {
     expect(wrapper.hasAttribute("range-selection")).toBe(false);
     expect(wrapper.hasAttribute("search")).toBe(false);
 
-    const apiState = tableRef.value!.tableApi.state.value as Record<string, unknown>;
+    const apiState = tableRef.value!.tableApi.getProps() as Record<string, unknown>;
     expect("class" in apiState).toBe(false);
     expect("style" in apiState).toBe(false);
     expect(apiState.rowHeight).toBe(52);
@@ -976,7 +979,7 @@ describe("UTable 审查问题回归测试", () => {
     });
 
     unmountedApi.setProps({ pagination: { pageSize: 50 } });
-    const pgCfg = unmountedApi.state.value.pagination;
+    const pgCfg = unmountedApi.getProps().pagination;
     expect(typeof pgCfg === "object" && pgCfg.pageSize).toBe(50);
     expect(typeof pgCfg === "object" && pgCfg.beforeChange).toBe(beforeChange);
     expect(unmountedApi.getPagination().pageSize).toBe(50);

@@ -543,6 +543,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `radioRowKey` | `ComputedRef<RowKey \| null>`，单选选中主键镜像 |
 | `radioRow` | `ComputedRef<Row \| null>`，单选选中行数据镜像（仅匹配当前已渲染/可见视图行；分页翻页、树折叠、分组折叠或筛选隐藏时返回 `null`，同时保留 `radioRowKey`） |
 | `reload(params?, opts?)` | 配置了 `api` 时重新请求（仅在开启 `remoteSort` / `remoteFilter` 且存在激活条件时附带 `sorts` / `filters`），请求成功后默认在更新数据前清空多选与单选选中态（开启 `selection.reserveSelection: true` 时保留勾选）；未配置 `api` 时仅刷新可见行。调用 `setData(data)` 会作废在途 `reload()` 并复位其加载态 |
+| `getProps()` | 获取当前生效配置的只读浅拷贝快照（`Readonly<UTableProps<Row>>`，运行期 `Object.freeze` 冻结防原地修改） |
 | `setProps(propsOrFn)` | 增量更新配置并同步到表格，支持局部对象补丁或函数式更新 `(prev) => patch`（不含 `data` / `columns`，数据源与列定义请分别使用 `setData` / `setColumns`；统一替代 `setState` 及各类外观/开关单属性 setter，与模板 prop 统一遵循「最后一次写入生效」） |
 | `insert(records)` | 增量新增一条或多条行数据 |
 | `remove(rowKeys)` | 按主键增量删除行数据 |
@@ -567,7 +568,7 @@ createGrid(el, { columns, data, rowKey: "id" });
 | `setTableColumns(columns)` | 更名为 `setColumns(columns)`（支持数组、`Ref`、无参响应式 getter、函数式更新 `(prev) => next` 及 `undefined` 解绑） |
 | `setProps({ data, columns })` | `setProps` 不再接收 `data` / `columns`，请分别调用 `setData(data)` / `setColumns(columns)` |
 | `setTheme` / `setDensity` / `setThemeTokens` / `setHeight` / `setStickyHeader` / `setShowHeader` / `setEditIcon` / `setColumnDefaults` / `setShowOverflow` / `setShowHeaderOverflow` / `setStripe` / `setBorder` / `setLocale` / `setHighlightCrosshair` / `setScrollbarXPosition` / `setAlwaysShowScrollbar` / `setGrouping` / `setPinnedTopRows` / `setPinnedBottomRows` / `setShowErrorTooltip` | 统一收拢为 `setProps({ ... })`（原生 `GridInstance` 仍保留对应方法） |
-| `syncPaginationFromGrid()` / `syncSelectionFromGrid()` / `mount()` / `unmount()` / `consumeSyncedDataRef()` | 内部桥接已私有化，业务代码无需调用 |
+| `state` / `syncPaginationFromGrid()` / `syncSelectionFromGrid()` / `mount()` / `unmount()` / `consumeSyncedDataRef()` | 内部配置源与桥接已私有化，业务代码无需直接读写；读取配置请使用 `getProps()`，更新配置请使用 `setProps(patchOrFn)` |
 | 可变 `selectedKeys.value` / `selectedRows.value` | 类型收紧为 `readonly RowKey[]` / `readonly Row[]` 且运行期 `Object.freeze` 冻结；如需修改副本请调用 `getSelectedRowKeys()` / `getSelectedRows()` |
 
 ### 7.2 数据与事务

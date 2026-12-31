@@ -79,8 +79,14 @@ describe("vue glue layer (useTable / UseTable / UTableApi / portalPool)", () => 
       pinnedTopRows: [{ id: 0, name: "置顶", amount: 0 }],
       pinnedBottomRows: [{ id: 99, name: "置底", amount: 999 }],
     });
-    expect(fieldApi.state.value.pinnedTopRows).toHaveLength(1);
-    expect(fieldApi.state.value.pinnedBottomRows).toHaveLength(1);
+    const propsSnap = fieldApi.getProps();
+    expect(Object.isFrozen(propsSnap)).toBe(true);
+    expect(propsSnap.pinnedTopRows).toHaveLength(1);
+    expect(propsSnap.pinnedBottomRows).toHaveLength(1);
+    expect(() => {
+      (propsSnap as Record<string, unknown>).theme = "light";
+    }).toThrow(TypeError);
+    expect(fieldApi.getTheme()).toBe("dark");
     expect(fieldApi.getRecordset()).toEqual({
       insertRecords: [],
       updateRecords: [],

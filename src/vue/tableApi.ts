@@ -154,6 +154,7 @@ function buildInitialPaginationState(
 
 /** UTable 内部与 UTableApi 协作的私有桥接协议（不从包入口对外暴露） */
 export interface UTableApiInternalBridge<Row> {
+  readonly state: ShallowRef<UTableProps<Row>>;
   mount(grid: GridInstance<Row>, callbacks?: UTableApiCallbacks<Row>): void;
   unmount(expectedGrid?: GridInstance<Row>): void;
   patchState(patch: Partial<UTableProps<Row>>): void;
@@ -221,8 +222,8 @@ function updateGridProps<Row>(
  * 由 `useTable(options)` / `UseTable(options)` 返回，可在挂载前或组件任意生命周期中调用。
  */
 export class UTableApi<Row = Record<string, unknown>> {
-  /** 表格配置响应式状态源 */
-  public readonly state: ShallowRef<UTableProps<Row>>;
+  /** 内部表格配置响应式状态源（仅供 UTable 宿主通过内部桥接读取） */
+  private readonly state: ShallowRef<UTableProps<Row>>;
   /** 当前是否处于加载中 */
   public readonly loading = ref(false);
   /** 是否已完成过至少一次成功的远程请求 */
@@ -273,6 +274,7 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.loading.value = Boolean(options.loading);
     this.pagination = shallowRef<PaginationState>(buildInitialPaginationState(options.pagination));
     const bridge: UTableApiInternalBridge<Row> = {
+      state: this.state,
       mount: (grid, callbacks) => this.attachHost(grid, callbacks),
       unmount: (expectedGrid) => this.detachHost(expectedGrid),
       patchState: (patch) => this.patchState(patch),
@@ -311,11 +313,16 @@ export class UTableApi<Row = Record<string, unknown>> {
     this.state.value = { ...this.state.value, ...patch };
   }
 
+  /** 获取当前生效配置的只读浅拷贝快照（运行期冻结，防止原地篡改内部状态） */
+  getProps(): Readonly<UTableProps<Row>> {
+    return Object.freeze({ ...this.state.value });
+  }
+
   /** 更新表格配置并同步已挂载实例（支持局部对象补丁或函数式更新 `(prev) => patch`） */
   setProps(
-    propsOrFn: UTablePropsPatch<Row> | ((prev: UTableProps<Row>) => UTablePropsPatch<Row>),
+    propsOrFn: UTablePropsPatch<Row> | ((prev: Readonly<UTableProps<Row>>) => UTablePropsPatch<Row>),
   ): void {
-    const patch = isFunction(propsOrFn) ? propsOrFn(this.state.value) : propsOrFn;
+    const patch = isFunction(propsOrFn) ? propsOrFn(this.getProps()) : propsOrFn;
     let statePatch: Partial<UTableProps<Row>> = patch;
     if ("pagination" in patch && isObject(patch.pagination)) {
       const prevPg = this.state.value.pagination;

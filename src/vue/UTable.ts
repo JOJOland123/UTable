@@ -496,9 +496,9 @@ export const UTable = defineComponent({
     let grid: ReturnType<typeof createGrid<Record<string, unknown>>> | null = null;
     const eventCleanups: Array<() => void> = [];
     const apiDataSource = shallowRef<UTableProps<Record<string, unknown>>["data"]>();
-    apiDataSource.value = activeApi.state.value.data;
+    apiDataSource.value = apiInternal.state.value.data;
     const apiColumnsSource = shallowRef<UTableProps<Record<string, unknown>>["columns"]>();
-    apiColumnsSource.value = activeApi.state.value.columns;
+    apiColumnsSource.value = apiInternal.state.value.columns;
     const activeDataChannel = ref<"prop" | "api">(!isNil(props.data) ? "prop" : "api");
     const activeColumnsChannel = ref<"prop" | "api">(!isNil(props.columns) ? "prop" : "api");
     const propDataValue = computed(() => (!isNil(props.data) ? toValue(props.data) : undefined));
@@ -570,7 +570,7 @@ export const UTable = defineComponent({
 
     const getMergedOptions = (): UTableProps<Record<string, unknown>> => {
       const merged: UTableProps<Record<string, unknown>> = {
-        ...activeApi.state.value,
+        ...apiInternal.state.value,
       };
       const propKeys = Object.keys(props) as Array<keyof typeof props>;
       for (let i = 0; i < propKeys.length; i++) {
@@ -771,14 +771,14 @@ export const UTable = defineComponent({
       const baseCols = rawCols ?? effectiveColumns.value;
       if (isNil(baseCols)) return;
       lastAppliedCols = baseCols;
-      const effectiveCols = mergeUtilityColumns(baseCols, activeApi.state.value);
+      const effectiveCols = mergeUtilityColumns(baseCols, apiInternal.state.value);
       grid.setColumns(convertVueColumns(effectiveCols, portalPool, slots, tooltipPortalPool));
     };
 
     onMounted(() => {
       if (!hostEl.value) return;
-      const initialApiData = activeApi.state.value.data;
-      const initialApiColumns = activeApi.state.value.columns;
+      const initialApiData = apiInternal.state.value.data;
+      const initialApiColumns = apiInternal.state.value.columns;
       apiDataSource.value = initialApiData;
       apiColumnsSource.value = initialApiColumns;
       const merged = getMergedOptions();
@@ -816,23 +816,23 @@ export const UTable = defineComponent({
       bindForwardEvent(instance, "row-change");
       bindForwardEvent(instance, "sort-change", () => {
         apiInternal.refreshPagination();
-        const curApi = activeApi.state.value.api;
-        const curRemoteSort = activeApi.state.value.remoteSort;
+        const curApi = apiInternal.state.value.api;
+        const curRemoteSort = apiInternal.state.value.remoteSort;
         if (curApi && curRemoteSort) {
           triggerAutoReload(undefined, { resetPage: false });
         }
       });
       bindForwardEvent(instance, "filter-change", () => {
         apiInternal.refreshPagination();
-        const curApi = activeApi.state.value.api;
-        const curRemoteFilter = activeApi.state.value.remoteFilter;
+        const curApi = apiInternal.state.value.api;
+        const curRemoteFilter = apiInternal.state.value.remoteFilter;
         if (curApi && curRemoteFilter) {
           triggerAutoReload(undefined, { resetPage: false });
         }
       });
       bindForwardEvent(instance, "page-change", (payload) => {
         apiInternal.refreshPagination();
-        const curApi = activeApi.state.value.api;
+        const curApi = apiInternal.state.value.api;
         const pg = activeApi.getPagination();
         if (
           curApi &&
@@ -998,7 +998,7 @@ export const UTable = defineComponent({
           }
         },
         getFetchOptions() {
-          const s = activeApi.state.value;
+          const s = apiInternal.state.value;
           return {
             api: s.api,
             searchInfo: s.searchInfo,
@@ -1323,7 +1323,7 @@ export const UTable = defineComponent({
               if (isBoolean(diff)) {
                 apiInternal.patchState({ pagination: diff });
               } else {
-                const prevStatePg = activeApi.state.value.pagination;
+                const prevStatePg = apiInternal.state.value.pagination;
                 apiInternal.patchState({
                   pagination: {
                     ...(isObject(prevStatePg) ? prevStatePg : {}),
@@ -1413,7 +1413,7 @@ export const UTable = defineComponent({
 
     return () => {
       const fillHeight = effectiveFillHeight.value;
-      const themeVal = activeApi.state.value.theme ?? props.theme ?? "light";
+      const themeVal = apiInternal.state.value.theme ?? props.theme ?? "light";
       return h(
         "div",
         {
