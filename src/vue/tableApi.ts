@@ -21,7 +21,9 @@ import {
   getValueByPath,
   isArray,
   isBoolean,
+  isFiniteNumber,
   isFunction,
+  isNil,
   isObject,
   isRowKey,
 } from "../core/utils";
@@ -69,7 +71,7 @@ export function extractFetchedRows<Row = Record<string, unknown>>(
 }
 
 function isValidTotal(val: unknown): val is number {
-  return typeof val === "number" && Number.isFinite(val) && val >= 0;
+  return isFiniteNumber(val) && val >= 0;
 }
 
 /**
@@ -115,7 +117,7 @@ function shouldResetPagination(
   if (pagination === true) return defaults[action];
   const cfg = pagination.resetPage;
   if (cfg === false) return false;
-  if (cfg === true || cfg === undefined) return defaults[action];
+  if (cfg === true || isNil(cfg)) return defaults[action];
   return cfg[action] ?? defaults[action];
 }
 
@@ -133,10 +135,13 @@ function buildInitialPaginationState(
     };
   }
   const cfg = isObject(pagination) ? pagination : {};
-  const pageSize = Math.max(1, Math.floor(cfg.pageSize ?? 20));
-  const total = Math.max(0, Math.floor(cfg.total ?? 0));
+  const rawPageSize = isFiniteNumber(cfg.pageSize) ? cfg.pageSize : 20;
+  const rawTotal = isFiniteNumber(cfg.total) ? cfg.total : 0;
+  const rawCurrentPage = isFiniteNumber(cfg.currentPage) ? cfg.currentPage : 1;
+  const pageSize = Math.max(1, Math.floor(rawPageSize));
+  const total = Math.max(0, Math.floor(rawTotal));
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const currentPage = Math.max(1, Math.min(pageCount, Math.floor(cfg.currentPage ?? 1)));
+  const currentPage = Math.max(1, Math.min(pageCount, Math.floor(rawCurrentPage)));
   return {
     enabled: true,
     mode: cfg.mode ?? "server",
@@ -168,16 +173,16 @@ function updateGridProps<Row>(
   grid: GridInstance<Row>,
   patch: UTablePropsPatch<Row>,
 ): void {
-  if (patch.theme !== undefined) grid.setTheme?.(patch.theme);
-  if (patch.density !== undefined) grid.setDensity?.(patch.density);
+  if (!isNil(patch.theme)) grid.setTheme?.(patch.theme);
+  if (!isNil(patch.density)) grid.setDensity?.(patch.density);
   if ("themeTokens" in patch) grid.setThemeTokens?.(patch.themeTokens ?? null);
-  if (patch.loading !== undefined) grid.setLoading?.(patch.loading);
+  if (!isNil(patch.loading)) grid.setLoading?.(patch.loading);
   if ("height" in patch) grid.setHeight?.(patch.height);
   if ("stickyHeader" in patch) grid.setStickyHeader?.(patch.stickyHeader);
   if ("showOverflow" in patch) grid.setShowOverflow?.(patch.showOverflow);
   if ("showHeaderOverflow" in patch) grid.setShowHeaderOverflow?.(patch.showHeaderOverflow);
-  if (patch.showHeader !== undefined) grid.setShowHeader?.(patch.showHeader);
-  if (patch.showErrorTooltip !== undefined) grid.setShowErrorTooltip?.(patch.showErrorTooltip);
+  if (!isNil(patch.showHeader)) grid.setShowHeader?.(patch.showHeader);
+  if (!isNil(patch.showErrorTooltip)) grid.setShowErrorTooltip?.(patch.showErrorTooltip);
   const colDefaultsPatch: Partial<ColumnDefaults<Row>> = {};
   let hasColDefaults = false;
   for (let i = 0; i < COLUMN_DEFAULT_KEYS.length; i++) {
@@ -188,16 +193,27 @@ function updateGridProps<Row>(
     }
   }
   if (hasColDefaults) grid.setColumnDefaults?.(colDefaultsPatch);
-  if (patch.fit !== undefined) grid.setFit?.(patch.fit);
-  if (patch.stripe !== undefined) grid.setStripe?.(patch.stripe);
-  if (patch.border !== undefined) grid.setBorder?.(patch.border);
-  if (patch.highlightCrosshair !== undefined) grid.setHighlightCrosshair?.(patch.highlightCrosshair);
-  if (patch.scrollbarXPosition !== undefined) grid.setScrollbarXPosition?.(patch.scrollbarXPosition);
-  if (patch.alwaysShowScrollbar !== undefined) grid.setAlwaysShowScrollbar?.(patch.alwaysShowScrollbar);
+  if (!isNil(patch.fit)) grid.setFit?.(patch.fit);
+  if (!isNil(patch.stripe)) grid.setStripe?.(patch.stripe);
+  if (!isNil(patch.border)) grid.setBorder?.(patch.border);
+  if (!isNil(patch.highlightCrosshair)) grid.setHighlightCrosshair?.(patch.highlightCrosshair);
+  if (!isNil(patch.scrollbarXPosition)) grid.setScrollbarXPosition?.(patch.scrollbarXPosition);
+  if (!isNil(patch.alwaysShowScrollbar)) grid.setAlwaysShowScrollbar?.(patch.alwaysShowScrollbar);
   if ("grouping" in patch) grid.setGrouping?.(patch.grouping ?? null);
-  if (patch.locale !== undefined) grid.setLocale?.(patch.locale);
-  if (patch.pinnedTopRows !== undefined) grid.setPinnedTopRows?.(patch.pinnedTopRows);
-  if (patch.pinnedBottomRows !== undefined) grid.setPinnedBottomRows?.(patch.pinnedBottomRows);
+  if (!isNil(patch.locale)) grid.setLocale?.(patch.locale);
+  if (!isNil(patch.pinnedTopRows)) grid.setPinnedTopRows?.(patch.pinnedTopRows);
+  if (!isNil(patch.pinnedBottomRows)) grid.setPinnedBottomRows?.(patch.pinnedBottomRows);
+  if (!isNil(patch.pagination)) grid.setPagination?.(patch.pagination);
+  if ("remoteFilter" in patch || "remoteSort" in patch) {
+    const remotePatch: { remoteFilter?: boolean; remoteSort?: boolean } = {};
+    if ("remoteFilter" in patch) remotePatch.remoteFilter = Boolean(patch.remoteFilter);
+    if ("remoteSort" in patch) remotePatch.remoteSort = Boolean(patch.remoteSort);
+    (
+      grid as GridInstance<Row> & {
+        setRemoteMode?: (remote: { remoteFilter?: boolean; remoteSort?: boolean }) => void;
+      }
+    ).setRemoteMode?.(remotePatch);
+  }
 }
 
 /**
@@ -278,6 +294,8 @@ export class UTableApi<Row = Record<string, unknown>> {
 
   private detachHost(expectedGrid?: GridInstance<Row>): void {
     if (expectedGrid && this.grid !== expectedGrid) return;
+    this.requestSeq += 1;
+    this.loading.value = false;
     this.grid = null;
     this.callbacks = null;
     this.notifySelectionChanged();
@@ -298,18 +316,34 @@ export class UTableApi<Row = Record<string, unknown>> {
     propsOrFn: UTablePropsPatch<Row> | ((prev: UTableProps<Row>) => UTablePropsPatch<Row>),
   ): void {
     const patch = isFunction(propsOrFn) ? propsOrFn(this.state.value) : propsOrFn;
-    this.patchState(patch);
-    if (patch.loading !== undefined) {
+    let statePatch: Partial<UTableProps<Row>> = patch;
+    if ("pagination" in patch && isObject(patch.pagination)) {
+      const prevPg = this.state.value.pagination;
+      statePatch = {
+        ...patch,
+        pagination: {
+          ...(isObject(prevPg) ? prevPg : {}),
+          ...patch.pagination,
+        },
+      };
+    }
+    this.patchState(statePatch);
+    if (!isNil(patch.loading)) {
       this.loading.value = patch.loading;
     }
     if (this.callbacks) {
       this.callbacks.updateProps(patch);
     } else if (this.grid) {
       updateGridProps(this.grid, patch);
+      if (!isNil(patch.pagination)) {
+        this.refreshPaginationSnapshot();
+      }
+    } else if (!isNil(patch.pagination)) {
+      this.pagination.value = buildInitialPaginationState(this.state.value.pagination);
     }
   }
 
-  /** 显式更新底层表格加载态（优先尊重外部 loading prop） */
+  /** 显式更新底层表格加载态 */
   private updateGridLoading(next: boolean): void {
     if (this.callbacks?.setLoading) {
       this.callbacks.setLoading(next);
@@ -342,8 +376,12 @@ export class UTableApi<Row = Record<string, unknown>> {
     const prevPage = curPg.currentPage;
     let didResetPage = false;
     if (curPg.enabled && shouldReset && curPg.currentPage !== 1) {
-      this.grid?.setPagination({ currentPage: 1 });
-      this.refreshPaginationSnapshot();
+      if (this.grid) {
+        this.grid.setPagination({ currentPage: 1 });
+        this.refreshPaginationSnapshot();
+      } else {
+        this.setPagination({ currentPage: 1 });
+      }
       didResetPage = true;
     }
 
@@ -401,8 +439,12 @@ export class UTableApi<Row = Record<string, unknown>> {
       const latestPg = this.getPagination();
       if (latestPg.enabled && latestPg.mode !== "client") {
         const extractedTotal = extractFetchedTotal(rawRes, fetchCfg.totalField);
-        if (extractedTotal !== null) {
-          this.grid?.setPagination({ total: extractedTotal });
+        if (!isNil(extractedTotal)) {
+          if (this.grid) {
+            this.grid.setPagination({ total: extractedTotal });
+          } else {
+            this.setPagination({ total: extractedTotal });
+          }
         }
       }
       this.patchState({ data: rows });
@@ -425,8 +467,12 @@ export class UTableApi<Row = Record<string, unknown>> {
     } catch (error) {
       fetchError = error;
       if (seq === this.requestSeq && didResetPage) {
-        this.grid?.setPagination({ currentPage: prevPage });
-        this.refreshPaginationSnapshot();
+        if (this.grid) {
+          this.grid.setPagination({ currentPage: prevPage });
+          this.refreshPaginationSnapshot();
+        } else {
+          this.setPagination({ currentPage: prevPage });
+        }
       }
       if (seq !== this.requestSeq) {
         stale = true;
@@ -493,7 +539,9 @@ export class UTableApi<Row = Record<string, unknown>> {
       };
       this.patchState({ pagination: mergedPg });
     }
-    if (this.grid && isFunction(this.grid.setPagination)) {
+    if (this.callbacks?.setPagination) {
+      this.callbacks.setPagination(patch);
+    } else if (this.grid && isFunction(this.grid.setPagination)) {
       this.grid.setPagination(patch);
       this.refreshPaginationSnapshot();
     } else {
@@ -564,7 +612,7 @@ export class UTableApi<Row = Record<string, unknown>> {
    * - 替换数据时作废在途 reload 请求并复位加载态。
    */
   setData(data: UTableDataInput<Row> | undefined): void {
-    if (data === undefined) {
+    if (isNil(data)) {
       this.patchState({ data: undefined });
       this.callbacks?.setData?.(undefined);
       return;
@@ -641,7 +689,7 @@ export class UTableApi<Row = Record<string, unknown>> {
    * - 传 `undefined` 解绑时，若外部 `:columns` prop 有值则回退至 prop，否则停止监听并保持当前视图。
    */
   setColumns(columns: UTableColumnsInput<Row> | undefined): void {
-    if (columns === undefined) {
+    if (isNil(columns)) {
       this.patchState({ columns: undefined });
       this.callbacks?.setColumns(undefined);
       return;

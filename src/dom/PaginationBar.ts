@@ -105,6 +105,7 @@ export class PaginationBar {
   private resizeObserver: ResizeObserver | null = null;
   private sizeMenuEl: HTMLDivElement | null = null;
   private sizeTriggerEl: HTMLButtonElement | null = null;
+  private jumperInputEl: HTMLInputElement | null = null;
   private sizeMenuCleanup: (() => void) | null = null;
 
   private visible = false;
@@ -246,6 +247,7 @@ export class PaginationBar {
     if (this.destroyed || this.wrapEl) return;
     const wrap = document.createElement("div");
     wrap.className = "ut-pagination-wrap";
+    wrap.style.display = "none";
 
     const bar = document.createElement("div");
     bar.className = "ut-pagination";
@@ -419,6 +421,7 @@ export class PaginationBar {
 
     if (renderKey !== this.lastRenderKey) {
       this.closeSizeMenu();
+      this.jumperInputEl = null;
       this.lastRenderKey = renderKey;
       bar.dataset.align = align;
       bar.classList.toggle("is-disabled", disabled);
@@ -560,6 +563,7 @@ export class PaginationBar {
           input.addEventListener("blur", commitJump);
 
           jumperWrap.appendChild(input);
+          this.jumperInputEl = input;
 
           if (loc.paginationPage) {
             const suffix = document.createElement("span");
@@ -572,6 +576,11 @@ export class PaginationBar {
       }
 
       bar.replaceChildren(frag);
+    } else if (this.jumperInputEl) {
+      const currentStr = String(state.currentPage);
+      if (this.jumperInputEl.value !== currentStr) {
+        this.jumperInputEl.value = currentStr;
+      }
     }
 
     const measured = wrap.offsetHeight || this.cachedHeight || DEFAULT_PAGINATION_HEIGHT;
@@ -591,6 +600,7 @@ export class PaginationBar {
     this.wrapEl = null;
     this.barEl = null;
     this.customSlotEl = null;
+    this.jumperInputEl = null;
     this.visible = false;
     this.cachedHeight = 0;
     this.lastStickyOffset = 0;

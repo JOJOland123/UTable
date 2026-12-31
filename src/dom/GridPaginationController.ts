@@ -1,7 +1,11 @@
 import {
+  isFiniteNumber,
+  isFunction,
+  isNil,
   isObject,
   type GridEventMap,
   type GridLocale,
+  type PaginationBeforeChangePayload,
   type PaginationConfig,
   type PaginationLayoutItem,
   type PaginationMode,
@@ -76,6 +80,9 @@ export class GridPaginationController<Row> {
   private autoSeq: boolean;
   private resetPage: boolean | PaginationResetConfig | undefined;
   private hideBuiltin: boolean;
+  private beforeChange: PaginationConfig["beforeChange"];
+  private destroyed = false;
+  private pendingChangeSeq = 0;
 
   constructor(options: GridPaginationControllerOptions) {
     this.getDisplayRowCount = options.getDisplayRowCount;
@@ -107,17 +114,41 @@ export class GridPaginationController<Row> {
     this.autoSeq = initObj?.autoSeq !== false;
     this.resetPage = initObj?.resetPage;
     this.hideBuiltin = Boolean(initObj?.hideBuiltin);
+    this.beforeChange = initObj?.beforeChange;
 
     this.bar = new PaginationBar({
       rootEl: options.rootEl,
       getLocale: options.getLocale,
       getPopupLayerOptions: options.getPopupLayerOptions,
-      onPageChange: (nextPage) => {
+      onPageChange: (nextPage) => this.requestPageChange(nextPage),
+      onPageSizeChange: (nextSize) => this.requestPageSizeChange(nextSize),
+      onHeightChange: options.onHeightChange,
+    });
+  }
+
+  /** 请求切换至指定页码（内置分页条与自定义 #pagination 插槽共用同一状态机与 beforeChange 拦截） */
+  requestPageChange(nextPage: number): void {
+    if (!this.enabled || !isFiniteNumber(nextPage)) return;
+    const snapBefore = this.getSnapshot();
+    const clamped = Math.max(1, Math.min(snapBefore.pageCount, Math.floor(nextPage)));
+    if (clamped === this.currentPage) return;
+    this.runWithBeforeChange(
+      {
+        currentPage: this.currentPage,
+        pageSize: this.pageSize,
+        nextPage: clamped,
+        nextPageSize: this.pageSize,
+        reason: "page",
+      },
+      () => {
         if (!this.enabled) return;
-        const snapBefore = this.getSnapshot();
-        const clamped = Math.max(1, Math.min(snapBefore.pageCount, Math.floor(nextPage)));
-        if (clamped === this.currentPage) return;
-        this.currentPage = clamped;
+        const latestSnap = this.getSnapshot();
+        const latestClamped = Math.max(1, Math.min(latestSnap.pageCount, Math.floor(nextPage)));
+        if (latestClamped === this.currentPage) {
+          this.renderBar();
+          return;
+        }
+        this.currentPage = latestClamped;
         if (this.autoScrollTop) {
           this.onResetScrollTop();
         }
@@ -132,16 +163,36 @@ export class GridPaginationController<Row> {
         this.onAfterPageMutation();
         this.emitPageChange("page");
       },
-      onPageSizeChange: (nextSize) => {
+    );
+  }
+
+  /** 请求切换每页条数（内置分页条与自定义 #pagination 插槽共用同一状态机与 beforeChange 拦截） */
+  requestPageSizeChange(nextSize: number): void {
+    if (!this.enabled || !isFiniteNumber(nextSize)) return;
+    const validSize = Math.max(1, Math.floor(nextSize));
+    if (validSize === this.pageSize) return;
+    const nextTotal = this.getSnapshot().total;
+    const nextPageCount = Math.max(1, Math.ceil(nextTotal / validSize));
+    const nextPage = this.shouldResetOn("pageSize")
+      ? 1
+      : Math.max(1, Math.min(nextPageCount, this.currentPage));
+    this.runWithBeforeChange(
+      {
+        currentPage: this.currentPage,
+        pageSize: this.pageSize,
+        nextPage,
+        nextPageSize: validSize,
+        reason: "page-size",
+      },
+      () => {
         if (!this.enabled) return;
-        const validSize = Math.max(1, Math.floor(nextSize));
-        if (validSize === this.pageSize) return;
+        const latestTotal = this.getSnapshot().total;
+        const latestPageCount = Math.max(1, Math.ceil(latestTotal / validSize));
+        const latestNextPage = this.shouldResetOn("pageSize")
+          ? 1
+          : Math.max(1, Math.min(latestPageCount, this.currentPage));
         this.pageSize = validSize;
-        if (this.shouldResetOn("pageSize")) {
-          this.currentPage = 1;
-        } else {
-          this.currentPage = this.getSnapshot().currentPage;
-        }
+        this.currentPage = latestNextPage;
         if (this.autoScrollTop) {
           this.onResetScrollTop();
         }
@@ -156,8 +207,50 @@ export class GridPaginationController<Row> {
         this.onAfterPageMutation();
         this.emitPageChange("page-size");
       },
-      onHeightChange: options.onHeightChange,
-    });
+    );
+  }
+
+  /** 执行翻页/切页大小前置拦截钩子（未配置时同步提交） */
+  private runWithBeforeChange(
+    payload: PaginationBeforeChangePayload,
+    commit: () => void,
+  ): void {
+    const hook = this.beforeChange;
+    if (!hook) {
+      commit();
+      return;
+    }
+    const seq = ++this.pendingChangeSeq;
+    let result: boolean | void | Promise<boolean | void>;
+    try {
+      result = hook(payload);
+    } catch {
+      this.renderBar();
+      return;
+    }
+    if (isObject(result) && isFunction((result as PromiseLike<unknown>).then)) {
+      Promise.resolve(result).then(
+        (allow) => {
+          if (this.destroyed || seq !== this.pendingChangeSeq) return;
+          if (allow === false) {
+            this.renderBar();
+            return;
+          }
+          commit();
+        },
+        () => {
+          if (!this.destroyed && seq === this.pendingChangeSeq) {
+            this.renderBar();
+          }
+        },
+      );
+      return;
+    }
+    if (result === false) {
+      this.renderBar();
+      return;
+    }
+    commit();
   }
 
   /**
@@ -174,7 +267,7 @@ export class GridPaginationController<Row> {
       pageSize: true,
       reload: false,
     };
-    if (this.resetPage === true || this.resetPage === undefined) {
+    if (this.resetPage === true || isNil(this.resetPage)) {
       return defaults[action];
     }
     return this.resetPage[action] ?? defaults[action];
@@ -307,6 +400,7 @@ export class GridPaginationController<Row> {
    * @returns 变更对切片、序号、滚动与吸底模式的影响标记
    */
   applyPatch(patch: boolean | Partial<PaginationConfig>): PaginationPatchEffect {
+    this.pendingChangeSeq += 1;
     const prevEnabled = this.enabled;
     const prevMode = this.mode;
     const prevPage = this.currentPage;
@@ -320,32 +414,39 @@ export class GridPaginationController<Row> {
       this.enabled = true;
     } else {
       this.enabled = true;
-      if (patch.mode !== undefined) this.mode = patch.mode;
-      if (patch.currentPage !== undefined) {
+      if ("mode" in patch) this.mode = patch.mode ?? "server";
+      if (isFiniteNumber(patch.currentPage)) {
         this.currentPage = Math.max(1, Math.floor(patch.currentPage));
       }
-      if (patch.pageSize !== undefined) {
+      if (isFiniteNumber(patch.pageSize)) {
         this.pageSize = Math.max(1, Math.floor(patch.pageSize));
       }
-      if (patch.total !== undefined) {
+      if (isFiniteNumber(patch.total)) {
         this.total = Math.max(0, Math.floor(patch.total));
       }
-      if (patch.pageSizes !== undefined && patch.pageSizes.length > 0) {
-        this.pageSizes = patch.pageSizes.slice();
+      if ("pageSizes" in patch) {
+        this.pageSizes =
+          patch.pageSizes && patch.pageSizes.length > 0
+            ? patch.pageSizes.slice()
+            : DEFAULT_PAGE_SIZES.slice();
       }
-      if (patch.layout !== undefined && patch.layout.length > 0) {
-        this.layout = patch.layout.slice();
+      if ("layout" in patch) {
+        this.layout =
+          patch.layout && patch.layout.length > 0
+            ? patch.layout.slice()
+            : DEFAULT_PAGINATION_LAYOUT.slice();
       }
-      if (patch.align !== undefined) this.align = patch.align;
-      if (patch.hideOnSinglePage !== undefined) {
-        this.hideOnSinglePage = patch.hideOnSinglePage;
+      if ("align" in patch) this.align = patch.align ?? "right";
+      if ("hideOnSinglePage" in patch) {
+        this.hideOnSinglePage = Boolean(patch.hideOnSinglePage);
       }
-      if (patch.disabled !== undefined) this.disabled = patch.disabled;
+      if ("disabled" in patch) this.disabled = Boolean(patch.disabled);
       if ("sticky" in patch) this.sticky = patch.sticky;
-      if (patch.autoScrollTop !== undefined) this.autoScrollTop = patch.autoScrollTop;
-      if (patch.autoSeq !== undefined) this.autoSeq = patch.autoSeq;
+      if ("autoScrollTop" in patch) this.autoScrollTop = patch.autoScrollTop !== false;
+      if ("autoSeq" in patch) this.autoSeq = patch.autoSeq !== false;
       if ("resetPage" in patch) this.resetPage = patch.resetPage;
-      if (patch.hideBuiltin !== undefined) this.hideBuiltin = patch.hideBuiltin;
+      if ("hideBuiltin" in patch) this.hideBuiltin = Boolean(patch.hideBuiltin);
+      if ("beforeChange" in patch) this.beforeChange = patch.beforeChange;
     }
 
     const pageOrSizeChanged = prevPage !== this.currentPage || prevSize !== this.pageSize;
@@ -392,6 +493,8 @@ export class GridPaginationController<Row> {
 
   /** 销毁分页条 DOM 与监听 */
   destroy(): void {
+    this.destroyed = true;
+    this.pendingChangeSeq += 1;
     this.bar.destroy();
   }
 }

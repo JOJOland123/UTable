@@ -30,6 +30,16 @@ export function isArray(val: unknown): val is unknown[] {
   return Array.isArray(val);
 }
 
+/** 判断值是否为 null 或 undefined（0、false、空串、空数组均视为有值） */
+export function isNil(val: unknown): val is null | undefined {
+  return val === null || val === undefined;
+}
+
+/** 判断值是否为有限数值（自动排除 null、undefined、NaN 与 Infinity） */
+export function isFiniteNumber(val: unknown): val is number {
+  return isNumber(val) && Number.isFinite(val);
+}
+
 /** 行对象隐式稳定键弱引用表（零对象污染，随行对象自动 GC 释放） */
 const autoRowKeyMap = new WeakMap<object, string>();
 let autoRowKeySeq = 0;
@@ -55,7 +65,7 @@ function unwrapRawObject(obj: object): object {
  * 空字符串 `""` 视为缺失，避免新建空白表单行彼此撞键。
  */
 export function isRowKey(val: unknown): val is RowKey {
-  return (typeof val === "string" && val !== "") || (typeof val === "number" && Number.isFinite(val));
+  return (isString(val) && val !== "") || isFiniteNumber(val);
 }
 
 /**
@@ -68,7 +78,7 @@ export function getOrCreateAutoRowKey(row: unknown, fallbackIndex: number): RowK
   if (!isObject(row)) return fallbackIndex;
   const raw = unwrapRawObject(row);
   let key = autoRowKeyMap.get(raw);
-  if (key === undefined) {
+  if (isNil(key)) {
     key = `__ut_row_${++autoRowKeySeq}`;
     autoRowKeyMap.set(raw, key);
   }
@@ -86,7 +96,7 @@ export function inheritAutoRowKey(prevRow: unknown, nextRow: unknown): void {
   const rawNext = unwrapRawObject(nextRow);
   if (rawPrev === rawNext) return;
   const existing = autoRowKeyMap.get(rawPrev);
-  if (existing !== undefined && !autoRowKeyMap.has(rawNext)) {
+  if (!isNil(existing) && !autoRowKeyMap.has(rawNext)) {
     autoRowKeyMap.set(rawNext, existing);
   }
 }
@@ -97,7 +107,7 @@ export function inheritAutoRowKey(prevRow: unknown, nextRow: unknown): void {
  * @param path 字段路径
  */
 export function getValueByPath(target: unknown, path: string): unknown {
-  if (!path || target === null || target === undefined) return undefined;
+  if (!path || isNil(target)) return undefined;
   if (!path.includes(".")) {
     return (target as Record<string, unknown>)[path];
   }
@@ -140,7 +150,7 @@ export function setValueByPath(target: unknown, path: string, value: unknown): v
     }
   }
   const lastKey = segments[segments.length - 1];
-  if (lastKey !== undefined) {
+  if (!isNil(lastKey)) {
     current[lastKey] = value;
   }
 }
@@ -177,7 +187,7 @@ export function setValueByPathImmutable<T>(target: T, path: string, value: unkno
     current = clonedNext;
   }
   const lastKey = segments[segments.length - 1];
-  if (lastKey !== undefined) {
+  if (!isNil(lastKey)) {
     current[lastKey] = value;
   }
   return root as T;

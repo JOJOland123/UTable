@@ -15,11 +15,17 @@ import {
   type PropType,
 } from "vue";
 import {
+  type CellContext,
   type CellTooltipConfig,
   type CellTooltipRenderParams,
+  type ClipboardConfig,
   type ColumnDefaults,
   type ColumnFilterConfig,
+  type ColumnFilterMap,
+  type ContextMenuConfig,
   type ExpandConfig,
+  type FlashConfig,
+  type FocusExpandConfig,
   type FullWidthRenderParams,
   type FullWidthRowConfig,
   type GridBorderMode,
@@ -30,11 +36,21 @@ import {
   type GridOptions,
   type GridThemeTokens,
   type GroupConfig,
+  type HeaderRenderParams,
   type OverflowMode,
   type PaginationConfig,
+  type RowDragConfig,
+  type RowHeightMode,
+  type RowValidator,
+  type SearchConfig,
+  type SelectionConfig,
+  type SpanMethod,
+  type StatusBarConfig,
   type StickyHeaderConfig,
+  type TreeConfig,
+  type UndoRedoConfig,
 } from "../core";
-import { isObject } from "../core/utils";
+import { isNil, isObject } from "../core/utils";
 import { createGrid } from "../dom";
 import {
   arePaginationValuesEqual,
@@ -49,10 +65,12 @@ import {
 import { createVuePortalPool, VuePortalLayer } from "./portal";
 import { getTableApiInternal, UTableApi } from "./tableApi";
 import type {
+  UTableEventPayloadMap,
   UTableFetchFn,
   UTableFetchParams,
   UTableProps,
   VueColumnDef,
+  VueExpandConfig,
   VueTooltipConfig,
   VueUtilityColumnOption,
 } from "./types";
@@ -69,7 +87,7 @@ function diffPaginationProp(
   prev: boolean | PaginationConfig | undefined,
   next: boolean | PaginationConfig | undefined,
 ): boolean | Partial<PaginationConfig> | null {
-  if (next === undefined) return null;
+  if (isNil(next)) return null;
   if (!isObject(prev) || !isObject(next)) {
     return Object.is(prev, next) ? null : next;
   }
@@ -80,6 +98,12 @@ function diffPaginationProp(
   for (const key of Object.keys(nextRec)) {
     if (!arePaginationValuesEqual(prevRec[key], nextRec[key])) {
       patch[key] = nextRec[key];
+      hasDiff = true;
+    }
+  }
+  for (const key of Object.keys(prevRec)) {
+    if (!(key in nextRec) && !isNil(prevRec[key])) {
+      patch[key] = undefined;
       hasDiff = true;
     }
   }
@@ -134,7 +158,7 @@ export const UTable = defineComponent({
       type: [Boolean, Object] as PropType<VueUtilityColumnOption<Record<string, unknown>>>,
       default: undefined,
     },
-    /** 快捷后置操作列（true 或局部列配置，默认右固定、配合 #action 插槽使用；columns 已手写同 field/colId 列时自动去重） */
+    /** 快捷后置操作列（true 或局部列配置，默认右固定、配合 #action 插槽使用；columns 已手写同 field 列时自动去重） */
     showAction: {
       type: [Boolean, Object] as PropType<VueUtilityColumnOption<Record<string, unknown>>>,
       default: undefined,
@@ -214,17 +238,17 @@ export const UTable = defineComponent({
     },
     /** 无固定列宽总和不足容器时是否自动按比例平分撑满剩余宽度 */
     fit: { type: Boolean, default: undefined },
-    /** 全局 Tooltip 浮层开关或样式/延时配置 */
+    /** 全局 Tooltip 浮层开关或样式/延时配置（仅初始化生效） */
     tooltip: {
       type: [Boolean, Object] as PropType<boolean | VueTooltipConfig<Record<string, unknown>>>,
       default: undefined,
     },
-    /** 浮层（Tooltip/筛选/菜单/校验气泡）自定义挂载容器 */
+    /** 浮层（Tooltip/筛选/菜单/校验气泡）自定义挂载容器（仅初始化生效） */
     popupContainer: {
       type: [Object, Function] as PropType<GridOptions<Record<string, unknown>>["popupContainer"]>,
       default: undefined,
     },
-    /** 浮层基础层级 z-index 覆盖值 */
+    /** 浮层基础层级 z-index 覆盖值（仅初始化生效） */
     popupZIndex: { type: Number, default: undefined },
     /** 校验失败后是否自动在首个报错单元格上弹出错误提示气泡 */
     showErrorTooltip: { type: Boolean, default: undefined },
@@ -300,33 +324,167 @@ export const UTable = defineComponent({
       type: Boolean,
       default: undefined,
     },
+    /** 全局默认行高模式 */
+    rowHeight: {
+      type: [Number, String, Function] as PropType<RowHeightMode<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 是否允许鼠标拖拽单行底部边缘实时调整行高 */
+    rowResizable: { type: Boolean, default: undefined },
+    /** 是否开启表头原生 Pointer 拖拽调整列顺序 */
+    columnDraggable: { type: Boolean, default: undefined },
+    /** 行顺序及树形节点跨级拖拽配置 */
+    rowDrag: {
+      type: [Boolean, Object] as PropType<boolean | RowDragConfig<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 三区独立单元格合并计算回调 */
+    spanMethod: {
+      type: Function as PropType<SpanMethod<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 卡片式行间距 */
+    rowGap: { type: Number, default: undefined },
+    /** 是否开启基于列 summary 钩子的置底表尾汇总行 */
+    showSummary: { type: Boolean, default: undefined },
+    /** 自动汇总行第一列展示的汇总标签文案 */
+    summaryLabel: { type: String, default: undefined },
+    /** 行展开配置（内容通过 #expand 插槽渲染） */
+    expandable: {
+      type: Object as PropType<VueExpandConfig<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 数据行前方的自定义附属通栏行配置（内容通过 #row-before 插槽渲染） */
+    getRowBefore: {
+      type: Function as PropType<UTableProps<Record<string, unknown>>["getRowBefore"]>,
+      default: undefined,
+    },
+    /** 数据行后方的自定义附属通栏行配置（内容通过 #row-after 插槽渲染） */
+    getRowAfter: {
+      type: Function as PropType<UTableProps<Record<string, unknown>>["getRowAfter"]>,
+      default: undefined,
+    },
+    /** 是否点击高亮当前行 */
+    highlightCurrentRow: { type: Boolean, default: undefined },
+    /** 是否鼠标悬停高亮整行 */
+    highlightHoverRow: { type: Boolean, default: undefined },
+    /** 自定义行样式类名钩子 */
+    rowClassName: {
+      type: Function as PropType<(row: Record<string, unknown>, index: number) => string>,
+      default: undefined,
+    },
+    /** 自定义行内联样式钩子 */
+    rowStyle: {
+      type: Function as PropType<GridOptions<Record<string, unknown>>["rowStyle"]>,
+      default: undefined,
+    },
+    /** 自定义单元格样式类名钩子 */
+    cellClassName: {
+      type: Function as PropType<(params: CellContext<Record<string, unknown>>) => string>,
+      default: undefined,
+    },
+    /** 自定义单元格内联样式钩子 */
+    cellStyle: {
+      type: Function as PropType<GridOptions<Record<string, unknown>>["cellStyle"]>,
+      default: undefined,
+    },
+    /** 自定义表头单元格样式类名钩子 */
+    headerCellClassName: {
+      type: Function as PropType<(params: HeaderRenderParams<Record<string, unknown>>) => string>,
+      default: undefined,
+    },
+    /** 窄列点击/聚焦原地浮起扩宽配置 */
+    focusExpand: {
+      type: [Boolean, Object] as PropType<boolean | FocusExpandConfig>,
+      default: undefined,
+    },
+    /** 表格多选 / 单选行为配置 */
+    selection: {
+      type: Object as PropType<SelectionConfig<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 是否开启 Excel 风格单元格框选 */
+    rangeSelection: { type: Boolean, default: undefined },
+    /** 剪贴板 Ctrl+C / Ctrl+V 复制粘贴配置 */
+    clipboard: {
+      type: [Boolean, Object] as PropType<boolean | ClipboardConfig<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 树形层级数据配置 */
+    tree: {
+      type: Object as PropType<TreeConfig<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 全表字段级校验规则 */
+    rowSchema: {
+      type: [Object, Function] as PropType<RowValidator<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 底部聚合状态栏配置 */
+    statusBar: {
+      type: [Boolean, Object] as PropType<boolean | StatusBarConfig>,
+      default: undefined,
+    },
+    /** 撤销重做栈与脏单元格标记配置 */
+    undoRedo: {
+      type: [Boolean, Object] as PropType<boolean | UndoRedoConfig>,
+      default: undefined,
+    },
+    /** 右键上下文菜单配置 */
+    contextMenu: {
+      type: [Boolean, Object] as PropType<boolean | ContextMenuConfig<Record<string, unknown>>>,
+      default: undefined,
+    },
+    /** 表内 Ctrl+F 查找定位与替换配置 */
+    search: {
+      type: [Boolean, Object] as PropType<boolean | SearchConfig>,
+      default: undefined,
+    },
+    /** 单元格值更新/粘贴/撤销时短暂高亮闪烁提示 */
+    flashChanges: {
+      type: [Boolean, Object] as PropType<boolean | FlashConfig>,
+      default: undefined,
+    },
+    /** 初始默认生效的表头筛选条件 */
+    defaultFilters: {
+      type: Object as PropType<ColumnFilterMap>,
+      default: undefined,
+    },
   },
-  emits: [
-    "row-click",
-    "cell-click",
-    "checkbox-change",
-    "radio-change",
-    "row-change",
-    "sort-change",
-    "filter-change",
-    "scroll",
-    "range-selection-change",
-    "copy",
-    "paste",
-    "tree-expand-change",
-    "expand-change",
-    "validation-change",
-    "column-reorder",
-    "row-drag-end",
-    "row-resize",
-    "group-expand-change",
-    "history-change",
-    "search-change",
-    "page-change",
-    "fetch-end",
-    "destroy",
-  ],
-  setup(props, { attrs, emit, expose, slots }) {
+  emits: {
+    "row-click": (_payload: Parameters<UTableEventPayloadMap["row-click"]>[0]) => true,
+    "cell-click": (_payload: Parameters<UTableEventPayloadMap["cell-click"]>[0]) => true,
+    "checkbox-change": (_payload: Parameters<UTableEventPayloadMap["checkbox-change"]>[0]) => true,
+    "radio-change": (_payload: Parameters<UTableEventPayloadMap["radio-change"]>[0]) => true,
+    "row-change": (_payload: Parameters<UTableEventPayloadMap["row-change"]>[0]) => true,
+    "sort-change": (_payload: Parameters<UTableEventPayloadMap["sort-change"]>[0]) => true,
+    "filter-change": (_payload: Parameters<UTableEventPayloadMap["filter-change"]>[0]) => true,
+    scroll: (_payload: Parameters<UTableEventPayloadMap["scroll"]>[0]) => true,
+    "range-selection-change": (
+      _payload: Parameters<UTableEventPayloadMap["range-selection-change"]>[0],
+    ) => true,
+    copy: (_payload: Parameters<UTableEventPayloadMap["copy"]>[0]) => true,
+    paste: (_payload: Parameters<UTableEventPayloadMap["paste"]>[0]) => true,
+    "tree-expand-change": (
+      _payload: Parameters<UTableEventPayloadMap["tree-expand-change"]>[0],
+    ) => true,
+    "expand-change": (_payload: Parameters<UTableEventPayloadMap["expand-change"]>[0]) => true,
+    "validation-change": (
+      _payload: Parameters<UTableEventPayloadMap["validation-change"]>[0],
+    ) => true,
+    "column-reorder": (_payload: Parameters<UTableEventPayloadMap["column-reorder"]>[0]) => true,
+    "row-drag-end": (_payload: Parameters<UTableEventPayloadMap["row-drag-end"]>[0]) => true,
+    "row-resize": (_payload: Parameters<UTableEventPayloadMap["row-resize"]>[0]) => true,
+    "group-expand-change": (
+      _payload: Parameters<UTableEventPayloadMap["group-expand-change"]>[0],
+    ) => true,
+    "history-change": (_payload: Parameters<UTableEventPayloadMap["history-change"]>[0]) => true,
+    "search-change": (_payload: Parameters<UTableEventPayloadMap["search-change"]>[0]) => true,
+    "page-change": (_payload: Parameters<UTableEventPayloadMap["page-change"]>[0]) => true,
+    "fetch-end": (_payload: Parameters<UTableEventPayloadMap["fetch-end"]>[0]) => true,
+    destroy: () => true,
+  },
+  setup(props, { emit, expose, slots }) {
     const hostEl = ref<HTMLDivElement | null>(null);
     const paginationSlotHost = ref<HTMLDivElement | null>(null);
     const portalPool = createVuePortalPool();
@@ -341,41 +499,39 @@ export const UTable = defineComponent({
     apiDataSource.value = activeApi.state.value.data;
     const apiColumnsSource = shallowRef<UTableProps<Record<string, unknown>>["columns"]>();
     apiColumnsSource.value = activeApi.state.value.columns;
-    const activeDataChannel = ref<"prop" | "api">(props.data !== undefined ? "prop" : "api");
-    const activeColumnsChannel = ref<"prop" | "api">(props.columns !== undefined ? "prop" : "api");
-    const propDataValue = computed(() =>
-      props.data !== undefined ? toValue(props.data) : undefined,
-    );
+    const activeDataChannel = ref<"prop" | "api">(!isNil(props.data) ? "prop" : "api");
+    const activeColumnsChannel = ref<"prop" | "api">(!isNil(props.columns) ? "prop" : "api");
+    const propDataValue = computed(() => (!isNil(props.data) ? toValue(props.data) : undefined));
     const propColumnsValue = computed(() =>
-      props.columns !== undefined ? toValue(props.columns) : undefined,
+      !isNil(props.columns) ? toValue(props.columns) : undefined,
     );
     const dataPushVersion = ref(0);
     const columnsPushVersion = ref(0);
     const effectiveData = computed(() =>
-      activeDataChannel.value === "prop" && propDataValue.value !== undefined
+      activeDataChannel.value === "prop" && !isNil(propDataValue.value)
         ? propDataValue.value
-        : apiDataSource.value !== undefined
+        : !isNil(apiDataSource.value)
           ? toValue(apiDataSource.value)
           : undefined,
     );
     const effectiveColumns = computed(() =>
-      activeColumnsChannel.value === "prop" && propColumnsValue.value !== undefined
+      activeColumnsChannel.value === "prop" && !isNil(propColumnsValue.value)
         ? propColumnsValue.value
-        : apiColumnsSource.value !== undefined
+        : !isNil(apiColumnsSource.value)
           ? toValue(apiColumnsSource.value)
           : undefined,
     );
     watch(
       propDataValue,
       (next) => {
-        activeDataChannel.value = next !== undefined ? "prop" : "api";
+        activeDataChannel.value = !isNil(next) ? "prop" : "api";
       },
       { flush: "sync" },
     );
     watch(
       propColumnsValue,
       (next) => {
-        activeColumnsChannel.value = next !== undefined ? "prop" : "api";
+        activeColumnsChannel.value = !isNil(next) ? "prop" : "api";
       },
       { flush: "sync" },
     );
@@ -386,6 +542,22 @@ export const UTable = defineComponent({
     let latestStickyHeader: boolean | StickyHeaderConfig | undefined;
     const effectiveFillHeight = ref(false);
 
+    const triggerAutoReload = (
+      params?: UTableFetchParams,
+      options?: { resetPage?: boolean },
+    ): void => {
+      void activeApi.reload(params, options).catch(() => {});
+    };
+
+    const applyGridPagination = (patch: boolean | Partial<PaginationConfig>): void => {
+      if (!grid) return;
+      if (slots.pagination && !paginationSlotHost.value && patch !== false) {
+        paginationSlotHost.value = grid.getPaginationSlotHost?.() ?? null;
+      }
+      grid.setPagination(withHideBuiltinPagination(patch, Boolean(slots.pagination)) ?? false);
+      apiInternal.refreshPagination();
+    };
+
     /** 同步外层容器是否占满父高（与内核 getEffectiveHeight 策略一致，同时响应 prop 与 tableApi 命令式更新） */
     const updateFillHeight = (
       nextHeight: number | "auto" | undefined,
@@ -393,64 +565,22 @@ export const UTable = defineComponent({
     ): void => {
       latestHeight = nextHeight;
       latestStickyHeader = nextSticky;
-      effectiveFillHeight.value = nextHeight === undefined && !nextSticky;
+      effectiveFillHeight.value = isNil(nextHeight) && !nextSticky;
     };
 
     const getMergedOptions = (): UTableProps<Record<string, unknown>> => {
-      const apiState = activeApi.state.value;
       const merged: UTableProps<Record<string, unknown>> = {
-        ...apiState,
-        ...(attrs as Partial<UTableProps<Record<string, unknown>>>),
+        ...activeApi.state.value,
       };
-      if (props.data !== undefined) merged.data = props.data;
-      if (props.columns !== undefined) merged.columns = props.columns;
-      if (props.showCheckbox !== undefined) merged.showCheckbox = props.showCheckbox;
-      if (props.showRadio !== undefined) merged.showRadio = props.showRadio;
-      if (props.showSeq !== undefined) merged.showSeq = props.showSeq;
-      if (props.showExpand !== undefined) merged.showExpand = props.showExpand;
-      if (props.showDrag !== undefined) merged.showDrag = props.showDrag;
-      if (props.showAction !== undefined) merged.showAction = props.showAction;
-      if (props.rowKey !== undefined) merged.rowKey = props.rowKey;
-      if (props.getRowKey !== undefined) merged.getRowKey = props.getRowKey;
-      if (props.height !== undefined) merged.height = props.height;
-      if (props.theme !== undefined) merged.theme = props.theme;
-      if (props.density !== undefined) merged.density = props.density;
-      if (props.themeTokens !== undefined) merged.themeTokens = props.themeTokens;
-      if (props.stripe !== undefined) merged.stripe = props.stripe;
-      if (props.border !== undefined) merged.border = props.border;
-      if (props.highlightCrosshair !== undefined) merged.highlightCrosshair = props.highlightCrosshair;
-      if (props.scrollbarXPosition !== undefined) merged.scrollbarXPosition = props.scrollbarXPosition;
-      if (props.alwaysShowScrollbar !== undefined) merged.alwaysShowScrollbar = props.alwaysShowScrollbar;
-      if (props.grouping !== undefined) merged.grouping = props.grouping;
-      if (props.locale !== undefined) merged.locale = props.locale;
-      if (props.loading !== undefined) merged.loading = props.loading;
-      if (props.showOverflow !== undefined) merged.showOverflow = props.showOverflow;
-      if (props.showHeaderOverflow !== undefined) merged.showHeaderOverflow = props.showHeaderOverflow;
-      if (props.showHeader !== undefined) merged.showHeader = props.showHeader;
-      if (props.editIcon !== undefined) merged.editIcon = props.editIcon;
-      if (props.align !== undefined) merged.align = props.align;
-      if (props.resizable !== undefined) merged.resizable = props.resizable;
-      if (props.sortable !== undefined) merged.sortable = props.sortable;
-      if (props.minWidth !== undefined) merged.minWidth = props.minWidth;
-      if (props.filter !== undefined) merged.filter = props.filter;
-      if (props.fit !== undefined) merged.fit = props.fit;
-      if (props.tooltip !== undefined) merged.tooltip = props.tooltip;
-      if (props.popupContainer !== undefined) merged.popupContainer = props.popupContainer;
-      if (props.popupZIndex !== undefined) merged.popupZIndex = props.popupZIndex;
-      if (props.showErrorTooltip !== undefined) merged.showErrorTooltip = props.showErrorTooltip;
-      if (props.pinnedTopRows !== undefined) merged.pinnedTopRows = props.pinnedTopRows;
-      if (props.pinnedBottomRows !== undefined) merged.pinnedBottomRows = props.pinnedBottomRows;
-      if (props.stickyHeader !== undefined) merged.stickyHeader = props.stickyHeader;
-      if (props.pagination !== undefined) merged.pagination = props.pagination;
-      if (props.api !== undefined) merged.api = props.api;
-      if (props.immediate !== undefined) merged.immediate = props.immediate;
-      if (props.searchInfo !== undefined) merged.searchInfo = props.searchInfo;
-      if (props.beforeFetch !== undefined) merged.beforeFetch = props.beforeFetch;
-      if (props.afterFetch !== undefined) merged.afterFetch = props.afterFetch;
-      if (props.fetchField !== undefined) merged.fetchField = props.fetchField;
-      if (props.totalField !== undefined) merged.totalField = props.totalField;
-      if (props.remoteFilter !== undefined) merged.remoteFilter = props.remoteFilter;
-      if (props.remoteSort !== undefined) merged.remoteSort = props.remoteSort;
+      const propKeys = Object.keys(props) as Array<keyof typeof props>;
+      for (let i = 0; i < propKeys.length; i++) {
+        const key = propKeys[i]!;
+        if (key === "tableApi") continue;
+        const val = props[key];
+        if (!isNil(val)) {
+          (merged as Record<string, unknown>)[key] = val;
+        }
+      }
       return merged;
     };
 
@@ -458,7 +588,7 @@ export const UTable = defineComponent({
     updateFillHeight(initOpts.height, initOpts.stickyHeader);
 
     const getPropsRows = (opts: UTableProps<Record<string, unknown>>): Record<string, unknown>[] => {
-      if (opts.data !== undefined) return toValue(opts.data);
+      if (!isNil(opts.data)) return toValue(opts.data);
       return [];
     };
 
@@ -471,7 +601,11 @@ export const UTable = defineComponent({
         payload: Parameters<GridEventMap<Record<string, unknown>>[K]>[0],
       ): void => {
         extra?.(payload);
-        emit(eventName, payload);
+        if (eventName === "destroy") {
+          emit("destroy");
+        } else {
+          emit(eventName as never, payload as never);
+        }
       }) as GridEventMap<Record<string, unknown>>[K];
       const off = instance.on(eventName, handler);
       eventCleanups.push(off);
@@ -577,7 +711,7 @@ export const UTable = defineComponent({
           }>((p) =>
             emptySlot({
               ...p,
-              loading: Boolean(props.loading ?? activeApi.loading.value),
+              loading: activeApi.loading.value,
               loaded: activeApi.loaded.value,
             } as unknown as Record<string, unknown>),
           )
@@ -635,7 +769,7 @@ export const UTable = defineComponent({
     ): void => {
       if (!grid) return;
       const baseCols = rawCols ?? effectiveColumns.value;
-      if (baseCols === undefined) return;
+      if (isNil(baseCols)) return;
       lastAppliedCols = baseCols;
       const effectiveCols = mergeUtilityColumns(baseCols, activeApi.state.value);
       grid.setColumns(convertVueColumns(effectiveCols, portalPool, slots, tooltipPortalPool));
@@ -648,6 +782,9 @@ export const UTable = defineComponent({
       apiDataSource.value = initialApiData;
       apiColumnsSource.value = initialApiColumns;
       const merged = getMergedOptions();
+      if (!isNil(merged.loading)) {
+        activeApi.loading.value = Boolean(merged.loading);
+      }
       apiInternal.patchState({
         ...merged,
         data: initialApiData,
@@ -667,9 +804,10 @@ export const UTable = defineComponent({
           }),
         );
       }
-      if (slots.pagination) {
+      if (slots.pagination && instance.getPagination().enabled) {
         paginationSlotHost.value = instance.getPaginationSlotHost?.() ?? null;
       }
+      lastPropPagination = clonePaginationProp(props.pagination);
 
       bindForwardEvent(instance, "row-click");
       bindForwardEvent(instance, "cell-click");
@@ -681,7 +819,7 @@ export const UTable = defineComponent({
         const curApi = activeApi.state.value.api;
         const curRemoteSort = activeApi.state.value.remoteSort;
         if (curApi && curRemoteSort) {
-          activeApi.reload(undefined, { resetPage: false });
+          triggerAutoReload(undefined, { resetPage: false });
         }
       });
       bindForwardEvent(instance, "filter-change", () => {
@@ -689,7 +827,7 @@ export const UTable = defineComponent({
         const curApi = activeApi.state.value.api;
         const curRemoteFilter = activeApi.state.value.remoteFilter;
         if (curApi && curRemoteFilter) {
-          activeApi.reload(undefined, { resetPage: false });
+          triggerAutoReload(undefined, { resetPage: false });
         }
       });
       bindForwardEvent(instance, "page-change", (payload) => {
@@ -702,7 +840,7 @@ export const UTable = defineComponent({
           pg.mode === "server" &&
           (payload.reason === "page" || payload.reason === "page-size")
         ) {
-          activeApi.reload(undefined, { resetPage: false });
+          triggerAutoReload(undefined, { resetPage: false });
         }
       });
       bindForwardEvent(instance, "scroll");
@@ -730,16 +868,16 @@ export const UTable = defineComponent({
           if (hasShortcutPatch) {
             updateVueColumns(undefined);
           }
-          if (patch.theme !== undefined) {
+          if (!isNil(patch.theme)) {
             grid.setTheme(patch.theme);
           }
-          if (patch.density !== undefined) {
+          if (!isNil(patch.density)) {
             grid.setDensity(patch.density);
           }
           if ("themeTokens" in patch) {
             grid.setThemeTokens(patch.themeTokens ?? null);
           }
-          if (patch.loading !== undefined) {
+          if (!isNil(patch.loading)) {
             grid.setLoading(patch.loading);
           }
           if ("height" in patch) {
@@ -752,10 +890,10 @@ export const UTable = defineComponent({
           if ("showHeaderOverflow" in patch) {
             grid.setShowHeaderOverflow(patch.showHeaderOverflow);
           }
-          if (patch.showHeader !== undefined) {
+          if (!isNil(patch.showHeader)) {
             grid.setShowHeader(patch.showHeader);
           }
-          if (patch.showErrorTooltip !== undefined) {
+          if (!isNil(patch.showErrorTooltip)) {
             grid.setShowErrorTooltip(patch.showErrorTooltip);
           }
           const colDefaultsPatch: Partial<ColumnDefaults<Record<string, unknown>>> = {};
@@ -772,41 +910,38 @@ export const UTable = defineComponent({
           if (hasColDefaultsPatch) {
             grid.setColumnDefaults(colDefaultsPatch);
           }
-          if (patch.fit !== undefined) {
+          if (!isNil(patch.fit)) {
             grid.setFit?.(patch.fit);
           }
-          if (patch.stripe !== undefined) {
+          if (!isNil(patch.stripe)) {
             grid.setStripe(patch.stripe);
           }
-          if (patch.border !== undefined) {
+          if (!isNil(patch.border)) {
             grid.setBorder(patch.border);
           }
-          if (patch.highlightCrosshair !== undefined) {
+          if (!isNil(patch.highlightCrosshair)) {
             grid.setHighlightCrosshair(patch.highlightCrosshair);
           }
-          if (patch.scrollbarXPosition !== undefined) {
+          if (!isNil(patch.scrollbarXPosition)) {
             grid.setScrollbarXPosition(patch.scrollbarXPosition);
           }
-          if (patch.alwaysShowScrollbar !== undefined) {
+          if (!isNil(patch.alwaysShowScrollbar)) {
             grid.setAlwaysShowScrollbar(patch.alwaysShowScrollbar);
           }
           if ("grouping" in patch) {
             grid.setGrouping(patch.grouping ?? null);
           }
-          if (patch.locale !== undefined) {
+          if (!isNil(patch.locale)) {
             grid.setLocale(patch.locale);
           }
-          if (patch.pinnedTopRows !== undefined) {
+          if (!isNil(patch.pinnedTopRows)) {
             grid.setPinnedTopRows(patch.pinnedTopRows);
           }
-          if (patch.pinnedBottomRows !== undefined) {
+          if (!isNil(patch.pinnedBottomRows)) {
             grid.setPinnedBottomRows(patch.pinnedBottomRows);
           }
-          if (patch.pagination !== undefined) {
-            grid.setPagination(
-              withHideBuiltinPagination(patch.pagination, Boolean(slots.pagination)) ?? false,
-            );
-            apiInternal.refreshPagination();
+          if (!isNil(patch.pagination)) {
+            applyGridPagination(patch.pagination);
           }
           if ("stickyHeader" in patch) {
             grid.setStickyHeader(patch.stickyHeader);
@@ -819,23 +954,23 @@ export const UTable = defineComponent({
           if ("remoteSort" in patch) {
             remotePatch.remoteSort = Boolean(patch.remoteSort);
           }
-          if (remotePatch.remoteFilter !== undefined || remotePatch.remoteSort !== undefined) {
+          if (!isNil(remotePatch.remoteFilter) || !isNil(remotePatch.remoteSort)) {
             setGridRemoteMode(remotePatch);
           }
         },
         setColumns(cols) {
           apiColumnsSource.value = cols;
-          if (cols !== undefined) {
+          if (!isNil(cols)) {
             activeColumnsChannel.value = "api";
             const nextCols = effectiveColumns.value;
-            if (nextCols !== undefined) {
+            if (!isNil(nextCols)) {
               updateVueColumns(nextCols);
               columnsPushVersion.value += 1;
             }
-          } else if (propColumnsValue.value !== undefined) {
+          } else if (!isNil(propColumnsValue.value)) {
             activeColumnsChannel.value = "prop";
             const nextCols = effectiveColumns.value;
-            if (nextCols !== undefined) {
+            if (!isNil(nextCols)) {
               updateVueColumns(nextCols);
               columnsPushVersion.value += 1;
             }
@@ -846,17 +981,17 @@ export const UTable = defineComponent({
         },
         setData(data) {
           apiDataSource.value = data;
-          if (data !== undefined) {
+          if (!isNil(data)) {
             activeDataChannel.value = "api";
             const nextRows = effectiveData.value;
-            if (nextRows !== undefined) {
+            if (!isNil(nextRows)) {
               pushDataToGrid(nextRows);
               dataPushVersion.value += 1;
             }
-          } else if (propDataValue.value !== undefined) {
+          } else if (!isNil(propDataValue.value)) {
             activeDataChannel.value = "prop";
             const nextRows = effectiveData.value;
-            if (nextRows !== undefined) {
+            if (!isNil(nextRows)) {
               pushDataToGrid(nextRows);
               dataPushVersion.value += 1;
             }
@@ -871,7 +1006,7 @@ export const UTable = defineComponent({
             afterFetch: s.afterFetch,
             fetchField: s.fetchField,
             totalField: s.totalField,
-            selection: s.selection ?? (attrs.selection as typeof s.selection),
+            selection: s.selection,
             remoteSort: s.remoteSort,
             remoteFilter: s.remoteFilter,
           };
@@ -879,19 +1014,22 @@ export const UTable = defineComponent({
         setLoading(internalLoading) {
           grid?.setLoading(internalLoading);
         },
+        setPagination(patch) {
+          applyGridPagination(patch);
+        },
         onFetchEnd(payload) {
           emit("fetch-end", payload);
         },
       });
 
       if (merged.api && merged.immediate !== false) {
-        activeApi.reload();
+        triggerAutoReload();
       }
     });
 
     // 统一监听有效数据源（模板 props.data 与 setData 最后写入生效；感知同步下发版本变化并按实际已下发引用去重）
     watch([effectiveData, dataPushVersion], ([nextRows]) => {
-      if (!grid || nextRows === undefined || nextRows === lastAppliedData) return;
+      if (!grid || isNil(nextRows) || nextRows === lastAppliedData) return;
       lastAppliedData = nextRows;
       grid.setData(nextRows);
     });
@@ -1030,7 +1168,7 @@ export const UTable = defineComponent({
         if (theme !== prev[0]) {
           statePatch.theme = theme;
           hasStatePatch = true;
-          if (theme) grid.setTheme(theme);
+          grid.setTheme(theme ?? "light");
         }
         if (density !== prev[1]) {
           statePatch.density = density;
@@ -1051,7 +1189,7 @@ export const UTable = defineComponent({
         if (showHeader !== prev[4]) {
           statePatch.showHeader = showHeader;
           hasStatePatch = true;
-          if (showHeader !== undefined) grid.setShowHeader(showHeader);
+          if (!isNil(showHeader)) grid.setShowHeader(showHeader);
         }
         if (showOverflow !== prev[5]) {
           statePatch.showOverflow = showOverflow;
@@ -1066,7 +1204,7 @@ export const UTable = defineComponent({
         if (stripe !== prev[7]) {
           statePatch.stripe = stripe;
           hasStatePatch = true;
-          if (stripe !== undefined) grid.setStripe(stripe);
+          if (!isNil(stripe)) grid.setStripe(stripe);
         }
         if (border !== prev[8]) {
           statePatch.border = border;
@@ -1076,7 +1214,7 @@ export const UTable = defineComponent({
         if (highlightCrosshair !== prev[9]) {
           statePatch.highlightCrosshair = highlightCrosshair;
           hasStatePatch = true;
-          if (highlightCrosshair !== undefined) grid.setHighlightCrosshair(highlightCrosshair);
+          if (!isNil(highlightCrosshair)) grid.setHighlightCrosshair(highlightCrosshair);
         }
         if (scrollbarXPosition !== prev[10]) {
           statePatch.scrollbarXPosition = scrollbarXPosition;
@@ -1096,12 +1234,12 @@ export const UTable = defineComponent({
         if (pinnedTopRows !== prev[13]) {
           statePatch.pinnedTopRows = pinnedTopRows;
           hasStatePatch = true;
-          if (pinnedTopRows !== undefined) grid.setPinnedTopRows(pinnedTopRows);
+          grid.setPinnedTopRows(pinnedTopRows ?? []);
         }
         if (pinnedBottomRows !== prev[14]) {
           statePatch.pinnedBottomRows = pinnedBottomRows;
           hasStatePatch = true;
-          if (pinnedBottomRows !== undefined) grid.setPinnedBottomRows(pinnedBottomRows);
+          grid.setPinnedBottomRows(pinnedBottomRows ?? []);
         }
         const colDefaultsPatch: Partial<ColumnDefaults<Record<string, unknown>>> = {};
         let hasColDefaultsChange = false;
@@ -1147,7 +1285,7 @@ export const UTable = defineComponent({
         if (showErrorTooltip !== prev[21]) {
           statePatch.showErrorTooltip = showErrorTooltip;
           hasStatePatch = true;
-          if (showErrorTooltip !== undefined) grid.setShowErrorTooltip(showErrorTooltip);
+          if (!isNil(showErrorTooltip)) grid.setShowErrorTooltip(showErrorTooltip);
         }
         if (remoteFilter !== prev[22] || remoteSort !== prev[23]) {
           const gridPatch: { remoteFilter?: boolean; remoteSort?: boolean } = {};
@@ -1166,35 +1304,35 @@ export const UTable = defineComponent({
         if (loading !== prev[24]) {
           statePatch.loading = loading;
           hasStatePatch = true;
-          if (loading !== undefined) {
+          if (!isNil(loading)) {
             activeApi.loading.value = loading;
             grid.setLoading(loading);
           } else {
             grid.setLoading(activeApi.loading.value);
           }
         }
-        if (pagination !== prev[25] && pagination !== undefined) {
-          const diff = diffPaginationProp(lastPropPagination, pagination);
-          lastPropPagination = clonePaginationProp(pagination);
-          if (diff !== null) {
-            if (typeof diff === "boolean") {
-              apiInternal.patchState({ pagination: diff });
-            } else {
-              const prevStatePg = activeApi.state.value.pagination;
-              apiInternal.patchState({
-                pagination: {
-                  ...(isObject(prevStatePg) ? prevStatePg : {}),
-                  ...diff,
-                },
-              });
+        if (pagination !== prev[25]) {
+          if (isNil(pagination)) {
+            lastPropPagination = undefined;
+            apiInternal.patchState({ pagination: false });
+            applyGridPagination(false);
+          } else {
+            const diff = diffPaginationProp(lastPropPagination, pagination);
+            lastPropPagination = clonePaginationProp(pagination);
+            if (!isNil(diff)) {
+              if (typeof diff === "boolean") {
+                apiInternal.patchState({ pagination: diff });
+              } else {
+                const prevStatePg = activeApi.state.value.pagination;
+                apiInternal.patchState({
+                  pagination: {
+                    ...(isObject(prevStatePg) ? prevStatePg : {}),
+                    ...diff,
+                  },
+                });
+              }
+              applyGridPagination(diff);
             }
-            if (slots.pagination && !paginationSlotHost.value) {
-              paginationSlotHost.value = grid.getPaginationSlotHost?.() ?? null;
-            }
-            grid.setPagination(
-              withHideBuiltinPagination(diff, Boolean(slots.pagination)) ?? false,
-            );
-            apiInternal.refreshPagination();
           }
         }
         if (stickyHeader !== prev[26]) {
@@ -1206,7 +1344,7 @@ export const UTable = defineComponent({
         if (alwaysShowScrollbar !== prev[27]) {
           statePatch.alwaysShowScrollbar = alwaysShowScrollbar;
           hasStatePatch = true;
-          if (alwaysShowScrollbar !== undefined) grid.setAlwaysShowScrollbar(alwaysShowScrollbar);
+          if (!isNil(alwaysShowScrollbar)) grid.setAlwaysShowScrollbar(alwaysShowScrollbar);
         }
         if (api !== prev[28]) {
           statePatch.api = api;
@@ -1235,7 +1373,7 @@ export const UTable = defineComponent({
         if (fit !== prev[34]) {
           statePatch.fit = fit;
           hasStatePatch = true;
-          if (fit !== undefined) grid.setFit?.(fit);
+          grid.setFit?.(fit ?? true);
         }
         if (hasStatePatch) {
           apiInternal.patchState(statePatch);
@@ -1244,65 +1382,28 @@ export const UTable = defineComponent({
     );
 
     const setSlotPage = (nextPage: number): void => {
-      if (!grid) return;
-      const before = grid.getPagination();
-      if (!before.enabled) return;
-      const clamped = Math.max(1, Math.min(before.pageCount, Math.floor(nextPage)));
-      if (clamped === before.currentPage) return;
-      grid.setPagination({ currentPage: clamped });
-      apiInternal.refreshPagination();
-      const after = grid.getPagination();
-      emit("page-change", {
-        currentPage: after.currentPage,
-        pageSize: after.pageSize,
-        total: after.total,
-        pageCount: after.pageCount,
-        reason: "page",
-      });
-      if (activeApi.state.value.api && after.mode === "server") {
-        activeApi.reload(undefined, { resetPage: false });
-      }
+      grid?.requestPaginationPage?.(nextPage);
     };
 
     const setSlotPageSize = (nextSize: number): void => {
-      if (!grid) return;
-      const before = grid.getPagination();
-      if (!before.enabled) return;
-      const validSize = Math.max(1, Math.floor(nextSize));
-      if (validSize === before.pageSize) return;
-      const pgCfg = activeApi.state.value.pagination;
-      const rp = isObject(pgCfg) ? pgCfg.resetPage : undefined;
-      const resetOnSize =
-        rp === false ? false : isObject(rp) ? rp.pageSize !== false : true;
-      grid.setPagination(
-        resetOnSize ? { pageSize: validSize, currentPage: 1 } : { pageSize: validSize },
-      );
-      apiInternal.refreshPagination();
-      const after = grid.getPagination();
-      emit("page-change", {
-        currentPage: after.currentPage,
-        pageSize: after.pageSize,
-        total: after.total,
-        pageCount: after.pageCount,
-        reason: "page-size",
-      });
-      if (activeApi.state.value.api && after.mode === "server") {
-        activeApi.reload(undefined, { resetPage: false });
-      }
+      grid?.requestPaginationPageSize?.(nextSize);
     };
 
     onBeforeUnmount(() => {
       const currentGrid = grid;
       paginationSlotHost.value = null;
-      currentGrid?.destroy();
-      for (let i = 0; i < eventCleanups.length; i++) {
-        eventCleanups[i]!();
+      try {
+        currentGrid?.destroy();
+      } finally {
+        for (let i = 0; i < eventCleanups.length; i++) {
+          eventCleanups[i]!();
+        }
+        eventCleanups.length = 0;
+        apiInternal.unmount(currentGrid ?? undefined);
+        grid = null;
+        portalPool.clear();
+        tooltipPortalPool.clear();
       }
-      eventCleanups.length = 0;
-      apiInternal.unmount(currentGrid ?? undefined);
-      grid = null;
-      portalPool.clear();
-      tooltipPortalPool.clear();
     });
 
     expose({

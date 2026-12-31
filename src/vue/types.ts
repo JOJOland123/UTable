@@ -19,6 +19,7 @@ import type {
   GridInstance,
   GridOptions,
   HeaderRenderParams,
+  PaginationConfig,
   PaginationState,
   RowKey,
   SortItem,
@@ -111,7 +112,7 @@ export interface UTableProps<Row = Record<string, unknown>>
   showExpand?: VueUtilityColumnOption<Row>;
   /** 快捷前置行拖拽手柄列（true 或局部列配置；columns 已手写同 type 列时自动去重） */
   showDrag?: VueUtilityColumnOption<Row>;
-  /** 快捷后置操作列（true 或局部列配置，默认 field: 'action'、title: '操作'、width: 140、fixed: 'right'、align: 'center'，配合 #action 插槽使用；columns 已手写同 field/colId 列时自动去重） */
+  /** 快捷后置操作列（true 或局部列配置，默认 field: 'action'、title: '操作'、width: 140、fixed: 'right'、align: 'center'，配合 #action 插槽使用；columns 已手写同 field 列时自动去重） */
   showAction?: VueUtilityColumnOption<Row>;
   /** 单向数据源（支持传普通数组或 ref/computed/getter） */
   data?: MaybeRefOrGetter<Row[]>;
@@ -283,6 +284,7 @@ export interface UTableApiCallbacks<Row = Record<string, unknown>> {
     | "remoteFilter"
   >;
   setLoading?: (internalLoading: boolean) => void;
+  setPagination?: (patch: boolean | Partial<PaginationConfig>) => void;
   onFetchEnd?: (payload: UTableFetchEndPayload<Row>) => void;
 }
 

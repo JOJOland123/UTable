@@ -89,6 +89,8 @@ type ExtendedGridInstance<Row> = GridInstance<Row> & {
   getDiagnostics?: () => GridRenderDiagnostics;
   setRowPositionMode?: (mode: RowPositionMode) => void;
   getPaginationSlotHost?: () => HTMLDivElement | null;
+  requestPaginationPage?: (nextPage: number) => void;
+  requestPaginationPageSize?: (nextSize: number) => void;
   setRemoteMode?: (remote: { remoteFilter?: boolean; remoteSort?: boolean }) => void;
   onSelectionInvalidated?: (
     listener: (change: { keys: boolean; rows: boolean }) => void,
@@ -1018,6 +1020,12 @@ export function createGrid<Row = Record<string, unknown>>(
     },
     getExpandedTreeKeys: (): RowKey[] => treeModel.getExpandedKeys(),
     getPaginationSlotHost: () => (ctx.destroyed ? null : paginationController.getCustomSlotHost()),
+    requestPaginationPage: (nextPage: number) => {
+      if (!ctx.destroyed) paginationController.requestPageChange(nextPage);
+    },
+    requestPaginationPageSize: (nextSize: number) => {
+      if (!ctx.destroyed) paginationController.requestPageSizeChange(nextSize);
+    },
     setRemoteMode: (remote: { remoteFilter?: boolean; remoteSort?: boolean }) => {
       if (!ctx.destroyed) dataCoordinator.setRemoteMode(remote);
     },

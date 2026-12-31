@@ -138,7 +138,7 @@ Vue 层将复选框、单选框、序号、展开行、行拖拽手柄与右侧�
 
 - `showCheckbox` / `showRadio` / `showSeq` / `showExpand` / `showDrag` / `showAction`（类型：`VueUtilityColumnOption`）
 - **固定位置与宽度**：`drag` → `expand` → `checkbox` → `radio` → `seq` → 业务 `columns` → `action`；前置列默认宽度 `40px`（`seq` 为 `48px`）、默认 `fixed: "left"`；`showAction` 默认 `field: "action"`、`title: "操作"`、`width: 140`、`fixed: "right"`、`align: "center"`，配合 `#action` 插槽使用（任意快捷列传 `{ fixed: undefined }` 可取消固定，`showRadio` 默认空标题，传 `{ title: "单选" }` 可自定义）
-- **兼容与自动去重**：`columns` 中仍可直接手写 `{ type: "seq" }` 或 `{ field: "action" }` 以自定义插入位置；若 `columns` 已包含同 `type` 或同 `field`/`colId` 列，对应快捷开关会自动跳过不重复生成
+- **兼容与自动去重**：`columns` 中仍可直接手写 `{ type: "seq" }` 或 `{ field: "action" }` 以自定义插入位置；若 `columns` 已包含同 `type` 或同 `field` 列，对应快捷开关会自动跳过不重复生成
 
 ```vue
 <UTable

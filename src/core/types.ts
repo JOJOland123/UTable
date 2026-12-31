@@ -966,6 +966,20 @@ export interface PaginationStickyConfig {
   offsetBottom?: number;
 }
 
+/** 分页切换前拦截回调参数 */
+export interface PaginationBeforeChangePayload {
+  /** 当前页码 */
+  currentPage: number;
+  /** 当前每页条数 */
+  pageSize: number;
+  /** 目标页码 */
+  nextPage: number;
+  /** 目标每页条数 */
+  nextPageSize: number;
+  /** 触发原因 */
+  reason: "page" | "page-size";
+}
+
 /** 分页配置项 */
 export interface PaginationConfig {
   /** 分页模式：'server' 后端分页（默认） | 'client' 前端切片分页 */
@@ -996,6 +1010,10 @@ export interface PaginationConfig {
   resetPage?: boolean | PaginationResetConfig;
   /** 隐藏内置分页 UI，仅保留分页状态与外层容器（供 Vue #pagination 等自定义插槽挂载，默认 false） */
   hideBuiltin?: boolean;
+  /** 用户翻页或切换每页条数前的拦截钩子（返回 false 或 reject 时阻止本次切换，页码与每页条数保持不变） */
+  beforeChange?: (
+    payload: PaginationBeforeChangePayload,
+  ) => boolean | void | Promise<boolean | void>;
 }
 
 /** 分页状态快照 */

@@ -14,7 +14,7 @@ import type { UTableProps, UTableRenderProps, UseTableReturnType } from "./types
  *   rowKey: "id",
  *   api: fetchOrders,
  *   columns: [
- *     { id: "orderNo", field: "orderNo", title: "订单号", width: 160 },
+ *     { field: "orderNo", title: "订单号", width: 160 },
  *   ],
  * });
  * ```
