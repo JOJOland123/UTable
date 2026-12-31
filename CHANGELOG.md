@@ -2,6 +2,11 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.9.3 (2026-12-31)
+
+### 新特性
+- **vue**: 私有化 UTableApi.state 并新增只读 getProps() 快照方法
+
 ## v0.9.2 (2026-12-31)
 
 ### 新特性
