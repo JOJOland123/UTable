@@ -3,6 +3,7 @@ import type { ColumnDef, PaginationConfig, RowKey } from "../core";
 import {
   getOrCreateAutoRowKey,
   getValueByPath,
+  isArray,
   isFunction,
   isObject,
   isRowKey,
@@ -256,7 +257,7 @@ export function withHideBuiltinPagination(
  */
 export function arePaginationValuesEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
-  if (Array.isArray(a) && Array.isArray(b)) {
+  if (isArray(a) && isArray(b)) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) {
       if (!Object.is(a[i], b[i])) return false;

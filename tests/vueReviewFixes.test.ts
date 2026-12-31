@@ -1027,4 +1027,53 @@ describe("UTable 审查问题回归测试", () => {
     expect(host.querySelectorAll(".ut-pinned-top .ut-row")).toHaveLength(0);
     expect(tableApi.getColumnState().reduce((s, c) => s + (c.width ?? 0), 0)).toBeGreaterThan(240);
   });
+
+  it("R3-P2-1: 异步 beforeChange 挂起期间触发筛选重置页码后，旧回调 resolve(true) 不覆盖新页码", async () => {
+    let resolvePending: ((allow: boolean) => void) | null = null;
+    const rows: DemoRow[] = Array.from({ length: 30 }, (_, i) => ({
+      id: i + 1,
+      code: i < 15 ? `A-${i + 1}` : `B-${i + 1}`,
+      name: `Row-${i + 1}`,
+    }));
+
+    const [Table, tableApi] = useTable<DemoRow>({
+      rowKey: "id",
+      height: 240,
+      pagination: {
+        mode: "client",
+        currentPage: 2,
+        pageSize: 10,
+        beforeChange: () =>
+          new Promise<boolean>((resolve) => {
+            resolvePending = resolve;
+          }),
+      },
+      columns: [
+        { field: "code", title: "编码", filter: true },
+        { field: "name", title: "名称" },
+      ],
+      data: rows,
+    });
+
+    const { host } = mountVue(() => createApp({ render: () => h(Table) }));
+    await flushMicrotasks();
+    await flushFrame();
+
+    expect(tableApi.getPagination().currentPage).toBe(2);
+
+    const page3Btn = [
+      ...host.querySelectorAll<HTMLButtonElement>(".ut-pagination-pager button"),
+    ].find((el) => el.textContent?.trim() === "3");
+    page3Btn?.click();
+    expect(resolvePending).not.toBeNull();
+
+    // 挂起期间筛选触发 resetPageIfNeeded("filter") -> 重置回第 1 页
+    tableApi.setFilter("code", { type: "text", text: "A-" });
+    expect(tableApi.getPagination().currentPage).toBe(1);
+
+    // 旧弹窗随后 resolve(true) 不得切回第 3 页
+    resolvePending!(true);
+    await flushMicrotasks();
+    expect(tableApi.getPagination().currentPage).toBe(1);
+  });
 });

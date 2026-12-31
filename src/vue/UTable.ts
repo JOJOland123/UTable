@@ -50,7 +50,7 @@ import {
   type TreeConfig,
   type UndoRedoConfig,
 } from "../core";
-import { isNil, isObject } from "../core/utils";
+import { isBoolean, isNil, isObject } from "../core/utils";
 import { createGrid } from "../dom";
 import {
   arePaginationValuesEqual,
@@ -1320,7 +1320,7 @@ export const UTable = defineComponent({
             const diff = diffPaginationProp(lastPropPagination, pagination);
             lastPropPagination = clonePaginationProp(pagination);
             if (!isNil(diff)) {
-              if (typeof diff === "boolean") {
+              if (isBoolean(diff)) {
                 apiInternal.patchState({ pagination: diff });
               } else {
                 const prevStatePg = activeApi.state.value.pagination;

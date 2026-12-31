@@ -2,6 +2,11 @@
 
 All notable changes to UTable will be documented in this file.
 
+## v0.9.2 (2026-12-31)
+
+### 新特性
+- **core,dom,vue**: 新增分页 beforeChange 拦截并统一状态机，补齐 UTable 全量 props、异常兜底与 isNil/isFiniteNumber 收口
+
 ## v0.9.1 (2026-12-30)
 
 ### 新特性

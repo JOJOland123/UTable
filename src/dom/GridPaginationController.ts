@@ -280,6 +280,7 @@ export class GridPaginationController<Row> {
    */
   resetPageIfNeeded(action: keyof PaginationResetConfig): boolean {
     if (this.shouldResetOn(action) && this.currentPage !== 1) {
+      this.pendingChangeSeq += 1;
       this.currentPage = 1;
       return true;
     }
@@ -390,6 +391,7 @@ export class GridPaginationController<Row> {
     if (!this.enabled || this.mode !== "client" || displayIndex < 0) return false;
     const targetPage = Math.floor(displayIndex / this.pageSize) + 1;
     if (targetPage === this.currentPage) return false;
+    this.pendingChangeSeq += 1;
     this.currentPage = targetPage;
     return true;
   }
